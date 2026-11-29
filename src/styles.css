@@ -199,6 +199,7 @@
 
   html {
     -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
   }
 
   body {
@@ -207,6 +208,7 @@
     font-family: var(--font-sans);
     font-weight: 400;
     letter-spacing: -0.005em;
+    overflow-x: clip;
   }
 
   /* Disabled background radial bloom gradient */
@@ -1152,4 +1154,26 @@ html.lenis body {
   .lenis.lenis-smooth {
     touch-action: pan-y;
   }
+}
+
+/* ---- Circular View-Transition Theme Switch (Light <-> Dark) ---- */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+}
+
+.theme-switching,
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
 }

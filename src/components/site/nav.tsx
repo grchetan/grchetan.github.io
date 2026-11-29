@@ -1,7 +1,8 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { ChevronDown, Menu, X, Zap, ZapOff } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { flushSync } from 'react-dom';
 import {
   CommandDialog,
   CommandEmpty,
@@ -50,20 +51,90 @@ function useTheme() {
     document.documentElement.classList.toggle('dark', isDark);
   }, []);
 
-  const toggle = useCallback(() => {
-    setDark((d) => {
-      const next = !d;
-      document.documentElement.classList.toggle('dark', next);
-      localStorage.setItem('press-theme', next ? 'dark' : 'light');
-      return next;
-    });
+  const applyTheme = useCallback((nextDark: boolean) => {
+    document.documentElement.classList.toggle('dark', nextDark);
+    try {
+      localStorage.setItem('press-theme', nextDark ? 'dark' : 'light');
+    } catch {
+      // Ignore storage failures in restricted browsing contexts
+    }
+    setDark(nextDark);
   }, []);
+
+  // Circular clip-path View-Transition reveal radiating smoothly from toggle button
+  const toggle = useCallback(
+    (event?: ReactMouseEvent<HTMLButtonElement>) => {
+      const nextDark = !document.documentElement.classList.contains('dark');
+      const reduceMotion =
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+        document.documentElement.classList.contains('reduce-motion');
+
+      type ViewTransitionDoc = Document & {
+        startViewTransition?: (cb: () => void) => {
+          ready: Promise<void>;
+          finished: Promise<void>;
+        };
+      };
+      const doc = document as ViewTransitionDoc;
+
+      if (!doc.startViewTransition || reduceMotion) {
+        applyTheme(nextDark);
+        return;
+      }
+
+      const rect = event?.currentTarget?.getBoundingClientRect();
+      const x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
+      const y = rect ? rect.top + rect.height / 2 : 0;
+      const radius = Math.hypot(
+        Math.max(x, window.innerWidth - x),
+        Math.max(y, window.innerHeight - y),
+      );
+
+      const root = document.documentElement;
+      root.classList.add('theme-switching');
+
+      const transition = doc.startViewTransition(() => {
+        flushSync(() => applyTheme(nextDark));
+      });
+
+      transition.ready
+        .then(() => {
+          root.animate(
+            {
+              clipPath: [
+                `circle(0px at ${x}px ${y}px)`,
+                `circle(${radius}px at ${x}px ${y}px)`,
+              ],
+            },
+            {
+              duration: 650,
+              easing: 'cubic-bezier(0.65, 0, 0.35, 1)',
+              pseudoElement: '::view-transition-new(root)',
+            },
+          );
+        })
+        .catch(() => {});
+
+      transition.finished
+        .finally(() => {
+          root.classList.remove('theme-switching');
+        })
+        .catch(() => {});
+    },
+    [applyTheme],
+  );
 
   return { dark, toggle };
 }
 
 /** Pill-shaped animated theme toggle */
-function ThemeToggle({ dark, toggle }: { dark: boolean; toggle: () => void }) {
+function ThemeToggle({
+  dark,
+  toggle,
+}: {
+  dark: boolean;
+  toggle: (event: ReactMouseEvent<HTMLButtonElement>) => void;
+}) {
   return (
     <button
       onClick={toggle}
@@ -183,19 +254,19 @@ export function Navbar({ onOpenCommand }: { onOpenCommand: () => void }) {
             : 'border-b border-transparent bg-paper/60 backdrop-blur-xl',
         )}
       >
-        <nav className="mx-auto flex w-full max-w-[84rem] items-center justify-between px-5 py-3 sm:px-8 lg:px-12">
+        <nav className="mx-auto flex w-full max-w-[84rem] items-center justify-between gap-2 px-4 py-2.5 sm:px-8 sm:py-3 lg:px-12">
 
           {/* ── Logo ─────────────────────────────────── */}
           <Link
             to="/"
-            className="relative flex shrink-0 items-center"
+            className="relative flex min-w-0 shrink-0 items-center"
             aria-label="Chetan Prajapat — Home"
           >
             {/* Light mode logo */}
             <img
               src={logoLight}
               alt="Chetan Prajapat"
-              className="h-[4.5rem] w-auto object-contain transition-all duration-500 ease-in-out"
+              className="h-11 w-auto object-contain transition-all duration-500 ease-in-out sm:h-14 lg:h-[4.5rem]"
               style={{
                 opacity: dark ? 0 : 1,
                 transform: dark ? 'scale(0.92)' : 'scale(1)',
@@ -207,7 +278,7 @@ export function Navbar({ onOpenCommand }: { onOpenCommand: () => void }) {
             <img
               src={logoDark}
               alt="Chetan Prajapat"
-              className="h-[4.5rem] w-auto object-contain transition-all duration-500 ease-in-out"
+              className="h-11 w-auto object-contain transition-all duration-500 ease-in-out sm:h-14 lg:h-[4.5rem]"
               style={{
                 opacity: dark ? 1 : 0,
                 transform: dark ? 'scale(1)' : 'scale(0.92)',
@@ -283,7 +354,7 @@ export function Navbar({ onOpenCommand }: { onOpenCommand: () => void }) {
           </div>
 
           {/* ── Right Controls ────────────────────────── */}
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {/* ⌘K Search */}
             <button
               onClick={onOpenCommand}
