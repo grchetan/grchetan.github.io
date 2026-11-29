@@ -41,10 +41,9 @@ export function Hero() {
   );
   const [heroGone, setHeroGone] = useState(false);
   const [settled, setSettled] = useState(false);
-  const [mobileSettled, setMobileSettled] = useState(false);
+  const [mobileCounterActive, setMobileCounterActive] = useState(false);
 
   const [aboutPose, setAboutPose] = useState({ x: 0, y: 0, scale: 1.0 });
-  const [mobilePose, setMobilePose] = useState({ x: 0, y: 0, scale: 0.85 });
   const [frameBox, setFrameBox] = useState<{
     cx: number;
     cy: number;
@@ -90,12 +89,14 @@ export function Hero() {
         );
         const clampedCenterY = Math.max(122 + settledH / 2, targetCenterY);
 
-        // Compute guaranteed non-overlapping column width on both sides of the portrait
         const containerW = Math.min(stageRect.width, 1344);
         const gutter = stageRect.width >= 1024 ? 56 : 32;
         const frameOuterHalfW = settledW / 2 + 12 + 34;
         const availableHalf = containerW / 2 - gutter;
-        const sideWidth = Math.max(210, Math.floor(availableHalf - frameOuterHalfW));
+        const sideWidth = Math.max(
+          210,
+          Math.floor(availableHalf - frameOuterHalfW)
+        );
         const sideEdge = Math.floor((stageRect.width - containerW) / 2 + gutter);
 
         setAboutPose({
@@ -113,7 +114,7 @@ export function Hero() {
           sideEdge,
         });
       } else {
-        // Mobile & Tablet: morph portrait straight into the dead-center Phase 2 slot
+        // Mobile & Tablet: write CSS custom props directly to stage DOM (zero React re-renders!)
         if (mobileSlotRef.current) {
           const slotRect = mobileSlotRef.current.getBoundingClientRect();
           const targetCenterX =
@@ -122,27 +123,33 @@ export function Hero() {
             slotRect.top - stageRect.top + slotRect.height / 2;
           const targetScale = slotRect.width / cardW;
 
-          setMobilePose({
-            x: targetCenterX - currentCenterX,
-            y: targetCenterY - currentCenterY,
-            scale: targetScale,
-          });
+          stageRef.current.style.setProperty(
+            "--mx",
+            `${(targetCenterX - currentCenterX).toFixed(2)}px`
+          );
+          stageRef.current.style.setProperty(
+            "--my",
+            `${(targetCenterY - currentCenterY).toFixed(2)}px`
+          );
+          stageRef.current.style.setProperty("--ms", `${targetScale.toFixed(4)}`);
         }
         setFrameBox(null);
       }
     };
 
+    const rafMeasure = () => requestAnimationFrame(measure);
     measure();
-    document.fonts?.ready.then(measure);
+    document.fonts?.ready.then(rafMeasure);
 
-    let lastW = window.innerWidth;
-    const onResize = () => {
-      if (!isDesktop && window.innerWidth === lastW) return;
-      lastW = window.innerWidth;
-      measure();
+    // Observe both stage and mobileSlotRef so viewport bar collapse never desyncs landing pose
+    const ro = new ResizeObserver(rafMeasure);
+    if (stageRef.current) ro.observe(stageRef.current);
+    if (mobileSlotRef.current) ro.observe(mobileSlotRef.current);
+    window.addEventListener("resize", rafMeasure, { passive: true });
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", rafMeasure);
     };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
   }, [isDesktop]);
 
   const { scrollYProgress } = useScroll({
@@ -193,6 +200,7 @@ export function Hero() {
   });
 
   const lastP = useRef(0);
+  const mobileSettledRef = useRef(false);
   useMotionValueEvent(scrollYProgress, "change", (v) => {
     const up = v < lastP.current;
     lastP.current = v;
@@ -203,13 +211,33 @@ export function Hero() {
       const nextSettled = v >= 0.44;
       if (nextSettled !== settled) setSettled(nextSettled);
     } else {
+      // Zero-lag direct DOM attribute flip (matches reference portfolio's lag-free mobile driver)
+      const el = containerRef.current;
+      if (!el) return;
       if (v < 0.04 || (up && v < 0.85)) {
-        if (mobileSettled) setMobileSettled(false);
+        if (mobileSettledRef.current) {
+          mobileSettledRef.current = false;
+          el.removeAttribute("data-settled");
+          setMobileCounterActive(false);
+        }
       } else if (!up && v > 0.07) {
-        if (!mobileSettled) setMobileSettled(true);
+        if (!mobileSettledRef.current) {
+          mobileSettledRef.current = true;
+          el.setAttribute("data-settled", "true");
+          setMobileCounterActive(true);
+        }
       }
     }
   });
+
+  // Ensure data-settled clears when switching back to Desktop
+  useEffect(() => {
+    if (isDesktop && containerRef.current) {
+      mobileSettledRef.current = false;
+      containerRef.current.removeAttribute("data-settled");
+      setMobileCounterActive(false);
+    }
+  }, [isDesktop]);
 
   // Magnetic subtle pull on Desktop once portrait has settled
   const magX = useMotionValue(0);
@@ -243,7 +271,7 @@ export function Hero() {
       className={
         isDesktop
           ? "relative z-10 h-[230vh] w-full overflow-x-clip"
-          : "relative z-10 h-[165vh] w-full overflow-x-clip"
+          : "relative z-10 h-[155vh] w-full overflow-x-clip"
       }
     >
       <div
@@ -286,11 +314,7 @@ export function Hero() {
                 ? heroGone
                   ? "pointer-events-none invisible"
                   : ""
-                : `transition-all duration-300 ${
-                    mobileSettled
-                      ? "pointer-events-none invisible -translate-y-4 opacity-0"
-                      : "opacity-100"
-                  }`
+                : "hero-mobile-phase1"
             }
           >
             <div className="flex items-baseline justify-between gap-6">
@@ -321,11 +345,7 @@ export function Hero() {
                   ? heroGone
                     ? "pointer-events-none invisible"
                     : ""
-                  : `transition-all duration-300 ${
-                      mobileSettled
-                        ? "pointer-events-none invisible -translate-y-8 opacity-0"
-                        : "opacity-100"
-                    }`
+                  : "hero-mobile-phase1"
               }`}
             >
               <motion.p
@@ -401,7 +421,7 @@ export function Hero() {
             <div className="relative lg:col-span-4">
               <div
                 ref={portraitWrapperRef}
-                className="relative mx-auto w-[11.5rem] sm:w-[14.5rem] lg:ml-auto lg:mr-0 lg:w-[19.5rem]"
+                className="relative mx-auto w-[10.5rem] sm:w-[14rem] lg:ml-auto lg:mr-0 lg:w-[19.5rem]"
               >
                 <motion.div
                   {...(isDesktop
@@ -414,45 +434,31 @@ export function Hero() {
                       }
                     : {})}
                 >
-                  <motion.div
-                    ref={cardRef}
-                    initial={{ opacity: 0, y: 24, rotate: 3 }}
-                    animate={
-                      isDesktop
-                        ? { opacity: 1, y: 0, rotate: 1.6 }
-                        : {
-                            opacity: 1,
-                            x: mobileSettled ? mobilePose.x : 0,
-                            y: mobileSettled ? mobilePose.y : 0,
-                            scale: mobileSettled ? mobilePose.scale : 1,
-                            rotate: mobileSettled ? 0 : 1.4,
-                          }
-                    }
-                    transition={{
-                      duration: isDesktop ? 1.0 : 0.52,
-                      delay: isDesktop ? 0.2 : 0,
-                      ease: [0.22, 1, 0.36, 1],
-                    }}
-                    {...(isDesktop
-                      ? {
-                          style: {
-                            x: imgX,
-                            y: imgY,
-                            scale: imgScale,
-                            rotate: imgTilt,
-                            rotateY,
-                            transformStyle: "preserve-3d" as const,
-                          },
-                        }
-                      : {})}
-                    className="relative z-20 will-change-transform"
-                  >
-                    {isDesktop ? (
+                  {isDesktop ? (
+                    <motion.div
+                      ref={cardRef}
+                      initial={{ opacity: 0, y: 24, rotate: 3 }}
+                      animate={{ opacity: 1, y: 0, rotate: 1.6 }}
+                      transition={{
+                        duration: 1.0,
+                        delay: 0.2,
+                        ease: [0.22, 1, 0.36, 1],
+                      }}
+                      style={{
+                        x: imgX,
+                        y: imgY,
+                        scale: imgScale,
+                        rotate: imgTilt,
+                        rotateY,
+                        transformStyle: "preserve-3d" as const,
+                      }}
+                      className="relative z-20 will-change-transform"
+                    >
                       <div className="relative aspect-[4/5] w-full [transform-style:preserve-3d]">
-                        {/* Front Monochrome Editorial Print */}
+                        {/* Front Monochrome Editorial Print (backdrop-blur removed for 60fps flip) */}
                         <motion.figure
                           style={{ opacity: frontOpacity }}
-                          className="plate card-depth absolute inset-0 p-2.5 [backface-visibility:hidden]"
+                          className="plate card-depth !backdrop-blur-none !bg-paper absolute inset-0 p-2.5 [backface-visibility:hidden]"
                         >
                           <div className="h-[calc(100%-2rem)] overflow-hidden rounded-[calc(var(--radius-lg)-6px)]">
                             <img
@@ -460,6 +466,7 @@ export function Hero() {
                               alt="Portrait of Chetan Prajapat, full stack developer"
                               width={1024}
                               height={1280}
+                              decoding="async"
                               className="h-full w-full object-cover grayscale contrast-110"
                             />
                           </div>
@@ -474,7 +481,7 @@ export function Hero() {
                         {/* Back Full-Color Portrait after 180-deg flip */}
                         <motion.figure
                           style={{ opacity: backOpacity, rotateY: 180 }}
-                          className="plate card-depth absolute inset-0 p-2.5 [backface-visibility:hidden]"
+                          className="plate card-depth !backdrop-blur-none !bg-paper absolute inset-0 p-2.5 [backface-visibility:hidden]"
                         >
                           <div className="h-[calc(100%-2rem)] overflow-hidden rounded-[calc(var(--radius-lg)-6px)]">
                             <img
@@ -482,6 +489,7 @@ export function Hero() {
                               alt="Portrait of Chetan Prajapat in full color"
                               width={1024}
                               height={1280}
+                              decoding="async"
                               className="duotone h-full w-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] hover:scale-[1.03]"
                             />
                           </div>
@@ -493,24 +501,26 @@ export function Hero() {
                           </figcaption>
                         </motion.figure>
                       </div>
-                    ) : (
-                      /* Mobile / Tablet: Smooth Photo-Developing Grayscale -> Color Crossfade */
-                      <figure className="plate card-depth relative aspect-[4/5] p-2">
+                    </motion.div>
+                  ) : (
+                    /* Mobile / Tablet: Zero-Lag Pure-CSS Compositor Morph (no backdrop-blur!) */
+                    <div ref={cardRef} className="hero-mobile-card relative z-20">
+                      <figure className="plate card-depth !backdrop-blur-none !bg-paper relative aspect-[4/5] p-2">
                         <div className="relative h-[calc(100%-1.5rem)] overflow-hidden rounded-[calc(var(--radius-lg)-6px)]">
                           <img
                             src={portrait}
                             alt="Portrait of Chetan Prajapat"
                             width={1024}
                             height={1280}
+                            decoding="async"
                             className="duotone h-full w-full object-cover"
                           />
                           <img
                             src={portrait}
                             alt=""
                             aria-hidden="true"
-                            className={`absolute inset-0 h-full w-full object-cover grayscale contrast-110 transition-opacity duration-500 ${
-                              mobileSettled ? "opacity-0" : "opacity-100"
-                            }`}
+                            decoding="async"
+                            className="hero-mobile-gray absolute inset-0 h-full w-full object-cover grayscale contrast-110"
                           />
                         </div>
                         <figcaption className="mt-1.5 flex items-baseline justify-between gap-2 px-0.5">
@@ -518,12 +528,13 @@ export function Hero() {
                             Chetan Prajapat
                           </span>
                           <span className="caption text-[0.6rem] tracking-[0.16em]">
-                            {mobileSettled ? "Fig. 02" : "Fig. 01"}
+                            <span className="hero-mobile-fig1">Fig. 01</span>
+                            <span className="hero-mobile-fig2">Fig. 02</span>
                           </span>
                         </figcaption>
                       </figure>
-                    )}
-                  </motion.div>
+                    </div>
+                  )}
                 </motion.div>
 
                 <motion.div
@@ -533,9 +544,7 @@ export function Hero() {
                       ? heroGone
                         ? "pointer-events-none invisible"
                         : ""
-                      : mobileSettled
-                        ? "pointer-events-none invisible opacity-0"
-                        : ""
+                      : "hero-mobile-phase1"
                   }
                 >
                   <RegMark className="absolute -left-6 top-1/2 hidden lg:block" />
@@ -559,11 +568,7 @@ export function Hero() {
                 ? heroGone
                   ? "pointer-events-none invisible"
                   : ""
-                : `transition-all duration-300 ${
-                    mobileSettled
-                      ? "pointer-events-none invisible -translate-y-6 opacity-0"
-                      : "opacity-100"
-                  }`
+                : "hero-mobile-phase1"
             }`}
           >
             <Rule />
@@ -642,7 +647,6 @@ export function Hero() {
                   width: frameBox.sideWidth,
                 }}
               >
-                {/* Architectural wing hairline sitting strictly ABOVE left bio text */}
                 <div
                   aria-hidden
                   className="pointer-events-none relative mb-1 h-px"
@@ -678,7 +682,6 @@ export function Hero() {
                   width: frameBox.sideWidth,
                 }}
               >
-                {/* Architectural wing hairline sitting strictly ABOVE right bio text */}
                 <div
                   aria-hidden
                   className="pointer-events-none relative mb-1 h-px"
@@ -711,49 +714,33 @@ export function Hero() {
           </>
         )}
 
-        {/* ================= PHASE 2: SETTLED ABOUT STAGE (MOBILE & TABLET — CENTERED PORTRAIT) ================= */}
+        {/* ================= PHASE 2: SETTLED ABOUT STAGE (MOBILE & TABLET — TOP-ANCHORED ZERO-DRIFT CENTERED PORTRAIT) ================= */}
         {!isDesktop && (
-          <div
-            className={`absolute inset-0 z-10 flex flex-col items-center justify-center px-4 pt-20 pb-6 text-center transition-opacity duration-500 sm:px-8 sm:pt-24 ${
-              mobileSettled
-                ? "pointer-events-auto opacity-100 delay-100"
-                : "pointer-events-none invisible opacity-0"
-            }`}
-          >
-            <h2
-              className={`font-display text-[2.5rem] font-bold leading-none tracking-tight text-ink transition-transform duration-500 sm:text-[3.5rem] ${
-                mobileSettled ? "translate-y-0" : "-translate-y-3"
-              }`}
-            >
+          <div className="hero-mobile-phase2 absolute inset-0 z-10 flex flex-col items-center justify-start px-5 pt-[76px] pb-6 text-center sm:px-8 sm:pt-[96px]">
+            <span className="label !tracking-[0.22em] text-[var(--chrome-2)]">
+              02 / About Me
+            </span>
+
+            <h2 className="hero-mobile-copy mt-1.5 font-display text-[2.45rem] font-bold leading-none tracking-tight text-ink sm:text-[3.4rem]">
               Hey!
             </h2>
 
-            {/* Measured Centered Portrait Landing Frame + Crisp Wing Rules */}
-            <div className="relative my-3.5 flex w-full items-center justify-center sm:my-5">
+            {/* Fixed top-anchored measurement spacer (borderless so card sits cleanly centered without box-in-box clash!) */}
+            <div className="relative my-4 flex w-full items-center justify-center sm:my-6">
               <span
                 aria-hidden="true"
-                className="pointer-events-none h-px flex-1 bg-gradient-to-r from-transparent via-ink/20 to-ink/35"
+                className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-gradient-to-r from-transparent via-ink/15 to-transparent"
               />
               <div
                 ref={mobileSlotRef}
                 aria-hidden="true"
-                className="relative mx-3 aspect-[4/5] w-[9.75rem] shrink-0 border border-ink/20 sm:mx-5 sm:w-[13rem] md:w-[15rem]"
-              >
-                <span className="absolute -left-[3px] -top-[3px] size-1.5 border-l border-t border-[var(--chrome-2)]" />
-                <span className="absolute -bottom-[3px] -right-[3px] size-1.5 border-b border-r border-[var(--chrome-2)]" />
-              </div>
-              <span
-                aria-hidden="true"
-                className="pointer-events-none h-px flex-1 bg-gradient-to-l from-transparent via-ink/20 to-ink/35"
+                className="relative aspect-[4/5] w-[10rem] shrink-0 sm:w-[12.75rem] md:w-[14.25rem]"
               />
             </div>
 
-            <div
-              className={`max-w-md space-y-2.5 transition-all duration-500 sm:max-w-lg sm:space-y-3 ${
-                mobileSettled ? "translate-y-0" : "translate-y-4"
-              }`}
-            >
-              <p className="font-display text-[1.08rem] font-semibold leading-[1.32] tracking-[-0.02em] text-ink sm:text-[1.35rem]">
+            {/* Generous spacing below portrait ensures image NEVER touches heading copy */}
+            <div className="hero-mobile-copy mt-2 max-w-sm space-y-3 sm:mt-3 sm:max-w-lg sm:space-y-4">
+              <p className="font-display text-[1.06rem] font-semibold leading-[1.38] tracking-[-0.02em] text-ink sm:text-[1.35rem]">
                 <span className="font-medium text-ink-soft">I&apos;m </span>
                 <span className="font-bold text-ink">Chetan Prajapat</span>
                 <span className="font-medium text-ink-soft">, a </span>
@@ -762,15 +749,17 @@ export function Hero() {
                 </span>{" "}
                 building modern, scalable web products.
               </p>
-              <p className="hidden text-[0.86rem] leading-[1.6] text-ink-soft min-[380px]:block sm:text-[0.96rem]">
+
+              <p className="text-[0.84rem] leading-[1.65] text-ink-soft sm:text-[0.95rem]">
                 {aboutParagraphs[0]}
               </p>
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1.5 sm:gap-3 sm:pt-2">
+
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1.5 sm:pt-2">
                 <Link to="/contact" className="press-btn-outline">
                   Get in Touch{" "}
                   <ArrowUpRight className="size-3.5" strokeWidth={1.5} />
                 </Link>
-                <VisitCounter active={mobileSettled} />
+                <VisitCounter active={mobileCounterActive} />
               </div>
             </div>
           </div>

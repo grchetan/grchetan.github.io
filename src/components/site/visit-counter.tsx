@@ -27,8 +27,7 @@ function readInitialTotal(): number | null {
 
 /**
  * Architectural Stamp "Portfolio views" Counter
- * Sharp 0px geometry (no border-radius, no box-shadow, no live pulse circle),
- * corner registration brackets, vertical hairline divider & GPU-smooth count-up.
+ * Updates digits directly via ref DOM node so count-up runs with ZERO React re-renders.
  */
 export function VisitCounter({
   className = "",
@@ -38,7 +37,7 @@ export function VisitCounter({
   active?: boolean;
 }) {
   const [total, setTotal] = useState<number | null>(() => readInitialTotal());
-  const [shown, setShown] = useState<number>(() => readInitialTotal() ?? 0);
+  const numRef = useRef<HTMLSpanElement>(null);
   const frame = useRef<number>(0);
 
   useEffect(() => {
@@ -62,15 +61,16 @@ export function VisitCounter({
   }, []);
 
   useEffect(() => {
-    if (total === null || !active) return;
+    if (total === null || !active || !numRef.current) return;
     if (frame.current) cancelAnimationFrame(frame.current);
-    const duration = 900;
+    const el = numRef.current;
+    const duration = 850;
     let start: number | null = null;
     const step = (t: number) => {
       if (start === null) start = t;
       const raw = Math.min((t - start) / duration, 1);
       const progress = 1 - (1 - raw) ** 3;
-      setShown(Math.floor(progress * total));
+      el.textContent = Math.floor(progress * total).toLocaleString();
       if (raw < 1) frame.current = requestAnimationFrame(step);
     };
     frame.current = requestAnimationFrame(step);
@@ -85,10 +85,10 @@ export function VisitCounter({
 
   return (
     <motion.span
-      initial={{ opacity: 0, y: 12 }}
-      animate={active ? { opacity: 1, y: 0 } : { opacity: 0, y: 12 }}
-      transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1], delay: 0.06 }}
-      className={`group relative inline-flex w-fit items-stretch border border-ink/25 bg-paper/95 transition-colors duration-200 hover:border-[var(--chrome-2)] ${className}`}
+      initial={{ opacity: 0, y: 10 }}
+      animate={active ? { opacity: 1, y: 0 } : { opacity: 0, y: 10 }}
+      transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1], delay: 0.05 }}
+      className={`group relative inline-flex w-fit items-stretch border border-ink/25 bg-paper transition-colors duration-200 hover:border-[var(--chrome-2)] ${className}`}
     >
       {/* Sharp architectural corner registration brackets */}
       <span
@@ -108,9 +108,12 @@ export function VisitCounter({
         </span>
       </span>
 
-      {/* Right segment: Tabular count strip */}
-      <span className="inline-flex items-center bg-ink/[0.04] px-3 py-1.5 font-mono text-[0.8rem] font-bold tracking-tight tabular-nums text-ink">
-        {shown.toLocaleString()}
+      {/* Right segment: Tabular count strip updated in-place */}
+      <span
+        ref={numRef}
+        className="inline-flex items-center bg-ink/[0.04] px-3 py-1.5 font-mono text-[0.8rem] font-bold tracking-tight tabular-nums text-ink"
+      >
+        {total.toLocaleString()}
       </span>
     </motion.span>
   );

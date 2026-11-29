@@ -1179,3 +1179,72 @@ html.lenis body {
 .theme-switching *::after {
   transition: none !important;
 }
+
+/* ---- Zero-Lag Mobile/Tablet Hero GPU Compositor Scroll States ---- */
+.hero-mobile-card {
+  transform: translate3d(0, 0, 0) scale(1) rotate(1.4deg);
+  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+[data-settled="true"] .hero-mobile-card {
+  transform: translate3d(var(--mx, 0px), var(--my, 0px), 0) scale(var(--ms, 1)) rotate(0deg);
+}
+
+.hero-mobile-phase1 {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 0.28s ease,
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+[data-settled="true"] .hero-mobile-phase1 {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate3d(0, -18px, 0);
+}
+
+.hero-mobile-phase2 {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.42s ease 0.06s;
+  will-change: opacity;
+}
+[data-settled="true"] .hero-mobile-phase2 {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.hero-mobile-copy {
+  transform: translate3d(0, 14px, 0);
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.08s;
+  will-change: transform;
+}
+[data-settled="true"] .hero-mobile-copy {
+  transform: translate3d(0, 0, 0);
+}
+
+.hero-mobile-gray {
+  opacity: 1;
+  transition: opacity 0.45s ease;
+  will-change: opacity;
+}
+[data-settled="true"] .hero-mobile-gray {
+  opacity: 0;
+}
+
+.hero-mobile-fig1 {
+  display: inline;
+}
+.hero-mobile-fig2 {
+  display: none;
+}
+[data-settled="true"] .hero-mobile-fig1 {
+  display: none;
+}
+[data-settled="true"] .hero-mobile-fig2 {
+  display: inline;
+}

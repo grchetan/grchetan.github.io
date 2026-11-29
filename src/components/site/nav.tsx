@@ -250,8 +250,8 @@ export function Navbar({ onOpenCommand }: { onOpenCommand: () => void }) {
         className={cn(
           'fixed inset-x-0 top-0 z-[65] w-full transition-all duration-300',
           scrolled
-            ? 'border-b border-ink/10 bg-paper/90 shadow-sm backdrop-blur-2xl'
-            : 'border-b border-transparent bg-paper/60 backdrop-blur-xl',
+            ? 'border-b border-ink/10 bg-paper/94 shadow-sm backdrop-blur-md'
+            : 'border-b border-transparent bg-paper/75 backdrop-blur-sm',
         )}
       >
         <nav className="mx-auto flex w-full max-w-[84rem] items-center justify-between gap-2 px-4 py-2.5 sm:px-8 sm:py-3 lg:px-12">
