@@ -599,38 +599,27 @@ export function Hero() {
         {/* ================= PHASE 2: SETTLED ABOUT PORTRAIT STAGE (DESKTOP) ================= */}
         {isDesktop && frameBox && (
           <>
-            {/* Architectural Hairline Frame lines cleanly aligned around settled portrait */}
+            {/* Crisp Architectural Hairline Frame around centered settled portrait */}
             <motion.div
               aria-hidden
               style={{ opacity: aboutOpacity }}
               className="pointer-events-none absolute inset-0 z-10"
             >
               <div
-                className="absolute rounded-[calc(var(--radius-lg)+4px)] border border-ink/15"
+                className="absolute border border-ink/20"
                 style={{
                   left: frameBox.cx - frameBox.w / 2 - 12,
                   top: frameBox.cy - frameBox.h / 2 - 12,
                   width: frameBox.w + 24,
                   height: frameBox.h + 24,
                 }}
-              />
-              <div
-                className="absolute left-0 h-px bg-ink/15"
-                style={{
-                  top: frameBox.cy + frameBox.h / 2 + 12,
-                  width: Math.max(0, frameBox.cx - frameBox.w / 2 - 12),
-                }}
-              />
-              <div
-                className="absolute right-0 h-px bg-ink/15"
-                style={{
-                  top: frameBox.cy + frameBox.h / 2 + 12,
-                  left: frameBox.cx + frameBox.w / 2 + 12,
-                }}
-              />
+              >
+                <span className="absolute -left-[3px] -top-[3px] size-1.5 border-l border-t border-[var(--chrome-2)]" />
+                <span className="absolute -bottom-[3px] -right-[3px] size-1.5 border-b border-r border-[var(--chrome-2)]" />
+              </div>
             </motion.div>
 
-            {/* Settled Desktop Copy (computed sideEdge + sideWidth guarantees zero card overlap!) */}
+            {/* Settled Desktop Copy (band rules align right above each text column cleanly) */}
             <motion.div
               style={{
                 opacity: aboutOpacity,
@@ -653,9 +642,31 @@ export function Hero() {
                   width: frameBox.sideWidth,
                 }}
               >
-                <p className="font-display text-[1.4rem] font-semibold leading-snug text-ink">
-                  I&apos;m Chetan Prajapat, a Full Stack Developer building
-                  modern, scalable web products.
+                {/* Architectural wing hairline sitting strictly ABOVE left bio text */}
+                <div
+                  aria-hidden
+                  className="pointer-events-none relative mb-1 h-px"
+                  style={{
+                    left: -frameBox.sideEdge,
+                    width: Math.max(0, frameBox.cx - frameBox.w / 2 - 12),
+                  }}
+                >
+                  <div className="h-full w-full bg-gradient-to-r from-transparent via-ink/20 to-ink/35" />
+                  <span className="absolute -right-[3px] top-1/2 size-1.5 -translate-y-1/2 rotate-45 border border-ink/40 bg-paper" />
+                </div>
+
+                <span className="label !tracking-[0.22em] text-[var(--chrome-2)]">
+                  02 / Introduction
+                </span>
+
+                <p className="font-display text-[1.42rem] font-semibold leading-[1.32] tracking-[-0.025em] text-ink">
+                  <span className="font-medium text-ink-soft">I&apos;m </span>
+                  <span className="font-bold text-ink">Chetan Prajapat</span>
+                  <span className="font-medium text-ink-soft">, a </span>
+                  <span className="chrome-text italic font-bold">
+                    Full Stack Developer
+                  </span>{" "}
+                  building modern, scalable web products.
                 </p>
                 <VisitCounter active={settled} />
               </div>
@@ -667,6 +678,22 @@ export function Hero() {
                   width: frameBox.sideWidth,
                 }}
               >
+                {/* Architectural wing hairline sitting strictly ABOVE right bio text */}
+                <div
+                  aria-hidden
+                  className="pointer-events-none relative mb-1 h-px"
+                  style={{
+                    width: Math.max(0, frameBox.cx - frameBox.w / 2 - 12),
+                    left:
+                      frameBox.sideWidth +
+                      frameBox.sideEdge -
+                      Math.max(0, frameBox.cx - frameBox.w / 2 - 12),
+                  }}
+                >
+                  <span className="absolute -left-[3px] top-1/2 size-1.5 -translate-y-1/2 rotate-45 border border-ink/40 bg-paper" />
+                  <div className="h-full w-full bg-gradient-to-l from-transparent via-ink/20 to-ink/35" />
+                </div>
+
                 <p className="text-[0.95rem] leading-[1.7] text-ink-soft">
                   {aboutParagraphs[0]}
                 </p>
@@ -701,20 +728,23 @@ export function Hero() {
               Hey!
             </h2>
 
-            {/* Measured Centered Portrait Landing Frame + Wing Rules */}
+            {/* Measured Centered Portrait Landing Frame + Crisp Wing Rules */}
             <div className="relative my-3.5 flex w-full items-center justify-center sm:my-5">
               <span
                 aria-hidden="true"
-                className="pointer-events-none h-px flex-1 bg-ink/15"
+                className="pointer-events-none h-px flex-1 bg-gradient-to-r from-transparent via-ink/20 to-ink/35"
               />
               <div
                 ref={mobileSlotRef}
                 aria-hidden="true"
-                className="relative mx-3 aspect-[4/5] w-[9.75rem] shrink-0 rounded-[calc(var(--radius-lg)+4px)] border border-ink/15 sm:mx-5 sm:w-[13rem] md:w-[15rem]"
-              />
+                className="relative mx-3 aspect-[4/5] w-[9.75rem] shrink-0 border border-ink/20 sm:mx-5 sm:w-[13rem] md:w-[15rem]"
+              >
+                <span className="absolute -left-[3px] -top-[3px] size-1.5 border-l border-t border-[var(--chrome-2)]" />
+                <span className="absolute -bottom-[3px] -right-[3px] size-1.5 border-b border-r border-[var(--chrome-2)]" />
+              </div>
               <span
                 aria-hidden="true"
-                className="pointer-events-none h-px flex-1 bg-ink/15"
+                className="pointer-events-none h-px flex-1 bg-gradient-to-l from-transparent via-ink/20 to-ink/35"
               />
             </div>
 
@@ -723,9 +753,14 @@ export function Hero() {
                 mobileSettled ? "translate-y-0" : "translate-y-4"
               }`}
             >
-              <p className="font-display text-[1.06rem] font-semibold leading-snug text-ink sm:text-[1.35rem]">
-                I&apos;m Chetan Prajapat, a Full Stack Developer building modern,
-                scalable web products.
+              <p className="font-display text-[1.08rem] font-semibold leading-[1.32] tracking-[-0.02em] text-ink sm:text-[1.35rem]">
+                <span className="font-medium text-ink-soft">I&apos;m </span>
+                <span className="font-bold text-ink">Chetan Prajapat</span>
+                <span className="font-medium text-ink-soft">, a </span>
+                <span className="chrome-text italic font-bold">
+                  Full Stack Developer
+                </span>{" "}
+                building modern, scalable web products.
               </p>
               <p className="hidden text-[0.86rem] leading-[1.6] text-ink-soft min-[380px]:block sm:text-[0.96rem]">
                 {aboutParagraphs[0]}

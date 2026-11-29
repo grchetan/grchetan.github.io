@@ -1,5 +1,17 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "motion/react";
+import {
+  Code2,
+  Coffee,
+  Gauge,
+  Globe,
+  KeyRound,
+  Search,
+  ShieldCheck,
+  Smartphone,
+  Terminal,
+} from "lucide-react";
 import AnimatedBorderTrail from "@/components/ui/animated-border-trail";
 import inkTexture from "@/assets/texture-ink.jpg";
 import { Counter, RegMark, Reveal, Rule, Section, SectionHeading } from "@/components/site/primitives";
@@ -83,6 +95,72 @@ export function About() {
 
 /* ---------------- Tech stack: type specimen ---------------- */
 
+const TECH_BRAND_SLUGS: Record<string, { slug: string; invertDark?: boolean }> = {
+  React: { slug: "react" },
+  JavaScript: { slug: "javascript" },
+  HTML5: { slug: "html5" },
+  CSS3: { slug: "css" },
+  "Tailwind CSS": { slug: "tailwindcss" },
+  "Node.js": { slug: "nodedotjs" },
+  "Express.js": { slug: "express", invertDark: true },
+  MongoDB: { slug: "mongodb" },
+  MySQL: { slug: "mysql" },
+  Firebase: { slug: "firebase" },
+  Supabase: { slug: "supabase" },
+  "Linux (Kali Linux)": { slug: "kalilinux" },
+  Git: { slug: "git" },
+  GitHub: { slug: "github", invertDark: true },
+  Postman: { slug: "postman" },
+  Figma: { slug: "figma" },
+  Vercel: { slug: "vercel", invertDark: true },
+  Netlify: { slug: "netlify" },
+};
+
+function TechMarqueeLogo({ name }: { name: string }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const brand = TECH_BRAND_SLUGS[name];
+
+  if (brand && !imgFailed) {
+    return (
+      <img
+        src={`https://cdn.simpleicons.org/${brand.slug}`}
+        alt=""
+        aria-hidden
+        width={15}
+        height={15}
+        loading="lazy"
+        decoding="async"
+        onError={() => setImgFailed(true)}
+        className={`size-[15px] shrink-0 object-contain ${
+          brand.invertDark ? "dark:brightness-0 dark:invert" : ""
+        }`}
+      />
+    );
+  }
+
+  const iconCls = "size-3.5 shrink-0 text-[var(--chrome-2)]";
+  switch (name) {
+    case "Java":
+      return <Coffee className={iconCls} aria-hidden />;
+    case "VS Code":
+      return <Code2 className={iconCls} aria-hidden />;
+    case "Linux (Kali Linux)":
+      return <Terminal className={iconCls} aria-hidden />;
+    case "REST APIs":
+      return <Globe className={iconCls} aria-hidden />;
+    case "JWT":
+      return <KeyRound className={iconCls} aria-hidden />;
+    case "Authentication":
+      return <ShieldCheck className={iconCls} aria-hidden />;
+    case "Responsive Design":
+      return <Smartphone className={iconCls} aria-hidden />;
+    case "SEO":
+      return <Search className={iconCls} aria-hidden />;
+    default:
+      return <Gauge className={iconCls} aria-hidden />;
+  }
+}
+
 export function TechStack() {
   const marquee = techStack.flatMap((g) => g.items);
 
@@ -135,14 +213,18 @@ export function TechStack() {
       </div>
 
 
-      {/* running foot: the same words, small, endless */}
-      <div className="relative mt-16 overflow-hidden border-y border-ink/15 py-3">
-        <div className="marquee-track flex w-max gap-8 whitespace-nowrap">
+      {/* running foot: the same words with crisp brand logos, endless */}
+      <div className="group relative mt-16 overflow-hidden border-y border-ink/15 py-3.5 [mask-image:linear-gradient(to_right,transparent,black_6%,black_94%,transparent)]">
+        <div className="marquee-track flex w-max gap-8 whitespace-nowrap group-hover:[animation-play-state:paused]">
           {[0, 1].map((dup) => (
-            <div key={dup} className="flex gap-8">
+            <div key={dup} className="flex items-center gap-8">
               {marquee.map((m) => (
-                <span key={`${dup}-${m}`} className="label">
-                  {m}
+                <span
+                  key={`${dup}-${m}`}
+                  className="inline-flex items-center gap-2 font-mono text-[0.7rem] font-medium uppercase tracking-[0.18em] text-muted-foreground transition-colors duration-200 hover:text-ink"
+                >
+                  <TechMarqueeLogo name={m} />
+                  <span>{m}</span>
                 </span>
               ))}
             </div>
