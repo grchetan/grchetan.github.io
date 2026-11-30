@@ -88,45 +88,52 @@ function NetworkCharacter({ mood }: { mood: Exclude<NetMood, "online"> }) {
         />
 
         {isOffline ? (
-          /* Offline: Dizzy X_X eyes & flat/wobbly mouth + floating Z */
-          <g stroke="#1e1b2e" strokeWidth="2.1" strokeLinecap="round" fill="none">
-            <path d="M13.5 19.5 L17.5 23.5 M17.5 19.5 L13.5 23.5" />
-            <path d="M26.5 19.5 L30.5 23.5 M30.5 19.5 L26.5 23.5" />
-            <path d="M17.5 29.5 Q22 27.5 26.5 29.5" />
+          /* Offline: Dizzy X_X eyes & wavy downturned mouth */
+          <g stroke="#2a0a18" strokeWidth="2.1" strokeLinecap="round" fill="none">
+            <path d="M13.5 19 L17.8 23.3 M17.8 19 L13.5 23.3" />
+            <path d="M26.2 19 L30.5 23.3 M30.5 19 L26.2 23.3" />
+            <path d="M17.5 30 Q22 27.4 26.5 30" />
           </g>
         ) : isRestored ? (
-          /* Back Online: Happy cheerful arcs */
-          <g stroke="#064e3b" strokeWidth="2.2" strokeLinecap="round" fill="none">
-            <path d="M14 21.5 Q16.5 18.5 19 21.5" />
-            <path d="M25 21.5 Q27.5 18.5 30 21.5" />
-            <path d="M16.5 27.5 Q22 32.5 27.5 27.5" />
-          </g>
+          /* Back Online: Happy cheerful eye arcs & wide smile */
+          <>
+            <g stroke="#064e3b" strokeWidth="2.2" strokeLinecap="round" fill="none">
+              <path d="M13.8 21.5 Q16.5 18.2 19.2 21.5" />
+              <path d="M24.8 21.5 Q27.5 18.2 30.2 21.5" />
+              <path d="M16.2 27 Q22 32.8 27.8 27" />
+            </g>
+            <circle cx="12.6" cy="25.5" r="2" fill="rgba(16,185,129,0.28)" />
+            <circle cx="31.4" cy="25.5" r="2" fill="rgba(16,185,129,0.28)" />
+          </>
         ) : (
-          /* Slow Net: Worried brows, strained squinting eyes, wavy stressed mouth & animated sweat drop */
+          /* Slow Net: Worried brows, glossy nervous eyes, wavy stressed mouth & animated sweat drop */
           <>
             <g stroke="#451a03" strokeWidth="2" strokeLinecap="round" fill="none">
-              {/* Worried slanted eyebrows */}
-              <path d="M13 17.5 Q16 16 19 18" />
-              <path d="M31 17.5 Q28 16 25 18" />
-              {/* Strained squinting eyes (> < feel / tired eyes) */}
-              <circle cx="16.5" cy="21.8" r="1.8" fill="#451a03" stroke="none" />
-              <circle cx="27.5" cy="21.8" r="1.8" fill="#451a03" stroke="none" />
+              {/* Worried upward-slanted eyebrows */}
+              <path d="M12.8 18.2 Q16 15.8 19.2 17.5" />
+              <path d="M31.2 18.2 Q28 15.8 24.8 17.5" />
+              {/* Nervous glossy eyes */}
+              <circle cx="16.4" cy="22" r="2.25" fill="#451a03" stroke="none" />
+              <circle cx="27.6" cy="22" r="2.25" fill="#451a03" stroke="none" />
+              {/* Crisp white eye catchlights */}
+              <circle cx="15.7" cy="21.1" r="0.8" fill="#ffffff" stroke="none" />
+              <circle cx="26.9" cy="21.1" r="0.8" fill="#ffffff" stroke="none" />
               {/* Wavy "phew / slow connection" mouth */}
-              <path d="M16.5 29 Q19 27.2 22 29 T27.5 28.5" />
+              <path d="M16.2 29.3 Q19.1 27.1 22 29.2 T27.8 28.8" />
             </g>
 
             {/* Rosy strained cheek blush */}
-            <circle cx="12.5" cy="25.5" r="2.1" fill="rgba(239,68,68,0.28)" />
-            <circle cx="31.5" cy="25.5" r="2.1" fill="rgba(239,68,68,0.28)" />
+            <circle cx="12.2" cy="25.8" r="2.2" fill="rgba(239,68,68,0.28)" />
+            <circle cx="31.8" cy="25.8" r="2.2" fill="rgba(239,68,68,0.28)" />
 
             {/* Animated Sweat Drop sliding gently down temple */}
             <motion.path
-              d="M35.5 11.5 C35.5 11.5 38.5 15.8 38.5 17.6 A3 3 0 1 1 32.5 17.6 C32.5 15.8 35.5 11.5 35.5 11.5 Z"
+              d="M35.5 11.2 C35.5 11.2 38.6 15.7 38.6 17.6 A3.1 3.1 0 1 1 32.4 17.6 C32.4 15.7 35.5 11.2 35.5 11.2 Z"
               fill="#38bdf8"
               stroke="#0284c7"
-              strokeWidth="0.9"
-              animate={{ y: [0, 3.5, 0], opacity: [0.95, 0.75, 0.95] }}
-              transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
+              strokeWidth="0.95"
+              animate={{ y: [0, 3.6, 0], opacity: [0.96, 0.72, 0.96] }}
+              transition={{ duration: 1.55, repeat: Infinity, ease: "easeInOut" }}
             />
           </>
         )}
@@ -183,6 +190,32 @@ export function NetworkStatusWatcher() {
 
   useEffect(() => {
     let restoreTimer: ReturnType<typeof setTimeout> | undefined;
+
+    if (import.meta.env.DEV) {
+      const preview = new URLSearchParams(window.location.search).get("net");
+      if (preview === "offline") {
+        setIsOffline(true);
+        setIsSlow(false);
+        setJustRestored(false);
+        setDismissed(false);
+        return;
+      }
+      if (preview === "slow") {
+        setIsOffline(false);
+        setIsSlow(true);
+        setNetLabel("2G · 1150ms");
+        setJustRestored(false);
+        setDismissed(false);
+        return;
+      }
+      if (preview === "restored") {
+        setIsOffline(false);
+        setIsSlow(false);
+        setJustRestored(true);
+        setDismissed(false);
+        return;
+      }
+    }
 
     const checkConnection = () => {
       const offline = !navigator.onLine;
@@ -281,52 +314,54 @@ export function NetworkStatusWatcher() {
         : "from-amber-400/90 via-chrome-2/70 to-chrome-3/60";
 
   return (
-    <AnimatePresence>
-      {visible ? (
-        <motion.aside
-          key={`network-${mood}`}
-          role="status"
-          aria-live="polite"
-          initial={{ opacity: 0, y: 18, scale: 0.95 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 14, scale: 0.95 }}
-          transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1] }}
-          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[9998] w-[max-content] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-ink/12 bg-paper/92 px-3.5 py-2.5 text-ink shadow-[0_14px_40px_-10px_rgba(15,23,42,0.18),0_2px_6px_rgba(15,23,42,0.06)] backdrop-blur-xl dark:border-white/12 dark:bg-[#11131f]/92 dark:shadow-[0_18px_48px_-10px_rgba(0,0,0,0.75),0_0_24px_-6px_rgba(129,140,248,0.22)]"
-        >
-          {/* Subtle top iridescent / status hairline */}
-          <span
-            aria-hidden="true"
-            className={`pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r ${accentBar}`}
-          />
+    <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[9998] flex justify-center px-3">
+      <AnimatePresence>
+        {visible ? (
+          <motion.aside
+            key={`network-${mood}`}
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, y: 18, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 14, scale: 0.95 }}
+            transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1] }}
+            className="pointer-events-auto relative w-fit max-w-full overflow-hidden rounded-2xl border border-ink/12 bg-paper/94 px-3.5 py-2.5 text-ink shadow-[0_14px_40px_-10px_rgba(15,23,42,0.18),0_2px_6px_rgba(15,23,42,0.06)] backdrop-blur-xl dark:border-white/14 dark:bg-[#11131f]/94 dark:shadow-[0_18px_48px_-10px_rgba(0,0,0,0.78),0_0_24px_-6px_rgba(129,140,248,0.22)]"
+          >
+            {/* Subtle top iridescent / status hairline */}
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r ${accentBar}`}
+            />
 
-          <div className="flex items-center gap-3">
-            <NetworkCharacter mood={mood} />
+            <div className="flex items-center gap-3">
+              <NetworkCharacter mood={mood} />
 
-            <div className="min-w-0 pr-1">
-              <div className="flex items-center gap-2">
-                <span className="text-[0.82rem] font-semibold tracking-tight text-ink whitespace-nowrap">
-                  {title}
-                </span>
-                <SignalBars mood={mood} />
+              <div className="min-w-0 flex-1 pr-1">
+                <div className="flex items-center gap-2">
+                  <span className="whitespace-nowrap text-[0.82rem] font-semibold tracking-tight text-ink">
+                    {title}
+                  </span>
+                  <SignalBars mood={mood} />
+                </div>
+                <p className="mt-0.5 truncate text-[0.7rem] leading-snug text-ink-soft">
+                  {subtitle}
+                </p>
               </div>
-              <p className="mt-0.5 truncate text-[0.7rem] leading-snug text-ink-soft">
-                {subtitle}
-              </p>
-            </div>
 
-            <button
-              type="button"
-              onClick={() => setDismissed(true)}
-              aria-label="Dismiss network status"
-              title="Dismiss"
-              className="grid size-7 shrink-0 place-items-center rounded-full border border-ink/10 text-ink-soft transition-colors hover:border-ink/25 hover:bg-ink/[0.06] hover:text-ink cursor-pointer"
-            >
-              <X className="size-3.5" strokeWidth={1.75} />
-            </button>
-          </div>
-        </motion.aside>
-      ) : null}
-    </AnimatePresence>
+              <button
+                type="button"
+                onClick={() => setDismissed(true)}
+                aria-label="Dismiss network status"
+                title="Dismiss"
+                className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-full border border-ink/12 text-ink-soft transition-colors hover:border-ink/25 hover:bg-ink/[0.06] hover:text-ink dark:border-white/14 dark:hover:border-white/28 dark:hover:bg-white/[0.08]"
+              >
+                <X className="size-3.5" strokeWidth={1.75} />
+              </button>
+            </div>
+          </motion.aside>
+        ) : null}
+      </AnimatePresence>
+    </div>
   );
 }
 
