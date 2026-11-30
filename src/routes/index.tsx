@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
-import { About, Services, TechStack } from "@/components/site/about";
+import { About, TechStack } from "@/components/site/about";
 import { EntryShowcase } from "@/components/site/catalog";
 import { Hero } from "@/components/site/hero";
 import { LeetCodeCard } from "@/components/site/leetcode";
@@ -60,20 +60,19 @@ function Home() {
     <SiteShell>
       <Hero />
 
-      <About />
+      <About figure="02" />
 
       <Section id="leetcode-stats" className="pt-0">
         <SectionHeading
           eyebrow="Problem Solving"
-          figure="02b"
+          figure="03"
           title="LeetCode Live Statistics"
           description="Solved problems, ranking, and activity heatmap synced directly from LeetCode."
         />
         <LeetCodeCard className="mt-10" />
       </Section>
 
-      <TechStack />
-      <Services />
+      <TechStack figure="04" tint />
 
       <Section id="work">
         <SectionHeading
@@ -114,8 +113,8 @@ function Home() {
         </Link>
       </Section>
 
-      <Testimonials />
-      <Process />
+      <Testimonials figure="08" tint />
+      <Process figure="09" tint={false} />
 
       <Section id="cta" tint>
         <div className="plate p-8 sm:p-12">

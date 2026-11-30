@@ -329,7 +329,7 @@ function RoadStopNode({
   );
 }
 
-export function ExperienceTimeline() {
+export function ExperienceTimeline({ figure = "02" }: { figure?: string } = {}) {
   const trackRef = useRef<HTMLDivElement>(null);
   const nodeRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const heightRef = useRef(1);
@@ -376,7 +376,7 @@ export function ExperienceTimeline() {
       <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <SectionHeading
           eyebrow="Work Experience"
-          figure="02c"
+          figure={figure}
           title="Work Experience"
           description="Professional experience across software internships, freelance client projects, and full-stack development."
         />

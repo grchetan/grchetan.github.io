@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
-import { About, Education, TechStack, WorkExperienceSection } from "@/components/site/about";
+import { About, Education, Services, TechStack, WorkExperienceSection } from "@/components/site/about";
 import { GitHubCard } from "@/components/site/github-card";
 import { LeetCodeCard } from "@/components/site/leetcode";
 import { LiquidVideoReveal } from "@/components/site/liquid-reveal";
@@ -38,14 +38,14 @@ function AboutPage() {
         meta={["Available for Projects", "Full Stack Engineering", "Freelance & Full-time"]}
       />
 
-      <About />
+      <About figure="01" />
 
-      <WorkExperienceSection />
+      <WorkExperienceSection figure="02" />
 
       <Section className="pt-0">
         <SectionHeading
           eyebrow="Activity"
-          figure="02b"
+          figure="03"
           title="Live Coding & Open Source Activity"
           description="Live statistics, problem-solving counts, streaks, and repository activity synced from LeetCode and GitHub."
         />
@@ -53,10 +53,11 @@ function AboutPage() {
         <GitHubCard className="mt-8" />
       </Section>
 
-      <Education />
-      <TechStack />
-      <Achievements />
-      <WhyHireMe />
+      <Education figure="04" />
+      <TechStack figure="05" tint />
+      <Services figure="06" tint={false} />
+      <Achievements figure="07" tint />
+      <WhyHireMe figure="08" tint={false} />
 
       {/* FINAL VISUAL STATEMENT OF THE ABOUT PAGE */}
       <LiquidVideoReveal />

@@ -250,12 +250,18 @@ export function Experience() {
 
 /* ---------------- Achievements: numerals as art ---------------- */
 
-export function Achievements() {
+export function Achievements({
+  figure = "10",
+  tint = true,
+}: {
+  figure?: string;
+  tint?: boolean;
+} = {}) {
   return (
-    <Section id="achievements" tint>
+    <Section id="achievements" tint={tint}>
       <SectionHeading
         eyebrow="Achievements"
-        figure="10"
+        figure={figure}
         title="Key Milestones & Metrics"
       />
 
@@ -419,13 +425,19 @@ export function GitHubSection() {
 
 /* ---------------- Testimonials ---------------- */
 
-export function Testimonials() {
+export function Testimonials({
+  figure = "13",
+  tint = false,
+}: {
+  figure?: string;
+  tint?: boolean;
+} = {}) {
   const [lead, ...others] = testimonials;
   if (!lead) return null;
 
   return (
-    <Section id="testimonials">
-      <SectionHeading eyebrow="Testimonials" figure="13" title="Client Feedback" />
+    <Section id="testimonials" tint={tint}>
+      <SectionHeading eyebrow="Testimonials" figure={figure} title="Client Feedback" />
 
       <div className="mt-14 grid gap-10 lg:grid-cols-12">
         <figure className="lg:col-span-7">
@@ -465,12 +477,18 @@ export function Testimonials() {
 
 /* ---------------- Process ---------------- */
 
-export function Process() {
+export function Process({
+  figure = "14",
+  tint = true,
+}: {
+  figure?: string;
+  tint?: boolean;
+} = {}) {
   return (
-    <Section id="process" tint>
+    <Section id="process" tint={tint}>
       <SectionHeading
         eyebrow="Process"
-        figure="14"
+        figure={figure}
         title="Development Process"
         description="A structured, step-by-step approach ensuring transparent progress and reliable delivery."
       />
@@ -505,12 +523,18 @@ export function Process() {
 
 /* ---------------- Why hire me ---------------- */
 
-export function WhyHireMe() {
+export function WhyHireMe({
+  figure = "15",
+  tint = false,
+}: {
+  figure?: string;
+  tint?: boolean;
+} = {}) {
   return (
-    <Section id="why">
+    <Section id="why" tint={tint}>
       <div className="grid gap-10 lg:grid-cols-12">
         <div className="lg:col-span-4">
-          <SectionHeading eyebrow="Why Choose Me" figure="15" title="Why Work With Me" />
+          <SectionHeading eyebrow="Why Choose Me" figure={figure} title="Why Work With Me" />
         </div>
         <ul className="lg:col-span-8 lg:pt-6">
           <Rule />

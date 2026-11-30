@@ -65,11 +65,11 @@ function ServicesPage() {
         </div>
       </Section>
 
-      <Services />
-      <Process />
+      <Services figure="01" tint={false} />
+      <Process figure="02" tint />
 
-      <Section tint>
-        <SectionHeading eyebrow="Next Steps" figure="09" title="Start Your Project" />
+      <Section>
+        <SectionHeading eyebrow="Next Steps" figure="03" title="Start Your Project" />
         <Link to="/contact" className="press-btn mt-8">
           Get in Touch <ArrowRight className="size-3.5" strokeWidth={1.5} />
         </Link>

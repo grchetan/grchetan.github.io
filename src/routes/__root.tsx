@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { NotFoundScape, ServerErrorScape } from "../components/site/error-pages";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { initGoogleAnalytics, trackPageView } from "../lib/site-analytics";
-import { useNetworkStatus } from "../hooks/use-network-status";
+import { NetworkStatusWatcher } from "../components/site/network-status";
 import { ClickSpark } from "../components/ui/click-spark";
 import { VersionWatcher } from "../components/site/version-watcher";
 import { raceAudio } from "../components/site/race/race-audio";
@@ -48,7 +48,6 @@ import { MotionPreferenceProvider } from "../hooks/use-motion-preference";
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const isOnline = useNetworkStatus();
 
   useEffect(() => {
     initGoogleAnalytics();
@@ -102,19 +101,11 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <ScrollRestoration />
       <MotionPreferenceProvider>
-        {!isOnline && (
-          <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[9999] pointer-events-none flex items-center gap-2.5 rounded-full border border-white/10 bg-zinc-900/90 px-4 py-2 shadow-[0_8px_32px_rgba(0,0,0,0.5)] backdrop-blur-xl">
-            <span className="relative flex size-2">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-rose-500 opacity-60" />
-              <span className="relative inline-flex size-2 rounded-full bg-rose-400" />
-            </span>
-            <span className="font-mono text-[0.68rem] tracking-wide text-white/80 whitespace-nowrap">Offline — cached view</span>
-          </div>
-        )}
         {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
         <ClickSpark sparkColor="#38bdf8" sparkRadius={28} sparkCount={10} sparkSize={12}>
           <Outlet />
         </ClickSpark>
+        <NetworkStatusWatcher />
         <VersionWatcher />
         <Toaster position="bottom-right" richColors />
       </MotionPreferenceProvider>

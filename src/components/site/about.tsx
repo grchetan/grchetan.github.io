@@ -22,7 +22,7 @@ import { ExperienceTimeline } from "@/components/site/experience-timeline";
 
 /* ---------------- About: editorial column set ---------------- */
 
-export function About() {
+export function About({ figure = "02" }: { figure?: string } = {}) {
   const { data: leetcodeData } = useQuery({
     queryKey: ["leetcode", "chetanprajapat07"],
     queryFn: () => getLeetCodeStats("chetanprajapat07"),
@@ -41,7 +41,7 @@ export function About() {
         <div className="lg:col-span-7">
           <SectionHeading
             eyebrow="About"
-            figure="02"
+            figure={figure}
             title="Building Modern Web Applications"
           />
 
@@ -161,12 +161,18 @@ function TechMarqueeLogo({ name }: { name: string }) {
   }
 }
 
-export function TechStack() {
+export function TechStack({
+  figure = "03",
+  tint = true,
+}: {
+  figure?: string;
+  tint?: boolean;
+} = {}) {
   const marquee = techStack.flatMap((g) => g.items);
 
   return (
-    <Section id="stack" tint className="py-20 md:py-28">
-      <SectionHeading eyebrow="Skills" figure="03" title="Technologies & Tools" />
+    <Section id="stack" tint={tint} className="py-20 md:py-28">
+      <SectionHeading eyebrow="Skills" figure={figure} title="Technologies & Tools" />
 
       <div className="mt-14 grid gap-12 lg:grid-cols-12 lg:gap-10">
         <div className="space-y-10 lg:col-span-8">
@@ -237,9 +243,15 @@ export function TechStack() {
 
 /* ---------------- Services: numbered index ---------------- */
 
-export function Services() {
+export function Services({
+  figure = "04",
+  tint = false,
+}: {
+  figure?: string;
+  tint?: boolean;
+} = {}) {
   return (
-    <Section id="services">
+    <Section id="services" tint={tint}>
       <img
         loading="lazy"
         decoding="async"
@@ -255,7 +267,7 @@ export function Services() {
         <div className="lg:col-span-4">
           <SectionHeading
             eyebrow="Services"
-            figure="04"
+            figure={figure}
             title="Services Offered"
             description="Custom web development services tailored to your project requirements and business goals."
           />
@@ -289,12 +301,12 @@ export function Services() {
 
 /* ---------------- Education: timeline of schooling ---------------- */
 
-export function Education() {
+export function Education({ figure = "04" }: { figure?: string } = {}) {
   return (
     <Section id="education" className="pt-0">
       <SectionHeading
         eyebrow="Education"
-        figure="04"
+        figure={figure}
         title="Education & Background"
         description="Academic education and practical technical training in software engineering."
       />
@@ -324,6 +336,6 @@ export function Education() {
 
 /* ---------------- Work Experience: scroll-moving car timeline ---------------- */
 
-export function WorkExperienceSection() {
-  return <ExperienceTimeline />;
+export function WorkExperienceSection({ figure = "02" }: { figure?: string } = {}) {
+  return <ExperienceTimeline figure={figure} />;
 }
