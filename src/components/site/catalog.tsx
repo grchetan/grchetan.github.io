@@ -440,6 +440,7 @@ export function EntryDetail({ entry, backTo, backLabel }: { entry: Entry; backTo
               <ImageWithSkeleton
                 src={src}
                 alt={`${entry.title} screen ${i + 1}`}
+                liquid={false}
                 className={cn(
                   "mx-auto h-auto rounded-[calc(var(--radius-lg)-0.35rem)] object-contain",
                   entry.kind === "app" ? "max-h-[580px] aspect-[9/18.5] w-full" : "max-h-[640px] w-auto"

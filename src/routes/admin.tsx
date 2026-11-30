@@ -1,29 +1,46 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { motion } from "motion/react";
+import { motion, AnimatePresence } from "motion/react";
 import {
   Award,
   BarChart3,
+  Briefcase,
   Check,
   ChevronDown,
   ChevronUp,
+  Code2,
+  Copy,
+  CopyPlus,
+  Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
   FileText,
   Flag,
+  Gamepad2,
+  Globe,
   ImagePlus,
   Inbox,
   LayoutGrid,
-  Gamepad2,
+  Link2,
   LogOut,
+  MailCheck,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   PenLine,
   Plus,
   RefreshCw,
+  Search,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Star,
   Sun,
   Trash2,
   X,
-  Download,
 } from "lucide-react";
 import { ResumeManager } from "@/components/site/resume-editor";
 import { CredentialsManager } from "@/components/site/credentials-editor";
@@ -33,7 +50,14 @@ import { RaceControlManager } from "@/components/site/race-control";
 import { useTheme } from "@/components/site/chrome";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { allEntries, type Entry } from "@/data/catalog";
-import { getAuthClient, getDb, isFirebaseConfigured, uploadImage, uploadImageWithProgress, type UploadProgressInfo } from "@/lib/firebase";
+import {
+  getAuthClient,
+  getDb,
+  isFirebaseConfigured,
+  uploadImage,
+  uploadImageWithProgress,
+  type UploadProgressInfo,
+} from "@/lib/firebase";
 import { fetchDownloads, type DownloadEvent, type Message } from "@/lib/content";
 import adminLoginArt from "@/assets/signin.png";
 
@@ -52,7 +76,10 @@ export const Route = createFileRoute("/admin")({
   head: () => ({
     meta: [
       { title: "Admin — Chetan Prajapat" },
-      { name: "description", content: "Private admin panel for portfolio content, messages and traffic." },
+      {
+        name: "description",
+        content: "Private admin panel for portfolio content, messages and traffic.",
+      },
       { name: "robots", content: "noindex, nofollow" },
       { property: "og:title", content: "Admin — Chetan Prajapat" },
       { property: "og:description", content: "Private admin panel." },
@@ -60,14 +87,22 @@ export const Route = createFileRoute("/admin")({
   }),
 });
 
-type Tab = "content" | "arcade" | "race" | "blog" | "credentials" | "resume" | "inbox" | "traffic";
+type Tab =
+  | "content"
+  | "arcade"
+  | "race"
+  | "blog"
+  | "credentials"
+  | "resume"
+  | "inbox"
+  | "traffic";
 
 function formatBytes(bytes?: number) {
   if (!bytes) return "0 B";
   const k = 1024;
   const sizes = ["B", "KB", "MB", "GB"];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
+  return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i] ?? "B"}`;
 }
 
 const emptyForm: Entry = {
@@ -92,66 +127,121 @@ const emptyForm: Entry = {
   featured: false,
 };
 
+const TAG_PRESETS = [
+  "Full Stack",
+  "Frontend",
+  "Backend",
+  "Mobile App",
+  "UI/UX",
+  "SaaS",
+  "Startup",
+  "Client Work",
+];
+
+const KIND_OPTIONS: {
+  kind: Entry["kind"];
+  label: string;
+  route: string;
+  icon: typeof Code2;
+}[] = [
+  { kind: "project", label: "Project", route: "/projects", icon: Code2 },
+  { kind: "app", label: "App", route: "/apps", icon: Smartphone },
+  { kind: "freelance", label: "Freelance", route: "/freelance", icon: Briefcase },
+];
+
 const input = "admin-field";
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
   return (
     <label className="block">
       <span className="label">{label}</span>
-      {hint ? <span className="mt-1 block text-[0.78rem] leading-snug text-ink-soft">{hint}</span> : null}
+      {hint ? (
+        <span className="mt-1 block text-[0.76rem] leading-snug text-ink-soft">
+          {hint}
+        </span>
+      ) : null}
       {children}
     </label>
   );
 }
 
-/** Numbered, titled block so long forms stay readable and obvious. */
+/** Numbered, anchored studio card for multi-step publishing. */
 function Step({
+  id,
   n,
   title,
   hint,
+  done,
   children,
 }: {
+  id?: string;
   n: number;
   title: string;
   hint: string;
+  done?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-ink/12 bg-paper p-5">
+    <section
+      id={id}
+      className="scroll-mt-24 rounded-2xl border border-ink/10 bg-paper-tint/35 p-4 sm:p-5 transition-colors focus-within:border-chrome-2/40"
+    >
       <div className="flex items-start gap-3">
-        <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-ink/[0.06] font-mono text-[0.72rem] text-ink">
-          {n}
+        <span
+          className={cn(
+            "mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg font-mono text-[0.72rem] font-semibold transition-colors",
+            done
+              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
+              : "bg-ink/[0.06] text-ink border border-ink/10"
+          )}
+        >
+          {done ? <Check className="size-3.5" strokeWidth={2} /> : n}
         </span>
         <div className="min-w-0">
-          <h3 className="text-[1.05rem] leading-tight text-ink">{title}</h3>
-          <p className="mt-1 text-[0.82rem] leading-relaxed text-ink-soft">{hint}</p>
+          <h3 className="text-[1.02rem] font-semibold leading-tight text-ink">
+            {title}
+          </h3>
+          <p className="mt-0.5 text-[0.79rem] leading-relaxed text-ink-soft">
+            {hint}
+          </p>
         </div>
       </div>
-      <div className="mt-5 grid gap-4">{children}</div>
+      <div className="mt-4 grid gap-4">{children}</div>
     </section>
   );
 }
-
 
 /* ---------------- setup notice ---------------- */
 
 function SetupNotice() {
   return (
-    <div className="plate mx-auto mt-10 max-w-2xl p-7">
+    <div className="plate mx-auto mt-10 max-w-2xl rounded-2xl p-7">
       <span className="label">Firebase not connected</span>
-      <h2 className="mt-4 text-[1.6rem] leading-snug">Add your Firebase keys to unlock the admin panel</h2>
+      <h2 className="mt-3 text-[1.6rem] leading-snug">
+        Add your Firebase keys to unlock the admin panel
+      </h2>
       <p className="mt-4 text-[0.95rem] leading-[1.8] text-ink-soft">
-        Create a Firebase project, enable <strong>Authentication (Email/Password)</strong>, <strong>Firestore</strong>{" "}
-        and <strong>Storage</strong>, then add these environment variables:
+        Create a Firebase project, enable <strong>Authentication (Email/Password)</strong>,{" "}
+        <strong>Firestore</strong> and <strong>Storage</strong>, then add these
+        environment variables:
       </p>
-      <pre className="mt-5 overflow-x-auto rounded-lg border border-ink/15 bg-ink/[0.05] p-4 font-mono text-[0.72rem] leading-relaxed text-ink">{`VITE_FIREBASE_API_KEY=
+      <pre className="mt-5 overflow-x-auto rounded-xl border border-ink/15 bg-ink/[0.05] p-4 font-mono text-[0.74rem] leading-relaxed text-ink">{`VITE_FIREBASE_API_KEY=
 VITE_FIREBASE_AUTH_DOMAIN=
 VITE_FIREBASE_PROJECT_ID=
 VITE_FIREBASE_STORAGE_BUCKET=
 VITE_FIREBASE_MESSAGING_SENDER_ID=
 VITE_FIREBASE_APP_ID=`}</pre>
       <p className="caption mt-5">
-        Until then the site serves the built-in catalogue, and the contact form falls back to opening your mail client.
+        Until then the site serves the built-in catalogue, and the contact form falls back to
+        opening your mail client.
       </p>
       <div className="mt-6 flex flex-wrap gap-2">
         <Link to="/" className="press-btn-outline">
@@ -171,6 +261,7 @@ const isAdminEmail = (email?: string | null) =>
 function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [resetting, setResetting] = useState(false);
 
@@ -179,8 +270,14 @@ function Login() {
     setBusy(true);
     try {
       const auth = await getAuthClient();
-      const { signInWithEmailAndPassword, signOut } = await import("firebase/auth");
-      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+      const { signInWithEmailAndPassword, signOut } = await import(
+        "firebase/auth"
+      );
+      const cred = await signInWithEmailAndPassword(
+        auth,
+        email.trim(),
+        password
+      );
       if (!isAdminEmail(cred.user.email)) {
         await signOut(auth);
         toast.error("This account is not authorised for the admin panel.");
@@ -208,19 +305,23 @@ function Login() {
           url: `${window.location.origin}/admin`,
         });
       } catch {
-        // Fallback without actionCodeSettings if origin domain is not whitelisted in Firebase Console
         await sendPasswordResetEmail(auth, target);
       }
-      toast.success("Reset link sent successfully. Check your inbox (and spam folder).");
-    } catch (err: any) {
+      toast.success(
+        "Reset link sent successfully. Check your inbox (and spam folder)."
+      );
+    } catch (err: unknown) {
       console.error("Password reset error:", err);
-      const code = err?.code || "";
+      const code = (err as { code?: string } | null)?.code || "";
       if (code === "auth/user-not-found") {
         toast.error("No admin account found with this email address.");
       } else if (code === "auth/invalid-email") {
         toast.error("Invalid email address format. Please check and try again.");
       } else {
-        toast.error(err?.message || "Could not send reset link. Check email and try again.");
+        toast.error(
+          (err as Error | null)?.message ||
+            "Could not send reset link. Check email and try again."
+        );
       }
     } finally {
       setResetting(false);
@@ -229,12 +330,12 @@ function Login() {
 
   return (
     <div className="admin-shell fixed inset-0 z-50 grid min-h-screen w-full grid-rows-[auto_1fr] bg-paper md:grid-cols-2 md:grid-rows-1">
-      {/* left visual panel */}
+      {/* Left studio showcase panel */}
       <motion.div
-        initial={{ opacity: 0, x: -30 }}
+        initial={{ opacity: 0, x: -24 }}
         animate={{ opacity: 1, x: 0 }}
-        transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
-        className="relative hidden h-40 overflow-hidden sm:block sm:h-52 md:h-auto"
+        transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+        className="relative hidden h-44 overflow-hidden sm:block sm:h-56 md:h-auto"
       >
         <img
           src={adminLoginArt}
@@ -243,100 +344,137 @@ function Login() {
           width={1024}
           height={1280}
         />
-        <div className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-paper via-paper/70 to-transparent" />
-        <div className="absolute bottom-5 left-6 right-6 hidden md:bottom-10 md:left-10 md:right-10 md:block">
-          <span className="label text-ink-soft">Chetan Prajapat</span>
-          <h2 className="mt-3 font-display text-[2.25rem] leading-none text-ink">Control room</h2>
-          <p className="mt-3 max-w-sm text-[0.95rem] leading-relaxed text-ink-soft">
-            Manage portfolio content, read messages, track traffic and publish new work.
+        <div className="absolute inset-0 bg-gradient-to-t from-paper via-paper/55 to-transparent" />
+        <div className="absolute bottom-6 left-6 right-6 hidden md:bottom-10 md:left-10 md:right-10 md:block">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-paper/85 px-3 py-1 text-[0.7rem] font-semibold uppercase tracking-wider text-ink backdrop-blur-sm">
+            <ShieldCheck className="size-3.5 text-chrome-2" /> Control Room
+          </span>
+          <h2 className="mt-3 font-display text-[2.25rem] leading-none text-ink">
+            Chetan Prajapat
+          </h2>
+          <p className="mt-2.5 max-w-sm text-[0.92rem] leading-relaxed text-ink-soft">
+            Publish portfolio builds, track live traffic, review client enquiries and manage interactive experiences.
           </p>
         </div>
       </motion.div>
 
-      {/* right form panel */}
+      {/* Right form panel */}
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
+        initial={{ opacity: 0, y: 18 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, delay: 0.15, ease: [0.22, 1, 0.36, 1] }}
+        transition={{ duration: 0.55, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
         className="flex flex-col items-center justify-center px-5 py-10 sm:px-10 sm:py-12"
       >
-        {/* mobile-only brand header */}
-        <div className="mb-8 flex w-full max-w-[22rem] min-w-0 items-center gap-3 sm:mb-10 md:hidden">
-          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-chrome-2 to-chrome-3 font-display text-[1.15rem] text-white">
-            C
-          </span>
-          <div className="min-w-0">
-            <p className="truncate text-[1.05rem] font-semibold text-ink">Control room</p>
-            <p className="caption truncate text-ink-soft">Chetan Prajapat</p>
+        <div className="plate w-full max-w-[24rem] rounded-2xl p-6 sm:p-8">
+          <div className="mb-6 flex items-center gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-chrome-2 to-chrome-3 font-display text-[1.1rem] text-white shadow-sm">
+              C
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-[1rem] font-semibold text-ink">
+                Studio Access
+              </p>
+              <p className="caption truncate text-ink-soft">
+                Protected Admin Console
+              </p>
+            </div>
           </div>
+
+          <form onSubmit={submit}>
+            <h1 className="text-[1.55rem] font-semibold leading-none text-ink">
+              Sign in
+            </h1>
+            <p className="mt-2 text-[0.86rem] leading-relaxed text-ink-soft">
+              Enter your administrator credentials to unlock the workspace.
+            </p>
+
+            <div className="mt-6 grid gap-4">
+              <Field label="Email">
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className={input}
+                  placeholder="chetanprajapat340@gmail.com"
+                  autoComplete="username"
+                  required
+                />
+              </Field>
+
+              <Field label="Password">
+                <div className="relative">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className={cn(input, "pr-11")}
+                    placeholder="••••••••"
+                    autoComplete="current-password"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((s) => !s)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-2.5 top-1/2 mt-1 -translate-y-1/2 rounded-md p-1.5 text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="size-4" />
+                    ) : (
+                      <Eye className="size-4" />
+                    )}
+                  </button>
+                </div>
+              </Field>
+            </div>
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="press-btn mt-6 w-full justify-center disabled:opacity-50"
+            >
+              {busy ? "Verifying…" : "Sign in to Studio"}
+            </button>
+
+            <div className="mt-5 flex items-center justify-between gap-3 border-t border-ink/10 pt-4 text-[0.8rem]">
+              <button
+                type="button"
+                onClick={forgotPassword}
+                disabled={resetting}
+                className="text-ink-soft underline underline-offset-4 transition-colors hover:text-ink disabled:opacity-50"
+              >
+                {resetting ? "Sending…" : "Forgot password?"}
+              </button>
+
+              <Link
+                to="/"
+                className="text-ink-soft transition-colors hover:text-ink"
+              >
+                ← Back to site
+              </Link>
+            </div>
+          </form>
         </div>
-
-        <form onSubmit={submit} className="w-full max-w-[22rem]">
-          <span className="label">Admin access</span>
-          <h1 className="mt-3 text-[1.7rem] leading-none sm:text-[1.85rem]">Sign in</h1>
-          <p className="mt-3 text-[0.9rem] leading-relaxed text-ink-soft">
-            Enter your credentials to open the dashboard.
-          </p>
-
-          <div className="mt-7 grid gap-4">
-            <Field label="Email">
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className={input}
-                placeholder="you@example.com"
-                autoComplete="username"
-                required
-              />
-            </Field>
-
-            <Field label="Password">
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className={input}
-                placeholder="••••••••"
-                autoComplete="current-password"
-                required
-              />
-            </Field>
-          </div>
-
-          <button
-            type="submit"
-            disabled={busy}
-            className="press-btn mt-7 w-full justify-center disabled:opacity-50"
-          >
-            {busy ? "Signing in…" : "Sign in"}
-          </button>
-
-          <button
-            type="button"
-            onClick={forgotPassword}
-            disabled={resetting}
-            className="caption mt-5 w-full text-center underline underline-offset-4 disabled:opacity-50"
-          >
-            {resetting ? "Sending reset link…" : "Forgot password?"}
-          </button>
-
-          <Link
-            to="/"
-            className="caption mt-6 block w-full text-center text-ink-soft transition-colors hover:text-ink"
-          >
-            ← Back to site
-          </Link>
-        </form>
       </motion.div>
     </div>
   );
 }
 
-
 /* ---------------- content manager ---------------- */
 
-function ContentManager() {
+function ContentManager({
+  onItemsSync,
+  resetSignal,
+}: {
+  onItemsSync?: (counts: {
+    total: number;
+    projects: number;
+    apps: number;
+    freelance: number;
+    featured: number;
+  }) => void;
+  resetSignal?: number;
+}) {
   const [items, setItems] = useState<(Entry & { id: string })[]>([]);
   const [form, setForm] = useState<Entry>({ ...emptyForm });
   const [techRaw, setTechRaw] = useState("");
@@ -344,10 +482,27 @@ function ContentManager() {
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<UploadProgressInfo | null>(null);
-  const [imageMetadata, setImageMetadata] = useState<Record<string, { originalSize: number; compressedSize: number }>>({});
+  const [dragOver, setDragOver] = useState(false);
+  const [urlInput, setUrlInput] = useState("");
+  const [uploadProgress, setUploadProgress] = useState<UploadProgressInfo | null>(
+    null
+  );
+  const [imageMetadata, setImageMetadata] = useState<
+    Record<string, { originalSize: number; compressedSize: number }>
+  >({});
   const uploadCancelledRef = useRef(false);
   const [loading, setLoading] = useState(true);
+
+  // Library filtering, sorting & safe delete state
+  const [searchQuery, setSearchQuery] = useState("");
+  const [kindFilter, setKindFilter] = useState<
+    "all" | Entry["kind"] | "featured"
+  >("all");
+  const [sortBy, setSortBy] = useState<"default" | "year" | "alpha">("default");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [togglingFeaturedId, setTogglingFeaturedId] = useState<string | null>(
+    null
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -355,7 +510,11 @@ function ContentManager() {
       const db = await getDb();
       const { collection, getDocs } = await import("firebase/firestore");
       const snap = await getDocs(collection(db, "entries"));
-      setItems(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Entry) })));
+      const mapped = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Entry),
+      }));
+      setItems(mapped);
     } catch (err) {
       console.error("[Admin] Could not load entries from Firestore:", err);
     } finally {
@@ -367,12 +526,29 @@ function ContentManager() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    onItemsSync?.({
+      total: items.length,
+      projects: items.filter((i) => i.kind === "project").length,
+      apps: items.filter((i) => i.kind === "app").length,
+      freelance: items.filter((i) => i.kind === "freelance").length,
+      featured: items.filter((i) => Boolean(i.featured)).length,
+    });
+  }, [items, onItemsSync]);
+
   function reset() {
     setForm({ ...emptyForm });
     setTechRaw("");
     setFeaturesRaw("");
+    setUrlInput("");
     setEditing(null);
   }
+
+  useEffect(() => {
+    if (resetSignal && resetSignal > 0) {
+      reset();
+    }
+  }, [resetSignal]);
 
   function startEdit(entry: Entry & { id: string }) {
     const { id: _id, ...rest } = entry;
@@ -383,10 +559,30 @@ function ContentManager() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  function cloneEntry(entry: Entry & { id: string }) {
+    const { id: _id, ...rest } = entry;
+    setForm({
+      ...emptyForm,
+      ...rest,
+      title: `${rest.title} Copy`,
+      slug: "",
+      images: [...(rest.images ?? [])],
+    });
+    setTechRaw((rest.tech ?? []).join(", "));
+    setFeaturesRaw((rest.features ?? []).join(", "));
+    setEditing(null);
+    toast.info(`Cloned “${rest.title}” into editor as a new draft.`);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   /** Upload any number of images and append their URLs to the gallery. */
   async function addImages(files: FileList | null) {
     if (!files?.length) return;
-    const list = Array.from(files);
+    const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
+    if (!list.length) {
+      toast.error("Please choose valid image files (PNG, JPG, WebP).");
+      return;
+    }
     setUploading(true);
     uploadCancelledRef.current = false;
     try {
@@ -401,8 +597,11 @@ function ContentManager() {
         });
         if (uploadCancelledRef.current) break;
 
-        // Save compression stats
-        if (lastInfo && (lastInfo as UploadProgressInfo).originalSize && (lastInfo as UploadProgressInfo).compressedSize) {
+        if (
+          lastInfo &&
+          (lastInfo as UploadProgressInfo).originalSize &&
+          (lastInfo as UploadProgressInfo).compressedSize
+        ) {
           const info = lastInfo as UploadProgressInfo;
           setImageMetadata((prev) => ({
             ...prev,
@@ -419,7 +618,9 @@ function ContentManager() {
         return;
       }
       setForm((f) => ({ ...f, images: [...f.images, ...urls] }));
-      toast.success(`${urls.length} image${urls.length > 1 ? "s" : ""} compressed & uploaded.`);
+      toast.success(
+        `${urls.length} image${urls.length > 1 ? "s" : ""} compressed & uploaded.`
+      );
     } catch (err) {
       console.error("[Storage Upload Error]", err);
       toast.error("Upload failed — check Storage rules in Firebase Console.");
@@ -429,7 +630,18 @@ function ContentManager() {
     }
   }
 
-  /** Upload the app build (APK etc.) and store its public download URL. */
+  function addImageUrl() {
+    const clean = urlInput.trim();
+    if (!clean) return;
+    if (!/^https?:\/\/|^data:image\//i.test(clean)) {
+      toast.error("Enter a valid https:// image URL.");
+      return;
+    }
+    setForm((f) => ({ ...f, images: [...f.images, clean] }));
+    setUrlInput("");
+    toast.success("Image URL added.");
+  }
+
   async function addAppBuild(file: File | null) {
     if (!file) return;
     setUploading(true);
@@ -444,23 +656,28 @@ function ContentManager() {
     }
   }
 
-
   function moveImage(i: number, dir: -1 | 1) {
     setForm((f) => {
       const next = [...f.images];
       const to = i + dir;
       if (to < 0 || to >= next.length) return f;
       const [row] = next.splice(i, 1);
-      next.splice(to, 0, row!);
+      if (row !== undefined) {
+        next.splice(to, 0, row);
+      }
       return { ...f, images: next };
     });
   }
 
-  /** Cleans up any imported demo catalog entries from Firestore. */
+  const demoSlugs = useMemo(() => new Set(allEntries.map((e) => e.slug)), []);
+  const demoCount = useMemo(
+    () => items.filter((i) => demoSlugs.has(i.slug)).length,
+    [items, demoSlugs]
+  );
+
   async function removeDemoEntries() {
     setBusy(true);
     try {
-      const demoSlugs = new Set(allEntries.map((e) => e.slug));
       const db = await getDb();
       const { doc, deleteDoc } = await import("firebase/firestore");
       const demoItems = items.filter((i) => demoSlugs.has(i.slug));
@@ -482,20 +699,56 @@ function ContentManager() {
     }
   }
 
+  async function toggleFeaturedQuick(entry: Entry & { id: string }) {
+    setTogglingFeaturedId(entry.id);
+    const next = !entry.featured;
+    try {
+      const db = await getDb();
+      const { doc, updateDoc } = await import("firebase/firestore");
+      await updateDoc(doc(db, "entries", entry.id), { featured: next });
+      setItems((prev) =>
+        prev.map((i) => (i.id === entry.id ? { ...i, featured: next } : i))
+      );
+      if (editing === entry.id) {
+        setForm((f) => ({ ...f, featured: next }));
+      }
+      toast.success(
+        next
+          ? `${entry.title} featured on Home page.`
+          : `${entry.title} removed from Home page.`
+      );
+    } catch {
+      toast.error("Could not update featured status.");
+    } finally {
+      setTogglingFeaturedId(null);
+    }
+  }
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!form.title.trim()) {
       toast.error("Title is required.");
       return;
     }
-    const techArray = techRaw.split(",").map((s) => s.trim()).filter(Boolean);
-    const featuresArray = featuresRaw.split(",").map((s) => s.trim()).filter(Boolean);
+    const techArray = techRaw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const featuresArray = featuresRaw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
 
     const payload: Entry = {
       ...form,
       tech: techArray,
       features: featuresArray,
-      slug: form.slug.trim() || form.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
+      slug:
+        form.slug.trim() ||
+        form.title
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, ""),
     };
 
     setBusy(true);
@@ -527,60 +780,221 @@ function ContentManager() {
       await deleteDoc(doc(db, "entries", id));
       setItems((prev) => prev.filter((i) => i.id !== id));
       if (editing === id) reset();
-      toast.success("Deleted.");
+      setConfirmDeleteId(null);
+      toast.success("Entry deleted.");
     } catch {
       toast.error("Delete failed.");
     }
   }
 
-  const list = (kind: Entry["kind"]) => items.filter((i) => i.kind === kind);
+  const slugPreview =
+    form.slug.trim() ||
+    form.title
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") ||
+    "entry-slug";
+
+  const liveRoutePrefix =
+    form.kind === "app"
+      ? "/apps"
+      : form.kind === "freelance"
+      ? "/freelance"
+      : "/projects";
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = items.filter((item) => {
+      if (kindFilter === "featured" && !item.featured) return false;
+      if (
+        kindFilter !== "all" &&
+        kindFilter !== "featured" &&
+        item.kind !== kindFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.tag.toLowerCase().includes(q) ||
+        item.slug.toLowerCase().includes(q) ||
+        (item.tech ?? []).some((t) => t.toLowerCase().includes(q))
+      );
+    });
+
+    if (sortBy === "alpha") {
+      return [...list].sort((a, b) => a.title.localeCompare(b.title));
+    }
+    if (sortBy === "year") {
+      return [...list].sort((a, b) => Number(b.year || 0) - Number(a.year || 0));
+    }
+    return list;
+  }, [items, kindFilter, searchQuery, sortBy]);
+
+  const stepProgress = [
+    { id: "step-route", n: 1, label: "Route", done: Boolean(form.kind) },
+    {
+      id: "step-basics",
+      n: 2,
+      label: "Basics",
+      done: Boolean(form.title.trim() && form.tag.trim()),
+    },
+    {
+      id: "step-story",
+      n: 3,
+      label: "Story",
+      done: Boolean(form.summary.trim() || form.about.trim()),
+    },
+    {
+      id: "step-links",
+      n: 4,
+      label: "Stack",
+      done: Boolean(techRaw.trim() || form.liveUrl?.trim() || form.repoUrl?.trim()),
+    },
+    {
+      id: "step-media",
+      n: 5,
+      label: "Media",
+      done: form.images.length > 0,
+    },
+  ];
 
   return (
-    <div className="grid items-start gap-8 xl:grid-cols-12">
-      <form onSubmit={save} className="plate p-6 xl:col-span-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <span className="label">{editing ? "Editing entry" : "Publish new"}</span>
-            <h2 className="mt-2 text-[1.35rem]">Project / App / Freelance</h2>
+    <div className="grid items-start gap-6 xl:grid-cols-12">
+      {/* ─── Left: Guided Multi-Step Workbench Composer ─── */}
+      <form
+        onSubmit={save}
+        className="plate relative rounded-2xl p-5 sm:p-6 xl:col-span-6"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-ink/10 pb-4">
+          <div className="min-w-0">
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-chrome-2/12 px-2 py-0.5 text-[0.68rem] font-semibold uppercase tracking-wider text-chrome-2">
+              {editing ? "Editing Live Entry" : "New Publication"}
+            </span>
+            <h2 className="mt-2 truncate text-[1.3rem] font-semibold text-ink">
+              {editing && form.title ? form.title : "Project / App / Freelance"}
+            </h2>
+            <p className="mt-1 flex items-center gap-1.5 truncate text-[0.76rem] text-ink-soft">
+              <Globe className="size-3.5 shrink-0 text-chrome-3" />
+              <span className="truncate font-mono">
+                {liveRoutePrefix}/{slugPreview}
+              </span>
+            </p>
           </div>
-          {editing ? (
-            <button type="button" onClick={reset} className="press-btn-outline">
-              <X className="size-3.5" strokeWidth={1.5} /> Cancel edit
-            </button>
-          ) : null}
+          <div className="flex items-center gap-2">
+            {editing ? (
+              <a
+                href={`${liveRoutePrefix}/${slugPreview}`}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="press-btn-outline !py-1.5 !px-3 !text-[0.76rem]"
+              >
+                <ExternalLink className="size-3.5" /> View
+              </a>
+            ) : null}
+            {editing ? (
+              <button
+                type="button"
+                onClick={reset}
+                className="press-btn-outline !py-1.5 !px-3 !text-[0.76rem]"
+              >
+                <X className="size-3.5" strokeWidth={1.6} /> Cancel
+              </button>
+            ) : null}
+          </div>
         </div>
 
-        <div className="mt-6 grid gap-5">
+        {/* Interactive Step Navigator Chips */}
+        <div className="mt-4 flex flex-wrap gap-1.5">
+          {stepProgress.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() =>
+                document
+                  .getElementById(s.id)
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" })
+              }
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[0.72rem] font-medium transition-colors",
+                s.done
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                  : "border-ink/10 bg-paper text-ink-soft hover:border-ink/25 hover:text-ink"
+              )}
+            >
+              <span className="font-mono text-[0.66rem] opacity-75">
+                {s.n}.
+              </span>
+              {s.label}
+              {s.done ? <Check className="size-3" strokeWidth={2.2} /> : null}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-5 grid gap-4">
           <Step
+            id="step-route"
             n={1}
-            title="Where should this appear?"
-            hint="Choose Project for personal builds, App for mobile/mini apps, Freelance for client work. It shows up on that page automatically."
+            title="Destination & Route"
+            hint="Select where this card publishes automatically on your portfolio."
+            done={Boolean(form.kind)}
           >
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Type" hint="Project → /projects · App → /apps · Freelance → /freelance">
-                <select
-                  value={form.kind}
-                  onChange={(e) => setForm({ ...form, kind: e.target.value as Entry["kind"] })}
-                  className={input}
-                >
-                  <option value="project">Project</option>
-                  <option value="app">App</option>
-                  <option value="freelance">Freelance</option>
-                </select>
-              </Field>
-              <Field label="Slug" hint="Page address. Leave empty and it is made from the title.">
-                <input
-                  value={form.slug}
-                  onChange={(e) => setForm({ ...form, slug: e.target.value })}
-                  placeholder="auto from title"
-                  className={cn(input, "font-mono text-[0.78rem]")}
-                />
-              </Field>
+            {/* Visual Type Segmented Cards */}
+            <div className="grid grid-cols-3 gap-2.5">
+              {KIND_OPTIONS.map((opt) => {
+                const active = form.kind === opt.kind;
+                return (
+                  <button
+                    key={opt.kind}
+                    type="button"
+                    onClick={() => setForm({ ...form, kind: opt.kind })}
+                    className={cn(
+                      "flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-all",
+                      active
+                        ? "border-chrome-2 bg-chrome-2/10 shadow-xs ring-1 ring-chrome-2/40"
+                        : "border-ink/12 bg-paper hover:border-ink/25"
+                    )}
+                  >
+                    <opt.icon
+                      className={cn(
+                        "size-4",
+                        active ? "text-chrome-2" : "text-ink-soft"
+                      )}
+                      strokeWidth={1.7}
+                    />
+                    <span className="text-[0.84rem] font-semibold text-ink">
+                      {opt.label}
+                    </span>
+                    <span className="text-[0.68rem] text-ink-soft">
+                      {opt.route}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
+
+            <Field
+              label="URL Slug"
+              hint="Auto-generated from title if left empty."
+            >
+              <input
+                value={form.slug}
+                onChange={(e) => setForm({ ...form, slug: e.target.value })}
+                placeholder={slugPreview}
+                className={cn(input, "font-mono text-[0.8rem]")}
+              />
+            </Field>
           </Step>
 
-          <Step n={2} title="Basics" hint="The name and small labels shown on the card.">
-            <Field label="Title" hint="Name of the project, exactly as you want it displayed.">
+          <Step
+            id="step-basics"
+            n={2}
+            title="Basics"
+            hint="Card title, category tag presets, year, and delivery status."
+            done={Boolean(form.title.trim() && form.tag.trim())}
+          >
+            <Field label="Title">
               <input
                 value={form.title}
                 onChange={(e) => setForm({ ...form, title: e.target.value })}
@@ -588,17 +1002,50 @@ function ContentManager() {
                 placeholder="SiteReady Pro"
               />
             </Field>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Field label="Tag" hint="e.g. Full Stack">
-                <input value={form.tag} onChange={(e) => setForm({ ...form, tag: e.target.value })} className={input} />
+
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="label">Quick Tag Presets</span>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {TAG_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setForm({ ...form, tag: preset })}
+                    className={cn(
+                      "rounded-full border px-2.5 py-0.5 text-[0.7rem] font-medium transition-colors",
+                      form.tag === preset
+                        ? "border-chrome-2 bg-chrome-2 text-white"
+                        : "border-ink/12 bg-paper text-ink-soft hover:border-ink/30 hover:text-ink"
+                    )}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-3.5 sm:grid-cols-3">
+              <Field label="Tag">
+                <input
+                  value={form.tag}
+                  onChange={(e) => setForm({ ...form, tag: e.target.value })}
+                  className={input}
+                />
               </Field>
-              <Field label="Year" hint="When you built it">
-                <input value={form.year} onChange={(e) => setForm({ ...form, year: e.target.value })} className={input} />
+              <Field label="Year">
+                <input
+                  value={form.year}
+                  onChange={(e) => setForm({ ...form, year: e.target.value })}
+                  className={input}
+                />
               </Field>
-              <Field label="Status" hint="Optional — Live, WIP…">
+              <Field label="Status (optional)">
                 <input
                   value={form.status ?? ""}
                   onChange={(e) => setForm({ ...form, status: e.target.value })}
+                  placeholder="Live / WIP"
                   className={input}
                 />
               </Field>
@@ -606,11 +1053,13 @@ function ContentManager() {
           </Step>
 
           <Step
+            id="step-story"
             n={3}
-            title="The story"
-            hint="Summary shows on the card; the rest builds the case-study page. Write plainly, 1–3 lines each."
+            title="Case Study Narrative"
+            hint="Summary appears on showcase cards; challenge & solution power the detail page."
+            done={Boolean(form.summary.trim() || form.about.trim())}
           >
-            <Field label="Short summary" hint="One line visitors read first.">
+            <Field label="Short summary" hint="One or two punchy sentences.">
               <textarea
                 rows={2}
                 value={form.summary}
@@ -618,7 +1067,7 @@ function ContentManager() {
                 className={cn(input, "resize-none")}
               />
             </Field>
-            <Field label="About this build" hint="What it is and who it is for.">
+            <Field label="About this build">
               <textarea
                 rows={3}
                 value={form.about}
@@ -626,90 +1075,105 @@ function ContentManager() {
                 className={cn(input, "resize-none")}
               />
             </Field>
-            <Field label="Problem" hint="What was broken or missing before.">
-              <textarea
-                rows={2}
-                value={form.problem}
-                onChange={(e) => setForm({ ...form, problem: e.target.value })}
-                className={cn(input, "resize-none")}
-              />
-            </Field>
-            <Field label="What you built (solution)" hint="How you solved it.">
-              <textarea
-                rows={2}
-                value={form.solution}
-                onChange={(e) => setForm({ ...form, solution: e.target.value })}
-                className={cn(input, "resize-none")}
-              />
-            </Field>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Result" hint="Optional — the outcome or a number.">
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              <Field label="Problem">
+                <textarea
+                  rows={2}
+                  value={form.problem}
+                  onChange={(e) =>
+                    setForm({ ...form, problem: e.target.value })
+                  }
+                  className={cn(input, "resize-none")}
+                />
+              </Field>
+              <Field label="Solution">
+                <textarea
+                  rows={2}
+                  value={form.solution}
+                  onChange={(e) =>
+                    setForm({ ...form, solution: e.target.value })
+                  }
+                  className={cn(input, "resize-none")}
+                />
+              </Field>
+            </div>
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              <Field label="Outcome / Result">
                 <input
                   value={form.result ?? ""}
                   onChange={(e) => setForm({ ...form, result: e.target.value })}
+                  placeholder="e.g. 40% faster checkout"
                   className={input}
                 />
               </Field>
-              <Field label="Client" hint="Freelance work only.">
+              <Field label="Client (Freelance)">
                 <input
                   value={form.client ?? ""}
                   onChange={(e) => setForm({ ...form, client: e.target.value })}
+                  placeholder="Client or company name"
                   className={input}
                 />
               </Field>
             </div>
           </Step>
 
-          <Step n={4} title="Tech & links" hint="Separate items with commas. Links become buttons on the page.">
-            <Field label="Tech used" hint="Comma separated">
+          <Step
+            id="step-links"
+            n={4}
+            title="Tech Stack & Links"
+            hint="Separate tags with commas."
+            done={Boolean(
+              techRaw.trim() || form.liveUrl?.trim() || form.repoUrl?.trim()
+            )}
+          >
+            <Field label="Tech stack">
               <input
                 value={techRaw}
                 onChange={(e) => setTechRaw(e.target.value)}
                 className={input}
-                placeholder="React, Node.js, Firebase"
+                placeholder="React, TypeScript, Node.js, Firebase"
               />
             </Field>
-            <Field label="Features" hint="Comma separated">
+            <Field label="Key features">
               <input
                 value={featuresRaw}
                 onChange={(e) => setFeaturesRaw(e.target.value)}
                 className={input}
-                placeholder="Auth, Dashboard, Payments"
+                placeholder="Auth, Dashboard, Real-time Sync"
               />
             </Field>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Live URL" hint="Optional — the live site.">
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              <Field label="Live URL">
                 <input
                   value={form.liveUrl ?? ""}
-                  onChange={(e) => setForm({ ...form, liveUrl: e.target.value })}
+                  onChange={(e) =>
+                    setForm({ ...form, liveUrl: e.target.value })
+                  }
                   placeholder="https://…"
-                  className={cn(input, "font-mono text-[0.78rem]")}
+                  className={cn(input, "font-mono text-[0.8rem]")}
                 />
               </Field>
-              <Field label="GitHub repo" hint="Optional — the source code.">
+              <Field label="GitHub Repo">
                 <input
                   value={form.repoUrl ?? ""}
-                  onChange={(e) => setForm({ ...form, repoUrl: e.target.value })}
+                  onChange={(e) =>
+                    setForm({ ...form, repoUrl: e.target.value })
+                  }
                   placeholder="https://github.com/…"
-                  className={cn(input, "font-mono text-[0.78rem]")}
+                  className={cn(input, "font-mono text-[0.8rem]")}
                 />
               </Field>
             </div>
 
             {form.kind === "app" ? (
-              <div className="rounded-xl border border-ink/10 bg-paper-tint/60 p-4">
-                <span className="label">App download file</span>
-                <p className="mt-1 text-[0.78rem] leading-snug text-ink-soft">
-                  Upload the APK / build file — it is stored in Cloud Storage and the app page gets a working
-                  “Download app” button.
-                </p>
-
-                <label className="mt-3 grid cursor-pointer place-items-center rounded-xl border border-dashed border-ink/25 bg-paper px-5 py-6 text-center transition-colors hover:border-chrome-1/60">
-                  <Download className="size-5 text-ink/40" strokeWidth={1.5} />
-                  <span className="mt-2 text-[0.95rem] text-ink">
-                    {uploading ? "Uploading…" : "Click to choose the app file"}
+              <div className="rounded-xl border border-ink/12 bg-paper p-4">
+                <span className="label">App Build File (APK / IPA / ZIP)</span>
+                <label className="mt-2.5 grid cursor-pointer place-items-center rounded-xl border border-dashed border-ink/25 bg-paper-tint/50 px-5 py-5 text-center transition-colors hover:border-chrome-2/60">
+                  <Download className="size-5 text-ink/45" strokeWidth={1.5} />
+                  <span className="mt-2 text-[0.9rem] font-medium text-ink">
+                    {uploading ? "Uploading…" : "Click to upload app package"}
                   </span>
-                  <span className="caption mt-1">APK, AAB, IPA or ZIP</span>
+                  <span className="caption mt-0.5">APK, AAB, IPA or ZIP</span>
                   <input
                     type="file"
                     accept=".apk,.aab,.ipa,.zip,application/octet-stream"
@@ -721,19 +1185,23 @@ function ContentManager() {
                   />
                 </label>
 
-                <div className="mt-3 grid gap-4 sm:grid-cols-2">
-                  <Field label="Download URL" hint="Filled after upload — or paste a link (Play Store etc.).">
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <Field label="Download URL">
                     <input
                       value={form.downloadUrl ?? ""}
-                      onChange={(e) => setForm({ ...form, downloadUrl: e.target.value })}
+                      onChange={(e) =>
+                        setForm({ ...form, downloadUrl: e.target.value })
+                      }
                       placeholder="https://…"
-                      className={cn(input, "font-mono text-[0.78rem]")}
+                      className={cn(input, "font-mono text-[0.8rem]")}
                     />
                   </Field>
-                  <Field label="Button label" hint="Optional — defaults to “Download app”.">
+                  <Field label="Button label">
                     <input
                       value={form.downloadLabel ?? ""}
-                      onChange={(e) => setForm({ ...form, downloadLabel: e.target.value })}
+                      onChange={(e) =>
+                        setForm({ ...form, downloadLabel: e.target.value })
+                      }
                       placeholder="Download APK"
                       className={input}
                     />
@@ -743,34 +1211,57 @@ function ContentManager() {
             ) : null}
           </Step>
 
-
           <Step
+            id="step-media"
             n={5}
-            title="Images"
-            hint="Pick files from your computer — they upload straight to Firebase Storage, so no links needed. The first image is the cover; reorder with the arrows."
+            title="Images & Gallery"
+            hint="Drag & drop files, browse computer, or paste an image URL. First image acts as cover."
+            done={form.images.length > 0}
           >
-            <label className="grid cursor-pointer place-items-center rounded-xl border border-dashed border-ink/25 bg-paper-tint/60 px-5 py-6 text-center transition-colors hover:border-chrome-1/60 hover:bg-paper-tint">
+            {/* Working Drag-and-Drop Zone */}
+            <label
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(true);
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(false);
+                if (!uploading) void addImages(e.dataTransfer.files);
+              }}
+              className={cn(
+                "grid cursor-pointer place-items-center rounded-xl border-2 border-dashed px-5 py-6 text-center transition-all",
+                dragOver
+                  ? "border-chrome-2 bg-chrome-2/10 scale-[1.01]"
+                  : "border-ink/20 bg-paper hover:border-chrome-2/60"
+              )}
+            >
               {uploading ? (
-                <div className="w-full max-w-xs space-y-2 py-2">
+                <div className="w-full max-w-xs space-y-2 py-1">
                   <div className="flex items-center justify-center gap-2 text-ink">
-                    <RefreshCw className="size-4 animate-spin text-chrome-1" />
-                    <span className="text-[0.92rem] font-medium">
+                    <RefreshCw className="size-4 animate-spin text-chrome-2" />
+                    <span className="text-[0.9rem] font-medium">
                       {uploadProgress?.stage === "compressing"
-                        ? "Compressing image to WebP..."
+                        ? "Compressing to WebP…"
                         : `Uploading ${uploadProgress?.progress || 0}%`}
                     </span>
                   </div>
 
                   {uploadProgress ? (
                     <div className="space-y-1">
-                      <div className="flex justify-between text-[0.72rem] font-mono text-ink-soft">
+                      <div className="flex justify-between font-mono text-[0.7rem] text-ink-soft">
                         <span>
                           {uploadProgress.originalSize
-                            ? `${formatBytes(uploadProgress.originalSize)} → ${formatBytes(uploadProgress.compressedSize || uploadProgress.totalBytes)}`
+                            ? `${formatBytes(uploadProgress.originalSize)} → ${formatBytes(
+                                uploadProgress.compressedSize ||
+                                  uploadProgress.totalBytes
+                              )}`
                             : uploadProgress.fileName}
                         </span>
                         <span>
-                          {formatBytes(uploadProgress.bytesTransferred)} / {formatBytes(uploadProgress.totalBytes)}
+                          {formatBytes(uploadProgress.bytesTransferred)} /{" "}
+                          {formatBytes(uploadProgress.totalBytes)}
                         </span>
                       </div>
                       <div className="h-2 w-full overflow-hidden rounded-full bg-ink/10">
@@ -791,16 +1282,25 @@ function ContentManager() {
                       setUploading(false);
                       setUploadProgress(null);
                     }}
-                    className="mt-2 inline-flex items-center gap-1 rounded-full border border-destructive/40 bg-destructive/10 px-3 py-1 font-mono text-[0.65rem] uppercase tracking-wider text-destructive transition-colors hover:bg-destructive/20"
+                    className="mt-2 inline-flex items-center gap-1 rounded-full border border-destructive/40 bg-destructive/10 px-3 py-1 text-[0.7rem] font-semibold uppercase tracking-wider text-destructive hover:bg-destructive/20"
                   >
-                    <X className="size-3" /> Cancel upload
+                    <X className="size-3" /> Cancel
                   </button>
                 </div>
               ) : (
                 <>
-                  <ImagePlus className="size-5 text-ink/40" strokeWidth={1.5} />
-                  <span className="mt-3 text-[0.95rem] text-ink">Click or drop to choose images</span>
-                  <span className="caption mt-1">Auto-compresses to lightweight WebP · JPG or PNG</span>
+                  <ImagePlus
+                    className="size-6 text-chrome-2"
+                    strokeWidth={1.6}
+                  />
+                  <span className="mt-2.5 text-[0.92rem] font-medium text-ink">
+                    {dragOver
+                      ? "Drop images here to upload"
+                      : "Drop images here or click to browse"}
+                  </span>
+                  <span className="caption mt-1">
+                    Auto-converts PNG/JPG to optimized WebP
+                  </span>
                 </>
               )}
               <input
@@ -816,183 +1316,441 @@ function ContentManager() {
               />
             </label>
 
+            {/* Quick External Image URL Bar */}
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Link2 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-ink-soft" />
+                <input
+                  type="url"
+                  value={urlInput}
+                  onChange={(e) => setUrlInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addImageUrl();
+                    }
+                  }}
+                  placeholder="Or paste an image URL (https://…)"
+                  className={cn(input, "!mt-0 pl-9 text-[0.82rem]")}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={addImageUrl}
+                className="press-btn-outline shrink-0 !py-2.5 !px-3.5"
+              >
+                <Plus className="size-3.5" /> Add URL
+              </button>
+            </div>
+
             {form.images.length ? (
-              <ul className="grid gap-3 grid-cols-1">
-                {form.images.map((src, i) => (
-                  <li
-                    key={`${src}-${i}`}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-ink/12 bg-paper-tint/30 p-3 transition-all hover:border-ink/25"
-                  >
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <img
-                        src={src}
-                        alt=""
-                        className="size-14 sm:size-16 shrink-0 rounded-lg object-cover border border-ink/15 shadow-xs"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
+              <ul className="grid grid-cols-1 gap-2.5">
+                {form.images.map((src, i) => {
+                  const meta = imageMetadata[src];
+                  return (
+                    <li
+                      key={`${src}-${i}`}
+                      className="flex flex-col justify-between gap-3 rounded-xl border border-ink/12 bg-paper p-2.5 sm:flex-row sm:items-center"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <img
+                          src={src}
+                          alt=""
+                          className="size-14 shrink-0 rounded-lg border border-ink/12 object-cover"
+                        />
+                        <div className="min-w-0 flex-1">
                           <span
                             className={cn(
-                              "inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[0.68rem] uppercase tracking-wider",
+                              "inline-flex items-center rounded-md px-2 py-0.5 text-[0.68rem] font-semibold uppercase tracking-wider",
                               i === 0
-                                ? "bg-chrome-1/20 text-ink border border-chrome-1/40 font-semibold"
-                                : "bg-ink/[0.06] text-ink-soft",
+                                ? "border border-chrome-2/35 bg-chrome-2/12 text-chrome-2"
+                                : "bg-ink/[0.06] text-ink-soft"
                             )}
                           >
                             {i === 0 ? "★ Cover Image" : `Image ${i + 1}`}
                           </span>
-                        </div>
-                        {(() => {
-                          const meta = imageMetadata[src];
-                          if (meta) {
-                            const savings = Math.round(((meta.originalSize - meta.compressedSize) / meta.originalSize) * 100);
-                            return (
-                              <div className="mt-1.5 flex flex-wrap gap-1.5 items-center font-mono text-[0.72rem] text-ink-soft">
-                                <span className="truncate max-w-[120px] sm:max-w-[200px]">
-                                  {src.startsWith("data:") ? "Local WebP" : src.split("/").pop()}
-                                </span>
-                                <span>•</span>
-                                <span>{formatBytes(meta.originalSize)}</span>
-                                <span>→</span>
-                                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{formatBytes(meta.compressedSize)}</span>
-                                <span className="rounded bg-emerald-500/10 dark:bg-emerald-500/20 px-1.5 py-0.5 text-[0.62rem] font-bold text-emerald-600 dark:text-emerald-400">
-                                  Saved {savings}%
-                                </span>
-                              </div>
-                            );
-                          }
-                          if (src.startsWith("data:")) {
-                            const size = Math.round((src.length * 3) / 4);
-                            return (
-                              <div className="mt-1.5 flex flex-wrap gap-1.5 items-center font-mono text-[0.72rem] text-ink-soft">
-                                <span>Local WebP (Base64)</span>
-                                <span>•</span>
-                                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">~{formatBytes(size)}</span>
-                              </div>
-                            );
-                          }
-                          return (
-                            <p className="caption truncate mt-1.5 font-mono text-[0.72rem] text-ink-soft">
-                              {src.split("/").pop()}
+                          {meta ? (
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[0.7rem] text-ink-soft">
+                              <span>{formatBytes(meta.originalSize)}</span>
+                              <span>→</span>
+                              <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                                {formatBytes(meta.compressedSize)}
+                              </span>
+                            </div>
+                          ) : (
+                            <p className="caption mt-1 truncate font-mono text-[0.7rem]">
+                              {src.startsWith("data:")
+                                ? `WebP ~${formatBytes(Math.round((src.length * 3) / 4))}`
+                                : src.split("/").pop() || src}
                             </p>
-                          );
-                        })()}
+                          )}
+                        </div>
                       </div>
-                    </div>
 
-                    {/* Arrange & Delete Actions Toolbar */}
-                    <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center border-t sm:border-t-0 border-ink/10 pt-2 sm:pt-0 w-full sm:w-auto justify-end">
-                      <button
-                        type="button"
-                        onClick={() => moveImage(i, -1)}
-                        disabled={i === 0}
-                        title="Move Up"
-                        className="grid size-8 place-items-center rounded-lg border border-ink/15 text-ink transition-all hover:bg-chrome-1/20 hover:border-chrome-1/50 disabled:opacity-30 disabled:pointer-events-none"
-                      >
-                        <ChevronUp className="size-4" strokeWidth={1.75} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => moveImage(i, 1)}
-                        disabled={i === form.images.length - 1}
-                        title="Move Down"
-                        className="grid size-8 place-items-center rounded-lg border border-ink/15 text-ink transition-all hover:bg-chrome-1/20 hover:border-chrome-1/50 disabled:opacity-30 disabled:pointer-events-none"
-                      >
-                        <ChevronDown className="size-4" strokeWidth={1.75} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setForm({ ...form, images: form.images.filter((_, x) => x !== i) })}
-                        title="Remove Image"
-                        className="grid size-8 place-items-center rounded-lg border border-destructive/30 text-destructive transition-all hover:bg-destructive/15 hover:border-destructive"
-                      >
-                        <Trash2 className="size-4" strokeWidth={1.75} />
-                      </button>
-                    </div>
-                  </li>
-                ))}
+                      <div className="flex w-full shrink-0 items-center justify-end gap-1.5 border-t border-ink/8 pt-2 sm:w-auto sm:border-t-0 sm:pt-0">
+                        <button
+                          type="button"
+                          onClick={() => moveImage(i, -1)}
+                          disabled={i === 0}
+                          title="Move up"
+                          className="grid size-8 place-items-center rounded-lg border border-ink/12 text-ink hover:bg-chrome-2/10 disabled:opacity-30"
+                        >
+                          <ChevronUp className="size-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveImage(i, 1)}
+                          disabled={i === form.images.length - 1}
+                          title="Move down"
+                          className="grid size-8 place-items-center rounded-lg border border-ink/12 text-ink hover:bg-chrome-2/10 disabled:opacity-30"
+                        >
+                          <ChevronDown className="size-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setForm({
+                              ...form,
+                              images: form.images.filter((_, x) => x !== i),
+                            })
+                          }
+                          title="Remove"
+                          className="grid size-8 place-items-center rounded-lg border border-destructive/25 text-destructive hover:bg-destructive/12"
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
-            ) : (
-              <p className="caption">No images yet — the first one you add becomes the cover.</p>
-            )}
-
-            <label className="mt-1 flex items-center gap-3 rounded-lg border border-ink/10 bg-paper-tint/50 px-3 py-2.5">
-              <input
-                type="checkbox"
-                checked={Boolean(form.featured)}
-                onChange={(e) => setForm({ ...form, featured: e.target.checked })}
-                className="size-4 accent-[var(--chrome-1)]"
-              />
-              <span className="text-[0.88rem] text-ink">Show this on the home page</span>
-            </label>
+            ) : null}
           </Step>
         </div>
 
+        {/* Sticky Bottom Studio Action Bar */}
+        <div className="sticky bottom-3 z-20 mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ink/12 bg-paper/95 p-3 shadow-lg backdrop-blur-md">
+          <label className="flex cursor-pointer items-center gap-2.5 rounded-xl px-2 py-1 text-[0.84rem] font-medium text-ink transition-colors hover:bg-ink/[0.04]">
+            <input
+              type="checkbox"
+              checked={Boolean(form.featured)}
+              onChange={(e) => setForm({ ...form, featured: e.target.checked })}
+              className="size-4 accent-[var(--chrome-2)]"
+            />
+            <Star
+              className={cn(
+                "size-4",
+                form.featured
+                  ? "fill-amber-400 text-amber-500"
+                  : "text-ink-soft"
+              )}
+            />
+            <span>Feature on Home</span>
+          </label>
 
-        <button type="submit" disabled={busy} className="press-btn mt-7 w-full justify-center disabled:opacity-50">
-          {editing ? <Check className="size-3.5" strokeWidth={1.5} /> : <Plus className="size-3.5" strokeWidth={1.5} />}
-          {busy ? "Saving…" : editing ? "Save changes" : "Publish"}
-        </button>
+          <div className="flex flex-1 items-center justify-end gap-2 sm:flex-none">
+            <button
+              type="button"
+              onClick={reset}
+              className="press-btn-outline !py-2 !px-3.5"
+            >
+              Reset
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="press-btn !py-2.5 !px-5 disabled:opacity-50"
+            >
+              {editing ? (
+                <Check className="size-4" strokeWidth={2} />
+              ) : (
+                <Plus className="size-4" strokeWidth={2} />
+              )}
+              {busy ? "Saving…" : editing ? "Save Changes" : "Publish Entry"}
+            </button>
+          </div>
+        </div>
       </form>
 
-      <div className="min-w-0 xl:col-span-6">
+      {/* ─── Right: Searchable Published Library ─── */}
+      <div className="plate min-w-0 rounded-2xl p-5 sm:p-6 xl:col-span-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="label">Published entries ({items.length})</span>
-          <div className="flex gap-2">
-            <button onClick={() => void load()} className="press-btn-outline">
-              <RefreshCw className="size-3.5" strokeWidth={1.5} /> Refresh
+          <div>
+            <span className="label">Published Catalog ({items.length})</span>
+            <p className="mt-0.5 text-[0.78rem] text-ink-soft">
+              One-click star to feature on Home, inspect live page, clone or edit.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {demoCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => void removeDemoEntries()}
+                disabled={busy}
+                className="press-btn-outline !py-1.5 !px-3 !text-[0.74rem] text-amber-600 dark:text-amber-400"
+              >
+                Clean Demo ({demoCount})
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => void load()}
+              className="press-btn-outline !py-1.5 !px-3 !text-[0.76rem]"
+            >
+              <RefreshCw
+                className={cn("size-3.5", loading && "animate-spin")}
+                strokeWidth={1.6}
+              />{" "}
+              Refresh
             </button>
           </div>
         </div>
 
-        {loading ? <p className="caption mt-6">Loading…</p> : null}
-
-        {(["project", "app", "freelance"] as const).map((kind) => (
-          <div key={kind} className="mt-8">
-            <span className="label">{kind}s ({list(kind).length})</span>
-            <ul className="mt-3 grid gap-3">
-              {list(kind).map((i) => (
-                <li
-                  key={i.id}
-                  className={cn(
-                    "flex items-center gap-4 rounded-xl border bg-paper p-3 transition-colors min-w-0",
-                    editing === i.id ? "border-chrome-1/60 bg-chrome-1/[0.06]" : "border-ink/10 hover:border-chrome-1/40",
-                  )}
-                >
-                  <div className="size-12 shrink-0 overflow-hidden rounded-lg bg-paper-tint">
-                    {i.images?.[0] ? <img src={i.images[0]} alt="" className="size-full object-cover" /> : null}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[0.98rem] text-ink">{i.title}</p>
-                    <p className="caption truncate">
-                      {i.tag} · {i.year} · {i.images?.length ?? 0} img
-                      {i.repoUrl ? " · repo" : ""}
-                      {i.liveUrl ? " · live" : ""}
-                      {i.featured ? " · featured" : ""}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 gap-2">
-                    <button
-                      onClick={() => startEdit(i)}
-                      aria-label={`Edit ${i.title}`}
-                      className="grid size-9 place-items-center rounded-full border border-ink/15 text-ink transition-colors hover:bg-chrome-1/15"
-                    >
-                      <Pencil className="size-4" strokeWidth={1.5} />
-                    </button>
-                    <button
-                      onClick={() => void remove(i.id)}
-                      aria-label={`Delete ${i.title}`}
-                      className="grid size-9 place-items-center rounded-full border border-ink/15 text-ink transition-colors hover:bg-destructive/15"
-                    >
-                      <Trash2 className="size-4" strokeWidth={1.5} />
-                    </button>
-                  </div>
-                </li>
-              ))}
-              {!list(kind).length ? <li className="caption py-2">None yet.</li> : null}
-            </ul>
+        {/* Search + Sort Toolbar */}
+        <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-ink-soft" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search title, tag, or tech stack…"
+              className={cn(input, "!mt-0 pl-9 text-[0.84rem]")}
+            />
           </div>
-        ))}
+          <select
+            value={sortBy}
+            onChange={(e) =>
+              setSortBy(e.target.value as "default" | "year" | "alpha")
+            }
+            aria-label="Sort catalog"
+            className={cn(input, "!mt-0 sm:w-36 text-[0.82rem]")}
+          >
+            <option value="default">Default order</option>
+            <option value="year">Newest year</option>
+            <option value="alpha">Title A → Z</option>
+          </select>
+        </div>
+
+        {/* Filter Category Pills */}
+        <div className="mt-3 flex flex-wrap gap-1.5 border-b border-ink/10 pb-3.5">
+          {[
+            { id: "all" as const, label: `All (${items.length})` },
+            {
+              id: "project" as const,
+              label: `Projects (${items.filter((i) => i.kind === "project").length})`,
+            },
+            {
+              id: "app" as const,
+              label: `Apps (${items.filter((i) => i.kind === "app").length})`,
+            },
+            {
+              id: "freelance" as const,
+              label: `Freelance (${items.filter((i) => i.kind === "freelance").length})`,
+            },
+            {
+              id: "featured" as const,
+              label: `★ Featured (${items.filter((i) => Boolean(i.featured)).length})`,
+            },
+          ].map((pill) => (
+            <button
+              key={pill.id}
+              type="button"
+              onClick={() => setKindFilter(pill.id)}
+              className={cn(
+                "rounded-lg border px-2.5 py-1 text-[0.72rem] font-medium transition-colors",
+                kindFilter === pill.id
+                  ? "border-chrome-2 bg-chrome-2 text-white"
+                  : "border-ink/12 bg-paper text-ink-soft hover:border-ink/25 hover:text-ink"
+              )}
+            >
+              {pill.label}
+            </button>
+          ))}
+        </div>
+
+        {loading && !items.length ? (
+          <div className="mt-4 space-y-3">
+            {[1, 2, 3, 4].map((n) => (
+              <div key={n} className="skeleton h-20 w-full rounded-xl" />
+            ))}
+          </div>
+        ) : null}
+
+        {!loading && filteredItems.length === 0 ? (
+          <EmptyState
+            icon={LayoutGrid}
+            message={
+              searchQuery || kindFilter !== "all"
+                ? "No entries match your filter."
+                : "No published entries yet."
+            }
+          />
+        ) : null}
+
+        <ul className="mt-4 grid gap-3">
+          {filteredItems.map((item) => {
+            const itemRoute =
+              item.kind === "app"
+                ? `/apps/${item.slug}`
+                : item.kind === "freelance"
+                ? `/freelance/${item.slug}`
+                : `/projects/${item.slug}`;
+            const isDeleting = confirmDeleteId === item.id;
+
+            return (
+              <li
+                key={item.id}
+                className={cn(
+                  "group rounded-xl border bg-paper p-3.5 transition-all min-w-0",
+                  editing === item.id
+                    ? "border-chrome-2 bg-chrome-2/[0.04] ring-1 ring-chrome-2/30"
+                    : "border-ink/10 hover:border-ink/25"
+                )}
+              >
+                <div className="flex items-start gap-3.5">
+                  <div className="relative size-14 shrink-0 overflow-hidden rounded-lg border border-ink/10 bg-paper-tint">
+                    {item.images?.[0] ? (
+                      <img
+                        src={item.images[0]}
+                        alt=""
+                        className="size-full object-cover"
+                      />
+                    ) : (
+                      <span className="grid size-full place-items-center text-[0.65rem] text-ink-soft">
+                        No img
+                      </span>
+                    )}
+                    <span className="absolute bottom-0.5 right-0.5 rounded bg-ink/80 px-1 text-[0.58rem] font-semibold text-paper">
+                      {item.images?.length ?? 0}
+                    </span>
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate text-[0.96rem] font-semibold text-ink">
+                        {item.title}
+                      </p>
+                      <span className="rounded-md bg-ink/[0.06] px-1.5 py-0.5 text-[0.62rem] font-semibold uppercase tracking-wider text-ink-soft">
+                        {item.kind}
+                      </span>
+                      {item.featured ? (
+                        <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[0.62rem] font-semibold text-amber-600 dark:text-amber-300">
+                          ★ Home
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <p className="mt-0.5 truncate text-[0.76rem] text-ink-soft">
+                      {item.tag} · {item.year}
+                      {item.liveUrl ? " · Live" : ""}
+                      {item.repoUrl ? " · Repo" : ""}
+                    </p>
+
+                    {item.tech?.length ? (
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {item.tech.slice(0, 4).map((t) => (
+                          <span
+                            key={t}
+                            className="rounded border border-ink/10 bg-paper-tint/70 px-1.5 py-0.5 text-[0.64rem] text-ink-soft"
+                          >
+                            {t}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+
+                {/* Action Bar */}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-ink/8 pt-2.5">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={togglingFeaturedId === item.id}
+                      onClick={() => void toggleFeaturedQuick(item)}
+                      title={
+                        item.featured
+                          ? "Remove from Home page"
+                          : "Feature on Home page"
+                      }
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[0.7rem] font-medium transition-colors",
+                        item.featured
+                          ? "border-amber-500/40 bg-amber-500/12 text-amber-600 dark:text-amber-300"
+                          : "border-ink/12 text-ink-soft hover:text-ink"
+                      )}
+                    >
+                      <Star
+                        className={cn(
+                          "size-3.5",
+                          item.featured && "fill-amber-400"
+                        )}
+                      />
+                      {item.featured ? "Featured" : "Feature"}
+                    </button>
+
+                    <a
+                      href={itemRoute}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      title="Open live page"
+                      className="inline-flex items-center gap-1 rounded-lg border border-ink/12 px-2 py-1 text-[0.7rem] font-medium text-ink-soft transition-colors hover:border-ink/25 hover:text-ink"
+                    >
+                      <ExternalLink className="size-3" /> Live
+                    </a>
+                  </div>
+
+                  {isDeleting ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void remove(item.id)}
+                        className="rounded-lg bg-destructive px-2.5 py-1 text-[0.7rem] font-semibold text-white hover:opacity-90"
+                      >
+                        Confirm Delete
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="rounded-lg border border-ink/15 px-2.5 py-1 text-[0.7rem] text-ink-soft hover:text-ink"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => cloneEntry(item)}
+                        title="Duplicate as new draft"
+                        className="grid size-8 place-items-center rounded-lg border border-ink/12 text-ink-soft transition-colors hover:border-ink/30 hover:text-ink"
+                      >
+                        <CopyPlus className="size-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => startEdit(item)}
+                        title={`Edit ${item.title}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-ink/15 bg-paper px-2.5 py-1 text-[0.72rem] font-medium text-ink transition-colors hover:border-chrome-2 hover:text-chrome-2"
+                      >
+                        <Pencil className="size-3.5" /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(item.id)}
+                        title={`Delete ${item.title}`}
+                        className="grid size-8 place-items-center rounded-lg border border-ink/12 text-ink-soft transition-colors hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       </div>
     </div>
   );
@@ -1000,19 +1758,40 @@ function ContentManager() {
 
 /* ---------------- inbox ---------------- */
 
-function InboxPanel() {
+function InboxPanel({
+  onUnreadChange,
+}: {
+  onUnreadChange?: (count: number) => void;
+}) {
   const [messages, setMessages] = useState<Message[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<"all" | "unread" | "replied">("all");
+  const [queryText, setQueryText] = useState("");
   const [replyFor, setReplyFor] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       const db = await getDb();
-      const { collection, getDocs, orderBy, query } = await import("firebase/firestore");
-      const snap = await getDocs(query(collection(db, "messages"), orderBy("createdAt", "desc")));
-      setMessages(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Message, "id">) })));
+      const { collection, getDocs, orderBy, query } = await import(
+        "firebase/firestore"
+      );
+      const snap = await getDocs(
+        query(collection(db, "messages"), orderBy("createdAt", "desc"))
+      );
+      setMessages(
+        snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<Message, "id">),
+        }))
+      );
     } catch (err) {
       console.error("[Admin] Could not load messages from Firestore:", err);
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -1020,13 +1799,35 @@ function InboxPanel() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    onUnreadChange?.(messages.filter((m) => !m.replied).length);
+  }, [messages, onUnreadChange]);
+
+  async function toggleReplied(m: Message) {
+    const next = !m.replied;
+    try {
+      const db = await getDb();
+      const { doc, updateDoc } = await import("firebase/firestore");
+      await updateDoc(doc(db, "messages", m.id), { replied: next });
+      setMessages((prev) =>
+        prev.map((x) => (x.id === m.id ? { ...x, replied: next } : x))
+      );
+      toast.success(next ? "Marked as replied." : "Marked as unread.");
+    } catch {
+      toast.error("Could not update status.");
+    }
+  }
+
   async function sendReply(m: Message) {
     try {
       const db = await getDb();
       const { doc, updateDoc } = await import("firebase/firestore");
-      await updateDoc(doc(db, "messages", m.id), { replied: true, reply: replyText });
+      await updateDoc(doc(db, "messages", m.id), {
+        replied: true,
+        reply: replyText,
+      });
       window.location.href = `mailto:${m.email}?subject=${encodeURIComponent(
-        `Re: your enquiry — Chetan Prajapat`,
+        `Re: your enquiry — Chetan Prajapat`
       )}&body=${encodeURIComponent(replyText)}`;
       setReplyFor(null);
       setReplyText("");
@@ -1037,60 +1838,184 @@ function InboxPanel() {
   }
 
   async function remove(id: string) {
-    const db = await getDb();
-    const { doc, deleteDoc } = await import("firebase/firestore");
-    await deleteDoc(doc(db, "messages", id));
-    setMessages((p) => p.filter((m) => m.id !== id));
+    try {
+      const db = await getDb();
+      const { doc, deleteDoc } = await import("firebase/firestore");
+      await deleteDoc(doc(db, "messages", id));
+      setMessages((p) => p.filter((m) => m.id !== id));
+      setConfirmDeleteId(null);
+      toast.success("Message removed.");
+    } catch {
+      toast.error("Could not delete message.");
+    }
   }
 
+  function copyEmail(email: string) {
+    void navigator.clipboard?.writeText(email);
+    setCopiedEmail(email);
+    toast.success("Email copied to clipboard.");
+    setTimeout(() => setCopiedEmail(null), 1800);
+  }
+
+  const unreadCount = useMemo(
+    () => messages.filter((m) => !m.replied).length,
+    [messages]
+  );
+
+  const visible = useMemo(() => {
+    const q = queryText.trim().toLowerCase();
+    return messages.filter((m) => {
+      if (filter === "unread" && m.replied) return false;
+      if (filter === "replied" && !m.replied) return false;
+      if (!q) return true;
+      return (
+        m.name.toLowerCase().includes(q) ||
+        m.email.toLowerCase().includes(q) ||
+        m.message.toLowerCase().includes(q)
+      );
+    });
+  }, [messages, filter, queryText]);
+
   return (
-    <div>
-      <div className="flex items-center justify-between gap-3">
-        <span className="label">Messages ({messages.length})</span>
-        <button onClick={() => void load()} className="press-btn-outline">
-          <RefreshCw className="size-3.5" strokeWidth={1.5} /> Refresh
-        </button>
+    <div className="space-y-5">
+      {/* Inbox Toolbar */}
+      <div className="plate flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { id: "all" as const, label: `All (${messages.length})` },
+            { id: "unread" as const, label: `Unread (${unreadCount})` },
+            {
+              id: "replied" as const,
+              label: `Replied (${messages.length - unreadCount})`,
+            },
+          ].map((pill) => (
+            <button
+              key={pill.id}
+              type="button"
+              onClick={() => setFilter(pill.id)}
+              className={cn(
+                "rounded-lg border px-3 py-1.5 text-[0.76rem] font-medium transition-colors",
+                filter === pill.id
+                  ? "border-chrome-2 bg-chrome-2 text-white"
+                  : "border-ink/12 bg-paper text-ink-soft hover:text-ink"
+              )}
+            >
+              {pill.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 sm:w-64">
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-ink-soft" />
+            <input
+              type="search"
+              value={queryText}
+              onChange={(e) => setQueryText(e.target.value)}
+              placeholder="Search sender or message…"
+              className={cn(input, "!mt-0 pl-9 text-[0.82rem]")}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="press-btn-outline !py-2 !px-3.5"
+          >
+            <RefreshCw
+              className={cn("size-3.5", loading && "animate-spin")}
+              strokeWidth={1.6}
+            />{" "}
+            Refresh
+          </button>
+        </div>
       </div>
 
-      <div className="mt-6 grid gap-4">
-        {messages.map((m) => (
-          <article key={m.id} className="plate p-5 sm:p-6">
-            <div className="flex flex-wrap items-baseline justify-between gap-3">
-              <div>
-                <p className="text-[1.05rem] text-ink">{m.name}</p>
-                <p className="caption">
-                  {m.email} {m.phone ? `· ${m.phone}` : ""}
-                </p>
-                {m.purpose || m.budget ? (
-                  <p className="mt-2 flex flex-wrap gap-2">
-                    {m.purpose ? (
-                      <span className="rounded-full bg-chrome-2/20 px-2.5 py-1 font-mono text-[0.6rem] uppercase tracking-[0.16em] text-ink">
-                        {m.purpose}
-                      </span>
-                    ) : null}
-                    {m.budget ? (
-                      <span className="rounded-full bg-chrome-3/20 px-2.5 py-1 font-mono text-[0.6rem] uppercase tracking-[0.16em] text-ink">
-                        Budget: {m.budget}
-                      </span>
-                    ) : null}
-                  </p>
-                ) : null}
-              </div>
-              <div className="flex items-center gap-3">
-                <span className="caption">{new Date(m.createdAt).toLocaleString()}</span>
-                <span
-                  className={cn(
-                    "rounded-full px-2.5 py-1 font-mono text-[0.6rem] uppercase tracking-[0.18em]",
-                    m.replied ? "bg-chrome-3/25 text-ink" : "bg-chrome-1/25 text-ink",
-                  )}
-                >
-                  {m.replied ? "Replied" : "New"}
+      {!loading && visible.length === 0 ? (
+        <div className="plate rounded-2xl p-8">
+          <EmptyState
+            icon={Inbox}
+            message={
+              queryText || filter !== "all"
+                ? "No messages match this filter."
+                : "Your inbox is clean — no client messages yet."
+            }
+          />
+        </div>
+      ) : null}
+
+      <div className="grid gap-4">
+        {visible.map((m) => (
+          <article key={m.id} className="plate rounded-2xl p-5 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex items-start gap-3.5 min-w-0">
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-chrome-2/20 to-chrome-3/20 font-semibold text-ink">
+                  {m.name.trim().charAt(0).toUpperCase() || "?"}
                 </span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-[1.04rem] font-semibold text-ink">
+                      {m.name}
+                    </p>
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[0.66rem] font-semibold uppercase tracking-wider",
+                        m.replied
+                          ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+                          : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                      )}
+                    >
+                      {m.replied ? "Replied" : "New"}
+                    </span>
+                  </div>
+
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-[0.8rem] text-ink-soft">
+                    <button
+                      type="button"
+                      onClick={() => copyEmail(m.email)}
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-ink/[0.06] hover:text-ink"
+                      title="Copy email"
+                    >
+                      {m.email}
+                      {copiedEmail === m.email ? (
+                        <Check className="size-3 text-emerald-500" />
+                      ) : (
+                        <Copy className="size-3 opacity-60" />
+                      )}
+                    </button>
+                    {m.phone ? <span>· {m.phone}</span> : null}
+                  </div>
+
+                  {m.purpose || m.budget ? (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {m.purpose ? (
+                        <span className="rounded-lg border border-chrome-2/25 bg-chrome-2/10 px-2.5 py-0.5 text-[0.7rem] font-medium text-ink">
+                          {m.purpose}
+                        </span>
+                      ) : null}
+                      {m.budget ? (
+                        <span className="rounded-lg border border-chrome-3/30 bg-chrome-3/12 px-2.5 py-0.5 text-[0.7rem] font-medium text-ink">
+                          Budget: {m.budget}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
               </div>
+
+              <span className="caption shrink-0">
+                {new Date(m.createdAt).toLocaleString()}
+              </span>
             </div>
 
-            <p className="mt-4 text-[0.95rem] leading-[1.8] text-ink-soft">{m.message}</p>
-            {m.reply ? <p className="caption mt-3">Your reply: {m.reply}</p> : null}
+            <div className="mt-4 rounded-xl border border-ink/8 bg-paper-tint/45 p-4 text-[0.94rem] leading-[1.75] text-ink">
+              {m.message}
+            </div>
+
+            {m.reply ? (
+              <p className="mt-3 rounded-lg border-l-2 border-emerald-500 bg-emerald-500/5 px-3 py-2 text-[0.82rem] text-ink-soft">
+                <strong className="text-ink">Your reply note:</strong> {m.reply}
+              </p>
+            ) : null}
 
             {replyFor === m.id ? (
               <div className="mt-4">
@@ -1098,42 +2023,83 @@ function InboxPanel() {
                   rows={3}
                   value={replyText}
                   onChange={(e) => setReplyText(e.target.value)}
-                  placeholder="Type your reply…"
+                  placeholder="Type your reply… (saves note & opens email client)"
                   className={cn(input, "resize-none")}
                 />
                 <div className="mt-3 flex gap-2">
-                  <button onClick={() => void sendReply(m)} className="press-btn">
+                  <button
+                    type="button"
+                    onClick={() => void sendReply(m)}
+                    className="press-btn"
+                  >
                     Send reply
                   </button>
-                  <button onClick={() => setReplyFor(null)} className="press-btn-outline">
+                  <button
+                    type="button"
+                    onClick={() => setReplyFor(null)}
+                    className="press-btn-outline"
+                  >
                     Cancel
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="mt-5 flex gap-2">
-                <button
-                  onClick={() => {
-                    setReplyFor(m.id);
-                    setReplyText("");
-                  }}
-                  className="press-btn"
-                >
-                  Reply
-                </button>
-                <button onClick={() => void remove(m.id)} className="press-btn-outline">
-                  Delete
-                </button>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReplyFor(m.id);
+                      setReplyText(m.reply ?? "");
+                    }}
+                    className="press-btn !py-2 !px-4"
+                  >
+                    Reply
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void toggleReplied(m)}
+                    className="press-btn-outline !py-2 !px-3.5"
+                  >
+                    <MailCheck className="size-3.5" />
+                    {m.replied ? "Mark unread" : "Mark replied"}
+                  </button>
+                </div>
+
+                {confirmDeleteId === m.id ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void remove(m.id)}
+                      className="rounded-lg bg-destructive px-3 py-1.5 text-[0.74rem] font-semibold text-white"
+                    >
+                      Confirm Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(null)}
+                      className="rounded-lg border border-ink/15 px-2.5 py-1.5 text-[0.74rem] text-ink-soft"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(m.id)}
+                    className="press-btn-outline !py-2 !px-3.5 text-destructive hover:border-destructive/40"
+                  >
+                    <Trash2 className="size-3.5" /> Delete
+                  </button>
+                )}
               </div>
             )}
           </article>
         ))}
-        {!messages.length ? <p className="caption">No messages yet.</p> : null}
       </div>
     </div>
   );
 }
-
 
 /* ---------------- reusable analytics table ---------------- */
 
@@ -1162,7 +2128,7 @@ function DataTable({
   loading?: boolean;
 }) {
   return (
-    <div className="plate min-w-0 overflow-hidden p-4 sm:p-6">
+    <div className="plate min-w-0 overflow-hidden rounded-2xl p-4 sm:p-6">
       <span className="label">{title}</span>
       {subtitle ? <p className="caption mt-1">{subtitle}</p> : null}
 
@@ -1192,8 +2158,10 @@ function DataTable({
                     <td
                       key={i}
                       className={cn(
-                        columns[i]?.align === "right" ? "text-right" : "text-left",
-                        columns[i]?.numeric ? "tabular-nums text-ink-soft" : "",
+                        columns[i]?.align === "right"
+                          ? "text-right"
+                          : "text-left",
+                        columns[i]?.numeric ? "tabular-nums text-ink-soft" : ""
                       )}
                     >
                       {cell}
@@ -1221,7 +2189,13 @@ function DataTable({
   );
 }
 
-function TableSkeletonRows({ columns, rows = 5 }: { columns: number; rows?: number }) {
+function TableSkeletonRows({
+  columns,
+  rows = 5,
+}: {
+  columns: number;
+  rows?: number;
+}) {
   return (
     <>
       {Array.from({ length: rows }).map((_, r) => (
@@ -1248,7 +2222,7 @@ function StatCardSkeleton({ count = 4 }: { count?: number }) {
   return (
     <div className="grid gap-4 sm:grid-cols-4">
       {Array.from({ length: count }).map((_, i) => (
-        <div key={i} className="plate p-5">
+        <div key={i} className="plate rounded-2xl p-5">
           <div className="skeleton h-3 w-24" />
           <div className="skeleton mt-4 h-8 w-16" />
         </div>
@@ -1259,14 +2233,20 @@ function StatCardSkeleton({ count = 4 }: { count?: number }) {
 
 function ChartSkeleton({ height = "11rem" }: { height?: string }) {
   return (
-    <div className="plate p-6">
+    <div className="plate rounded-2xl p-6">
       <div className="skeleton mb-4 h-4 w-32" />
       <div className="skeleton w-full rounded-lg" style={{ height }} />
     </div>
   );
 }
 
-function EmptyState({ message = "No data yet.", icon: Icon = BarChart3 }: { message?: string; icon?: typeof BarChart3 }) {
+function EmptyState({
+  message = "No data yet.",
+  icon: Icon = BarChart3,
+}: {
+  message?: string;
+  icon?: typeof BarChart3;
+}) {
   return (
     <div className="empty-state">
       <span className="empty-state-icon">
@@ -1279,17 +2259,30 @@ function EmptyState({ message = "No data yet.", icon: Icon = BarChart3 }: { mess
 
 function readErrorMessage(err: unknown) {
   const code = (err as { code?: string } | null)?.code ?? "";
-  if (code.includes("permission-denied") || code.includes("unauthenticated"))
+  if (
+    code.includes("permission-denied") ||
+    code.includes("unauthenticated")
+  )
     return "Firestore rules block reading this collection. Allow authenticated reads for it in Firebase → Firestore → Rules.";
   if (code.includes("failed-precondition"))
     return "Firestore needs an index for this query. Open the browser console and follow the index link.";
-  if (code.includes("unavailable")) return "Could not reach Firebase. Check your internet connection and retry.";
-  return (err as Error | null)?.message || "Something went wrong while loading this data.";
+  if (code.includes("unavailable"))
+    return "Could not reach Firebase. Check your internet connection and retry.";
+  return (
+    (err as Error | null)?.message ||
+    "Something went wrong while loading this data."
+  );
 }
 
-function ErrorNotice({ message, onRetry }: { message: string; onRetry: () => void }) {
+function ErrorNotice({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => void;
+}) {
   return (
-    <div className="plate mt-6 p-6">
+    <div className="plate mt-6 rounded-2xl p-6">
       <p className="text-sm text-ink">{message}</p>
       <button onClick={onRetry} className="press-btn-outline mt-4">
         <RefreshCw className="size-3.5" strokeWidth={1.5} /> Try again
@@ -1298,16 +2291,63 @@ function ErrorNotice({ message, onRetry }: { message: string; onRetry: () => voi
   );
 }
 
-
-
 function ShareBar({ value, peak }: { value: number; peak: number }) {
   return (
-    <span className="block h-1 w-full min-w-16 rounded bg-ink/10">
+    <span className="block h-1.5 w-full min-w-16 rounded-full bg-ink/10 overflow-hidden">
       <span
-        className="block h-1 rounded bg-gradient-to-r from-chrome-2 to-chrome-3"
+        className="block h-full rounded-full bg-gradient-to-r from-chrome-2 to-chrome-3"
         style={{ width: `${Math.max(2, (value / peak) * 100)}%` }}
       />
     </span>
+  );
+}
+
+function InteractiveBarChart({
+  title,
+  items,
+  gradient = "from-chrome-2 to-chrome-3",
+  emptyMessage,
+}: {
+  title: string;
+  items: { label: string; count: number }[];
+  gradient?: string;
+  emptyMessage: string;
+}) {
+  const peak = Math.max(1, ...items.map((d) => d.count));
+  return (
+    <div className="plate mt-6 rounded-2xl p-5 sm:p-6">
+      <div className="flex items-center justify-between gap-2">
+        <span className="label">{title}</span>
+        <span className="caption">Peak: {peak.toLocaleString()}</span>
+      </div>
+      {items.some((d) => d.count > 0) ? (
+        <div className="admin-table-scroll mt-6 flex h-44 items-end gap-2 border-0 pt-6 pb-1 sm:overflow-visible">
+          {items.map((d) => (
+            <div
+              key={d.label}
+              className="group relative flex min-w-6 flex-1 flex-col items-center gap-2"
+            >
+              <span className="pointer-events-none -top-6 absolute rounded-md bg-ink px-1.5 py-0.5 text-[0.62rem] font-semibold text-paper opacity-0 shadow-sm transition-opacity group-hover:opacity-100 whitespace-nowrap z-10">
+                {d.count.toLocaleString()}
+              </span>
+              <div
+                className={cn(
+                  "w-full rounded-t-md bg-gradient-to-t transition-opacity group-hover:opacity-85",
+                  gradient
+                )}
+                style={{
+                  height: `${(d.count / peak) * 100}%`,
+                  minHeight: d.count ? 6 : 2,
+                }}
+              />
+              <span className="caption text-[0.58rem]">{d.label}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <EmptyState message={emptyMessage} />
+      )}
+    </div>
   );
 }
 
@@ -1326,7 +2366,10 @@ function StatBlock({ title, rows }: { title: string; rows: SheetPair[] }) {
       rows={rows.slice(0, 12).map((r) => ({
         key: r.key || "direct",
         cells: [
-          <span className="block max-w-[16rem] truncate text-ink" title={r.key || "direct"}>
+          <span
+            className="block max-w-[16rem] truncate text-ink"
+            title={r.key || "direct"}
+          >
             {r.key || "direct"}
           </span>,
           r.count,
@@ -1337,8 +2380,11 @@ function StatBlock({ title, rows }: { title: string; rows: SheetPair[] }) {
   );
 }
 
-
-function SheetAnalyticsReport() {
+function SheetAnalyticsReport({
+  onTotalLoaded,
+}: {
+  onTotalLoaded?: (total: number) => void;
+}) {
   const [stats, setStats] = useState<SheetStats | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1347,30 +2393,44 @@ function SheetAnalyticsReport() {
     setLoading(true);
     setError(null);
     try {
-      setStats(await fetchSheetStats());
+      const res = await fetchSheetStats();
+      setStats(res);
+      if (typeof res?.total === "number") onTotalLoaded?.(res.total);
     } catch {
       setError("Could not reach the Google Sheet analytics endpoint.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onTotalLoaded]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const days = stats?.days ?? [];
-  const peak = Math.max(1, ...days.map((d) => d.count));
+  const days = (stats?.days ?? []).slice(-21).map((d) => ({
+    label: d.key,
+    count: d.count,
+  }));
 
   return (
-    <div className="mt-10">
+    <div className="mt-8">
       <div className="flex items-center justify-between gap-3">
         <div>
           <span className="label">Google Sheet analytics</span>
-          <p className="caption mt-1">Live counts from the Apps Script visit tracker · GA4 {GA_MEASUREMENT_ID}</p>
+          <p className="caption mt-1">
+            Live counts from Apps Script visit tracker · GA4 {GA_MEASUREMENT_ID}
+          </p>
         </div>
-        <button onClick={() => void load()} className="press-btn-outline" disabled={loading}>
-          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} strokeWidth={1.5} /> Refresh
+        <button
+          onClick={() => void load()}
+          className="press-btn-outline"
+          disabled={loading}
+        >
+          <RefreshCw
+            className={cn("size-3.5", loading && "animate-spin")}
+            strokeWidth={1.5}
+          />{" "}
+          Refresh
         </button>
       </div>
 
@@ -1384,24 +2444,19 @@ function SheetAnalyticsReport() {
         <div className="mt-6 space-y-6">
           <StatCardSkeleton count={4} />
           <ChartSkeleton height="11rem" />
-          <div className="grid gap-6 sm:grid-cols-2">
-            <ChartSkeleton height="13rem" />
-            <ChartSkeleton height="13rem" />
-          </div>
-          <ChartSkeleton height="14rem" />
         </div>
       ) : null}
 
       {stats ? (
         <>
-          <div className="mt-6 grid gap-4 sm:grid-cols-4">
+          <div className="mt-5 grid gap-4 sm:grid-cols-4">
             {[
               { k: "Sheet total views", v: stats.total },
               { k: "Today", v: stats.today },
               { k: "Last 7 days", v: stats.last7 },
               { k: "Last 30 days", v: stats.month },
             ].map((s) => (
-              <div key={s.k} className="plate p-5">
+              <div key={s.k} className="plate rounded-2xl p-5">
                 <span className="label">{s.k}</span>
                 <p className="mt-3 font-display text-[2rem] leading-none text-ink">
                   {typeof s.v === "number" ? s.v.toLocaleString() : "—"}
@@ -1410,25 +2465,11 @@ function SheetAnalyticsReport() {
             ))}
           </div>
 
-          <div className="plate mt-6 p-6">
-            <span className="label">Views by day</span>
-            {days.length ? (
-              <div className="admin-table-scroll mt-6 flex h-44 items-end gap-2 border-0 pb-1 sm:overflow-visible">
-                {days.slice(-21).map((d) => (
-                  <div key={d.key} className="flex min-w-6 flex-1 flex-col items-center gap-2">
-                    <div
-                      className="w-full rounded-t bg-gradient-to-t from-chrome-2 to-chrome-3"
-                      style={{ height: `${(d.count / peak) * 100}%`, minHeight: d.count ? 4 : 2 }}
-                      title={`${d.key}: ${d.count}`}
-                    />
-                    <span className="caption text-[0.55rem]">{d.key}</span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <EmptyState message="No daily view data yet." />
-            )}
-          </div>
+          <InteractiveBarChart
+            title="Views by day"
+            items={days}
+            emptyMessage="No daily view data yet."
+          />
 
           <div className="mt-6 grid gap-6 sm:grid-cols-2">
             <StatBlock title="Top pages" rows={stats.pages} />
@@ -1436,7 +2477,9 @@ function SheetAnalyticsReport() {
           </div>
 
           <div className="mt-6 grid gap-6 sm:grid-cols-2">
-            {stats.devices.length ? <StatBlock title="Platforms" rows={stats.devices} /> : null}
+            {stats.devices.length ? (
+              <StatBlock title="Platforms" rows={stats.devices} />
+            ) : null}
             <DataTable
               title="Recent visits"
               columns={[
@@ -1449,16 +2492,24 @@ function SheetAnalyticsReport() {
               rows={stats.recent.slice(0, 40).map((v, i) => ({
                 key: `${v.time}-${i}`,
                 cells: [
-                  <span className="block max-w-[12rem] truncate" title={v.page || "/"}>
+                  <span
+                    className="block max-w-[12rem] truncate"
+                    title={v.page || "/"}
+                  >
                     {v.page || "/"}
                   </span>,
-                  <span className="whitespace-nowrap text-ink-soft">{new Date(v.time).toLocaleString()}</span>,
-                  <span className="block max-w-[10rem] truncate text-ink-soft">{v.ref || "direct"}</span>,
-                  <span className="whitespace-nowrap text-ink-soft">{deviceFromUa(v.ua)}</span>,
+                  <span className="whitespace-nowrap text-ink-soft">
+                    {new Date(v.time).toLocaleString()}
+                  </span>,
+                  <span className="block max-w-[10rem] truncate text-ink-soft">
+                    {v.ref || "direct"}
+                  </span>,
+                  <span className="whitespace-nowrap text-ink-soft">
+                    {deviceFromUa(v.ua)}
+                  </span>,
                 ],
               }))}
             />
-
           </div>
         </>
       ) : null}
@@ -1468,9 +2519,21 @@ function SheetAnalyticsReport() {
 
 /* ---------------- traffic ---------------- */
 
-type Visit = { path: string; visitor: string; referrer: string; createdAt: number };
+type Visit = {
+  path: string;
+  visitor: string;
+  referrer: string;
+  createdAt: number;
+};
 
-function TrafficPanel() {
+function TrafficPanel({
+  onViewsLoaded,
+}: {
+  onViewsLoaded?: (total: number) => void;
+}) {
+  const [subTab, setSubTab] = useState<
+    "all" | "visits" | "sheet" | "downloads"
+  >("all");
   const [visits, setVisits] = useState<Visit[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1480,8 +2543,12 @@ function TrafficPanel() {
     setError(null);
     try {
       const db = await getDb();
-      const { collection, getDocs, orderBy, query, limit } = await import("firebase/firestore");
-      const snap = await getDocs(query(collection(db, "visits"), orderBy("createdAt", "desc"), limit(2000)));
+      const { collection, getDocs, orderBy, query, limit } = await import(
+        "firebase/firestore"
+      );
+      const snap = await getDocs(
+        query(collection(db, "visits"), orderBy("createdAt", "desc"), limit(2000))
+      );
       setVisits(snap.docs.map((d) => d.data() as Visit));
     } catch (err) {
       console.error("[admin] traffic load failed", err);
@@ -1495,7 +2562,6 @@ function TrafficPanel() {
     void load();
   }, [load]);
 
-
   const stats = useMemo(() => {
     const day = 86_400_000;
     const now = Date.now();
@@ -1507,7 +2573,10 @@ function TrafficPanel() {
     const byRef = new Map<string, number>();
     for (const v of visits) {
       byPath.set(v.path, (byPath.get(v.path) ?? 0) + 1);
-      byRef.set(v.referrer || "direct", (byRef.get(v.referrer || "direct") ?? 0) + 1);
+      byRef.set(
+        v.referrer || "direct",
+        (byRef.get(v.referrer || "direct") ?? 0) + 1
+      );
     }
 
     const days: { label: string; count: number }[] = [];
@@ -1515,110 +2584,160 @@ function TrafficPanel() {
       const start = now - (i + 1) * day;
       const end = now - i * day;
       days.push({
-        label: new Date(end).toLocaleDateString(undefined, { day: "2-digit", month: "short" }),
-        count: visits.filter((v) => v.createdAt >= start && v.createdAt < end).length,
+        label: new Date(end).toLocaleDateString(undefined, {
+          day: "2-digit",
+          month: "short",
+        }),
+        count: visits.filter(
+          (v) => v.createdAt >= start && v.createdAt < end
+        ).length,
       });
     }
 
-    const top = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
-    return { total: visits.length, unique, last7, today, paths: top(byPath), refs: top(byRef), days };
+    const top = (m: Map<string, number>) =>
+      [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+    return {
+      total: visits.length,
+      unique,
+      last7,
+      today,
+      paths: top(byPath),
+      refs: top(byRef),
+      days,
+    };
   }, [visits]);
 
-  const peak = Math.max(1, ...stats.days.map((d) => d.count));
-
   return (
-    <div>
-      <div className="flex items-center justify-between gap-3">
-        <span className="label">Website traffic</span>
-        <button onClick={() => void load()} className="press-btn-outline" disabled={loading}>
-          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} strokeWidth={1.5} /> Refresh
+    <div className="space-y-6">
+      {/* Sub-navigation bar inside Traffic Studio */}
+      <div className="plate flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            { id: "all" as const, label: "All Reports" },
+            { id: "visits" as const, label: "Firestore Visits" },
+            { id: "sheet" as const, label: "Google Sheet Stats" },
+            { id: "downloads" as const, label: "App Downloads" },
+          ].map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => setSubTab(s.id)}
+              className={cn(
+                "rounded-lg border px-3 py-1.5 text-[0.76rem] font-medium transition-colors",
+                subTab === s.id
+                  ? "border-chrome-2 bg-chrome-2 text-white"
+                  : "border-ink/12 bg-paper text-ink-soft hover:text-ink"
+              )}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          onClick={() => void load()}
+          className="press-btn-outline !py-1.5 !px-3.5"
+          disabled={loading}
+        >
+          <RefreshCw
+            className={cn("size-3.5", loading && "animate-spin")}
+            strokeWidth={1.5}
+          />{" "}
+          Refresh Firestore
         </button>
       </div>
 
-      {loading ? (
-        <div className="mt-6 space-y-6">
-          <StatCardSkeleton count={4} />
-          <ChartSkeleton height="11rem" />
-          <div className="grid gap-6 sm:grid-cols-2">
-            <ChartSkeleton height="13rem" />
-            <ChartSkeleton height="13rem" />
-          </div>
-        </div>
-      ) : error ? (
-        <ErrorNotice message={error} onRetry={() => void load()} />
-      ) : (
-
-        <>
-          <div className="mt-6 grid gap-4 sm:grid-cols-4">
-            {[
-              { k: "Total views", v: stats.total },
-              { k: "Unique visitors", v: stats.unique },
-              { k: "Last 7 days", v: stats.last7 },
-              { k: "Today", v: stats.today },
-            ].map((s) => (
-              <div key={s.k} className="plate p-5">
-                <span className="label">{s.k}</span>
-                <p className="mt-3 font-display text-[2rem] leading-none text-ink">{s.v}</p>
-              </div>
-            ))}
-          </div>
-
-          <div className="plate mt-6 p-6">
-            <span className="label">Last 14 days</span>
-            {stats.days.some((d) => d.count > 0) ? (
-              <div className="admin-table-scroll mt-6 flex h-44 items-end gap-2 border-0 pb-1 sm:overflow-visible">
-                {stats.days.map((d) => (
-                  <div key={d.label} className="flex min-w-6 flex-1 flex-col items-center gap-2">
-                    <div
-                      className="w-full rounded-t bg-gradient-to-t from-chrome-2 to-chrome-3"
-                      style={{ height: `${(d.count / peak) * 100}%`, minHeight: d.count ? 4 : 2 }}
-                      title={`${d.label}: ${d.count}`}
-                    />
-                    <span className="caption text-[0.55rem]">{d.label}</span>
+      {subTab === "all" || subTab === "visits" ? (
+        <div>
+          {loading ? (
+            <div className="space-y-6">
+              <StatCardSkeleton count={4} />
+              <ChartSkeleton height="11rem" />
+            </div>
+          ) : error ? (
+            <ErrorNotice message={error} onRetry={() => void load()} />
+          ) : (
+            <>
+              <div className="grid gap-4 sm:grid-cols-4">
+                {[
+                  { k: "Total views", v: stats.total },
+                  { k: "Unique visitors", v: stats.unique },
+                  { k: "Last 7 days", v: stats.last7 },
+                  { k: "Today", v: stats.today },
+                ].map((s) => (
+                  <div key={s.k} className="plate rounded-2xl p-5">
+                    <span className="label">{s.k}</span>
+                    <p className="mt-3 font-display text-[2rem] leading-none text-ink">
+                      {s.v.toLocaleString()}
+                    </p>
                   </div>
                 ))}
               </div>
-            ) : (
-              <EmptyState message="No visits in the last 14 days." />
-            )}
-          </div>
 
-          <div className="mt-6 grid gap-6 sm:grid-cols-2">
-            {[
-              { title: "Top pages", rows: stats.paths },
-              { title: "Top referrers", rows: stats.refs },
-            ].map((block) => {
-              const blockPeak = Math.max(1, ...block.rows.map(([, v]) => v));
-              return (
-                <DataTable
-                  key={block.title}
-                  title={block.title}
-                  columns={[
-                    { header: block.title === "Top pages" ? "Page" : "Referrer", width: "45%" },
-                    { header: "Views", align: "right", numeric: true, width: "18%" },
-                    { header: "Share", width: "37%" },
-                  ]}
-                  empty={block.title === "Top pages" ? "No page views recorded yet." : "No referrer data yet."}
-                  rows={block.rows.map(([k, v]) => ({
-                    key: k,
-                    cells: [
-                      <span className="block max-w-[16rem] truncate" title={k}>
-                        {k}
-                      </span>,
-                      v,
-                      <ShareBar value={v} peak={blockPeak} />,
-                    ],
-                  }))}
-                />
-              );
-            })}
-          </div>
-        </>
-      )}
+              <InteractiveBarChart
+                title="Last 14 days"
+                items={stats.days}
+                emptyMessage="No visits in the last 14 days."
+              />
 
-      <SheetAnalyticsReport />
+              <div className="mt-6 grid gap-6 sm:grid-cols-2">
+                {[
+                  { title: "Top pages", rows: stats.paths },
+                  { title: "Top referrers", rows: stats.refs },
+                ].map((block) => {
+                  const blockPeak = Math.max(
+                    1,
+                    ...block.rows.map(([, v]) => v)
+                  );
+                  return (
+                    <DataTable
+                      key={block.title}
+                      title={block.title}
+                      columns={[
+                        {
+                          header:
+                            block.title === "Top pages" ? "Page" : "Referrer",
+                          width: "45%",
+                        },
+                        {
+                          header: "Views",
+                          align: "right",
+                          numeric: true,
+                          width: "18%",
+                        },
+                        { header: "Share", width: "37%" },
+                      ]}
+                      empty={
+                        block.title === "Top pages"
+                          ? "No page views recorded yet."
+                          : "No referrer data yet."
+                      }
+                      rows={block.rows.map(([k, v]) => ({
+                        key: k,
+                        cells: [
+                          <span className="block max-w-[16rem] truncate" title={k}>
+                            {k}
+                          </span>,
+                          v,
+                          <ShareBar value={v} peak={blockPeak} />,
+                        ],
+                      }))}
+                    />
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      ) : null}
 
-      <DownloadsReport />
+      {subTab === "all" || subTab === "sheet" ? (
+        <SheetAnalyticsReport
+          onTotalLoaded={(total) => onViewsLoaded?.(total)}
+        />
+      ) : null}
+
+      {subTab === "all" || subTab === "downloads" ? <DownloadsReport /> : null}
     </div>
   );
 }
@@ -1643,7 +2762,6 @@ function DownloadsReport() {
     }
   }, []);
 
-
   useEffect(() => {
     void load();
   }, [load]);
@@ -1651,9 +2769,16 @@ function DownloadsReport() {
   const stats = useMemo(() => {
     const day = 86_400_000;
     const now = Date.now();
-    const byItem = new Map<string, { title: string; count: number; unique: Set<string> }>();
+    const byItem = new Map<
+      string,
+      { title: string; count: number; unique: Set<string> }
+    >();
     for (const e of events) {
-      const row = byItem.get(e.slug) ?? { title: e.title || e.slug, count: 0, unique: new Set<string>() };
+      const row = byItem.get(e.slug) ?? {
+        title: e.title || e.slug,
+        count: 0,
+        unique: new Set<string>(),
+      };
       row.count += 1;
       row.unique.add(e.visitor);
       byItem.set(e.slug, row);
@@ -1663,8 +2788,13 @@ function DownloadsReport() {
       const start = now - (i + 1) * day;
       const end = now - i * day;
       days.push({
-        label: new Date(end).toLocaleDateString(undefined, { day: "2-digit", month: "short" }),
-        count: events.filter((e) => e.createdAt >= start && e.createdAt < end).length,
+        label: new Date(end).toLocaleDateString(undefined, {
+          day: "2-digit",
+          month: "short",
+        }),
+        count: events.filter(
+          (e) => e.createdAt >= start && e.createdAt < end
+        ).length,
       });
     }
     return {
@@ -1677,14 +2807,20 @@ function DownloadsReport() {
     };
   }, [events]);
 
-  const peak = Math.max(1, ...stats.days.map((d) => d.count));
-
   return (
-    <div className="mt-10">
+    <div className="mt-8">
       <div className="flex items-center justify-between gap-3">
         <span className="label">App / file downloads</span>
-        <button onClick={() => void load()} className="press-btn-outline" disabled={loading}>
-          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} strokeWidth={1.5} /> Refresh
+        <button
+          onClick={() => void load()}
+          className="press-btn-outline"
+          disabled={loading}
+        >
+          <RefreshCw
+            className={cn("size-3.5", loading && "animate-spin")}
+            strokeWidth={1.5}
+          />{" "}
+          Refresh
         </button>
       </div>
 
@@ -1692,48 +2828,32 @@ function DownloadsReport() {
         <div className="mt-6 space-y-6">
           <StatCardSkeleton count={3} />
           <ChartSkeleton height="9rem" />
-          <div className="grid gap-6 sm:grid-cols-2">
-            <ChartSkeleton height="13rem" />
-            <ChartSkeleton height="13rem" />
-          </div>
         </div>
       ) : error ? (
         <ErrorNotice message={error} onRetry={() => void load()} />
       ) : (
-
         <>
-          <div className="mt-6 grid gap-4 sm:grid-cols-3">
+          <div className="mt-5 grid gap-4 sm:grid-cols-3">
             {[
               { k: "Total downloads", v: stats.total },
               { k: "Last 7 days", v: stats.last7 },
               { k: "Today", v: stats.today },
             ].map((s) => (
-              <div key={s.k} className="plate p-5">
+              <div key={s.k} className="plate rounded-2xl p-5">
                 <span className="label">{s.k}</span>
-                <p className="mt-3 font-display text-[2rem] leading-none text-ink">{s.v}</p>
+                <p className="mt-3 font-display text-[2rem] leading-none text-ink">
+                  {s.v.toLocaleString()}
+                </p>
               </div>
             ))}
           </div>
 
-          <div className="plate mt-6 p-6">
-            <span className="label">Downloads · last 14 days</span>
-            {stats.days.some((d) => d.count > 0) ? (
-              <div className="admin-table-scroll mt-6 flex h-36 items-end gap-2 border-0 pb-1 sm:overflow-visible">
-                {stats.days.map((d) => (
-                  <div key={d.label} className="flex min-w-6 flex-1 flex-col items-center gap-2">
-                    <div
-                      className="w-full rounded-t bg-gradient-to-t from-chrome-1 to-chrome-2"
-                      style={{ height: `${(d.count / peak) * 100}%`, minHeight: d.count ? 4 : 2 }}
-                      title={`${d.label}: ${d.count}`}
-                    />
-                    <span className="caption text-[0.55rem]">{d.label}</span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <EmptyState message="No downloads in the last 14 days." />
-            )}
-          </div>
+          <InteractiveBarChart
+            title="Downloads · last 14 days"
+            items={stats.days}
+            gradient="from-chrome-1 to-chrome-2"
+            emptyMessage="No downloads in the last 14 days."
+          />
 
           <div className="mt-6 grid gap-6 sm:grid-cols-2">
             <DataTable
@@ -1771,28 +2891,85 @@ function DownloadsReport() {
                   <span className="block max-w-[11rem] truncate" title={e.title}>
                     {e.title}
                   </span>,
-                  <span className="whitespace-nowrap text-ink-soft">{new Date(e.createdAt).toLocaleString()}</span>,
-                  <span className="block max-w-[9rem] truncate text-ink-soft">{e.referrer || "direct"}</span>,
-                  <span className="block max-w-[9rem] truncate text-ink-soft">{e.path}</span>,
+                  <span className="whitespace-nowrap text-ink-soft">
+                    {new Date(e.createdAt).toLocaleString()}
+                  </span>,
+                  <span className="block max-w-[9rem] truncate text-ink-soft">
+                    {e.referrer || "direct"}
+                  </span>,
+                  <span className="block max-w-[9rem] truncate text-ink-soft">
+                    {e.path}
+                  </span>,
                 ],
               }))}
             />
           </div>
         </>
       )}
-
     </div>
   );
 }
 
+/* ---------------- main shell ---------------- */
 
-/* ---------------- shell ---------------- */
+type NavGroup = {
+  group: string;
+  items: {
+    id: Tab;
+    label: string;
+    hint: string;
+    icon: typeof LayoutGrid;
+  }[];
+};
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    group: "Studio",
+    items: [
+      { id: "content", label: "Content", hint: "Projects & apps", icon: LayoutGrid },
+      { id: "blog", label: "Blog", hint: "Posts & drafts", icon: PenLine },
+      { id: "credentials", label: "Credentials", hint: "Certificates", icon: Award },
+      { id: "resume", label: "Resume", hint: "Editor + PDF", icon: FileText },
+    ],
+  },
+  {
+    group: "Interactive",
+    items: [
+      { id: "arcade", label: "Arcade", hint: "Signal Rush", icon: Gamepad2 },
+      { id: "race", label: "Race", hint: "Multiplayer rooms", icon: Flag },
+    ],
+  },
+  {
+    group: "Audience",
+    items: [
+      { id: "inbox", label: "Inbox", hint: "Messages", icon: Inbox },
+      { id: "traffic", label: "Traffic", hint: "Visitors", icon: BarChart3 },
+    ],
+  },
+];
+
+const ALL_TABS = NAV_GROUPS.flatMap((g) => g.items);
 
 function AdminPage() {
   const { dark, toggle: toggleTheme } = useTheme();
   const [user, setUser] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
   const [tab, setTab] = useState<Tab>("content");
+  const [collapsed, setCollapsed] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState("");
+  const [newEntrySignal, setNewEntrySignal] = useState(0);
+
+  // Overview KPI telemetry synced from active collections / Sheet tracker
+  const [entrySummary, setEntrySummary] = useState<{
+    total: number;
+    projects: number;
+    apps: number;
+    freelance: number;
+    featured: number;
+  } | null>(null);
+  const [unreadMessages, setUnreadMessages] = useState<number>(0);
+  const [totalViews, setTotalViews] = useState<number | null>(null);
 
   useEffect(() => {
     if (!isFirebaseConfigured) {
@@ -1813,9 +2990,57 @@ function AdminPage() {
         setUser(u?.email ?? null);
         setChecked(true);
       });
-
     })();
     return () => unsub();
+  }, []);
+
+  // Preload lightweight inbox unread count & Sheet total views for top KPI cards
+  useEffect(() => {
+    if (!user) return;
+    void fetchSheetStats()
+      .then((s) => {
+        if (typeof s?.total === "number") setTotalViews(s.total);
+      })
+      .catch(() => {});
+
+    void (async () => {
+      try {
+        const db = await getDb();
+        const { collection, getDocs, query, where } = await import(
+          "firebase/firestore"
+        );
+        const snap = await getDocs(
+          query(collection(db, "messages"), where("replied", "==", false))
+        );
+        setUnreadMessages(snap.size);
+      } catch {
+        // Fallback if 'replied' field is missing on legacy docs
+        try {
+          const db = await getDb();
+          const { collection, getDocs } = await import("firebase/firestore");
+          const snap = await getDocs(collection(db, "messages"));
+          setUnreadMessages(
+            snap.docs.filter((d) => !d.data()["replied"]).length
+          );
+        } catch {
+          // ignore
+        }
+      }
+    })();
+  }, [user]);
+
+  // Ctrl+K / Cmd+K Quick Studio Jump
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      } else if (e.key === "Escape") {
+        setPaletteOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   async function signOutNow() {
@@ -1835,27 +3060,17 @@ function AdminPage() {
   if (!checked) {
     return (
       <div className="admin-shell relative flex min-h-screen flex-col items-center justify-center overflow-hidden">
-        {/* Subtle background glow */}
-        <div className="pointer-events-none absolute -top-40 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-violet-500/10 blur-[120px] dark:bg-violet-400/5" />
-        <div className="pointer-events-none absolute -bottom-40 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-indigo-500/10 blur-[120px] dark:bg-indigo-400/5" />
-
-        <div className="relative flex flex-col items-center gap-6 text-center">
-          {/* Glowing Animated Spinner */}
-          <div className="relative flex h-16 w-16 items-center justify-center">
-            {/* Outer spinning ring */}
-            <div className="absolute inset-0 animate-spin rounded-full border-[3px] border-violet-500/10 border-t-violet-500 dark:border-violet-400/10 dark:border-t-violet-400" />
-            {/* Inner reversing ring */}
-            <div className="absolute h-10 w-10 animate-spin rounded-full border-2 border-indigo-500/10 border-b-indigo-500 [animation-direction:reverse] [animation-duration:1.2s] dark:border-indigo-400/10 dark:border-b-indigo-400" />
-            {/* Pulsing center dot */}
-            <div className="h-3.5 w-3.5 animate-pulse rounded-full bg-gradient-to-tr from-violet-500 to-indigo-500 dark:from-violet-400 dark:to-indigo-400 shadow-md shadow-violet-500/30" />
+        <div className="relative flex flex-col items-center gap-5 text-center">
+          <div className="relative flex h-14 w-14 items-center justify-center">
+            <div className="absolute inset-0 animate-spin rounded-full border-[3px] border-chrome-2/15 border-t-chrome-2" />
+            <div className="h-3 w-3 animate-pulse rounded-full bg-chrome-2" />
           </div>
-
-          <div className="space-y-2">
-            <h2 className="font-display text-sm font-bold uppercase tracking-[0.25em] text-ink">
+          <div className="space-y-1.5">
+            <h2 className="font-display text-sm font-bold uppercase tracking-[0.22em] text-ink">
               Verifying Session
             </h2>
-            <p className="font-mono text-[10px] tracking-widest text-ink-soft/75 animate-pulse [animation-duration:1.5s]">
-              Securing connection to console...
+            <p className="font-mono text-[11px] text-ink-soft">
+              Connecting to studio console…
             </p>
           </div>
         </div>
@@ -1867,168 +3082,379 @@ function AdminPage() {
     return <Login />;
   }
 
-  const tabs: { id: Tab; label: string; hint: string; icon: typeof LayoutGrid }[] = [
-    { id: "content", label: "Content", hint: "Projects & apps", icon: LayoutGrid },
-    { id: "arcade", label: "Arcade", hint: "Signal Rush", icon: Gamepad2 },
-    { id: "race", label: "Race", hint: "Multiplayer rooms", icon: Flag },
-    { id: "blog", label: "Blog", hint: "Posts & drafts", icon: PenLine },
-    { id: "credentials", label: "Credentials", hint: "Certificates", icon: Award },
-    { id: "resume", label: "Resume", hint: "Editor + PDF", icon: FileText },
-    { id: "inbox", label: "Inbox", hint: "Messages", icon: Inbox },
-    { id: "traffic", label: "Traffic", hint: "Visitors", icon: BarChart3 },
-  ];
-
-  const activeTab = tabs.find((t) => t.id === tab)!;
+  const activeTab = ALL_TABS.find((t) => t.id === tab)!;
 
   return (
     <div className="admin-shell min-h-screen bg-paper text-ink transition-colors duration-300">
-      {/* ── Mobile horizontal tab bar (hidden on lg+) ── */}
-      <div className="sticky top-0 z-40 lg:hidden">
-        <div className="bg-paper/90 backdrop-blur-md border-b border-ink/10 px-2 py-2">
-          {/* top row: branding + quick actions */}
-          <div className="flex items-center justify-between gap-2 px-2 pb-2">
-            <div className="flex items-center gap-2">
-              <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-chrome-2 to-chrome-3 font-display text-[0.85rem] text-white">
-                C
-              </span>
-              <span className="font-mono text-[0.66rem] uppercase tracking-wider text-ink-soft">Control room</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                onClick={toggleTheme}
-                className="grid size-7 place-items-center rounded-lg border border-ink/15 bg-paper text-ink transition hover:bg-ink hover:text-paper"
-                title={dark ? "Switch to Light Mode" : "Switch to Dark Mode"}
-              >
-                {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
-              </button>
-              <Link to="/" className="grid size-7 place-items-center rounded-lg border border-ink/15 bg-paper text-ink-soft transition hover:bg-ink hover:text-paper" title="View site">
-                <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
-              </Link>
-              <button
-                onClick={() => void signOutNow()}
-                className="grid size-7 place-items-center rounded-lg border border-ink/15 bg-paper text-ink-soft transition hover:bg-rose-500/10 hover:text-rose-500 hover:border-rose-500/30"
-                title="Sign out"
-              >
-                <LogOut className="size-3.5" strokeWidth={1.5} />
-              </button>
+      {/* ── Mobile Sticky Bar (hidden on lg+) ── */}
+      <div className="sticky top-0 z-40 border-b border-ink/10 bg-paper/92 backdrop-blur-md lg:hidden">
+        <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-chrome-2 to-chrome-3 font-display text-[0.95rem] text-white">
+              C
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-[0.86rem] font-semibold leading-tight text-ink">
+                {activeTab.label} Studio
+              </p>
+              <p className="truncate text-[0.68rem] text-ink-soft">
+                Control Room
+              </p>
             </div>
           </div>
-          {/* scrollable tab row */}
-          <div className="flex gap-1 overflow-x-auto pb-0.5 scrollbar-none">
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => setTab(t.id)}
-                className={cn(
-                  "flex shrink-0 flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 transition-colors",
-                  tab === t.id
-                    ? "bg-chrome-1/12 text-ink"
-                    : "text-ink-soft hover:bg-ink/[0.04] hover:text-ink",
-                )}
-              >
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setTab("content");
+                setNewEntrySignal((s) => s + 1);
+              }}
+              className="grid size-8 place-items-center rounded-lg bg-chrome-2 text-white"
+              title="New entry"
+            >
+              <Plus className="size-4" />
+            </button>
+            <button
+              onClick={toggleTheme}
+              className="grid size-8 place-items-center rounded-lg border border-ink/12 bg-card text-ink"
+              title={dark ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            >
+              {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            </button>
+            <Link
+              to="/"
+              className="grid size-8 place-items-center rounded-lg border border-ink/12 bg-card text-ink-soft"
+              title="View live site"
+            >
+              <ExternalLink className="size-3.5" />
+            </Link>
+            <button
+              onClick={() => void signOutNow()}
+              className="grid size-8 place-items-center rounded-lg border border-ink/12 bg-card text-ink-soft hover:text-destructive"
+              title="Sign out"
+            >
+              <LogOut className="size-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Pill Tabs */}
+        <div className="flex gap-1.5 overflow-x-auto px-3 pb-2.5 scrollbar-none">
+          {ALL_TABS.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={cn(
+                "relative flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[0.74rem] font-medium transition-colors",
+                tab === t.id
+                  ? "border-chrome-2 bg-chrome-2 text-white"
+                  : "border-ink/10 bg-card text-ink-soft hover:text-ink"
+              )}
+            >
+              <t.icon className="size-3.5" strokeWidth={1.7} />
+              {t.label}
+              {t.id === "inbox" && unreadMessages > 0 ? (
                 <span
                   className={cn(
-                    "grid size-7 place-items-center rounded-lg border transition-colors",
+                    "rounded-full px-1.5 py-0.2 text-[0.62rem] font-bold",
                     tab === t.id
-                      ? "border-transparent bg-gradient-to-br from-chrome-2 to-chrome-3 text-white"
-                      : "border-ink/12",
+                      ? "bg-white text-chrome-2"
+                      : "bg-amber-500 text-white"
                   )}
                 >
-                  <t.icon className="size-3.5" strokeWidth={1.5} />
+                  {unreadMessages}
                 </span>
-                <span className="font-mono text-[0.56rem] uppercase tracking-[0.12em]">{t.label}</span>
-              </button>
-            ))}
-          </div>
+              ) : null}
+            </button>
+          ))}
         </div>
       </div>
 
-      <div className="mx-auto grid w-full max-w-[92rem] gap-6 px-4 py-4 sm:gap-8 sm:px-6 sm:py-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:px-10 lg:py-12 xl:grid-cols-[16rem_minmax(0,1fr)] xl:px-12">
-        {/* sidebar — only visible lg+ */}
-        <aside className="hidden lg:block lg:sticky lg:top-12 lg:self-start">
-          <div className="plate overflow-hidden p-5">
-            <div className="flex items-center gap-3">
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-chrome-2 to-chrome-3 font-display text-[1.1rem] text-white">
-                C
-              </span>
-              <div className="min-w-0">
-                <p className="truncate text-[0.98rem] text-ink">Control room</p>
-                <p className="caption truncate">{user}</p>
+      {/* ── Desktop Studio Grid ── */}
+      <div
+        className={cn(
+          "mx-auto grid w-full max-w-[96rem] gap-6 px-4 py-5 sm:px-6 lg:px-8 lg:py-8",
+          collapsed
+            ? "lg:grid-cols-[4.75rem_minmax(0,1fr)]"
+            : "lg:grid-cols-[15.5rem_minmax(0,1fr)]"
+        )}
+      >
+        {/* Grouped Collapsible Sidebar (lg+) */}
+        <aside className="hidden lg:block lg:sticky lg:top-6 lg:self-start">
+          <div className="plate flex flex-col overflow-hidden rounded-2xl p-3.5">
+            {/* Brand + Collapse Toggle */}
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="relative grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-chrome-2 to-chrome-3 font-display text-[1rem] text-white shadow-sm">
+                  C
+                  <span className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-paper bg-emerald-500" />
+                </span>
+                {!collapsed ? (
+                  <div className="min-w-0">
+                    <p className="truncate text-[0.9rem] font-semibold text-ink">
+                      Control Room
+                    </p>
+                    <p className="truncate text-[0.68rem] text-ink-soft">
+                      {user}
+                    </p>
+                  </div>
+                ) : null}
               </div>
+
+              <button
+                type="button"
+                onClick={() => setCollapsed((c) => !c)}
+                title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                className="grid size-7 shrink-0 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-ink/[0.06] hover:text-ink"
+              >
+                {collapsed ? (
+                  <PanelLeftOpen className="size-4" />
+                ) : (
+                  <PanelLeftClose className="size-4" />
+                )}
+              </button>
             </div>
 
-            <nav className="mt-6 grid gap-1.5 overflow-hidden">
-              {tabs.map((t) => (
-                <button
-                  key={t.id}
-                  onClick={() => setTab(t.id)}
-                  className={cn(
-                    "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors",
-                    tab === t.id ? "bg-chrome-1/12 text-ink" : "text-ink-soft hover:bg-ink/[0.04] hover:text-ink",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "grid size-8 shrink-0 place-items-center rounded-lg border transition-colors",
-                      tab === t.id ? "border-transparent bg-gradient-to-br from-chrome-2 to-chrome-3 text-white" : "border-ink/12",
-                    )}
-                  >
-                    <t.icon className="size-4" strokeWidth={1.5} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-mono text-[0.66rem] uppercase tracking-[0.16em]">{t.label}</span>
-                    <span className="caption block truncate text-[0.66rem]">{t.hint}</span>
-                  </span>
-                </button>
+            {/* Grouped Navigation */}
+            <nav className="mt-5 space-y-4">
+              {NAV_GROUPS.map((group) => (
+                <div key={group.group}>
+                  {!collapsed ? (
+                    <span className="px-2.5 text-[0.64rem] font-semibold uppercase tracking-widest text-ink-soft/70">
+                      {group.group}
+                    </span>
+                  ) : null}
+                  <div className="mt-1.5 grid gap-1">
+                    {group.items.map((t) => {
+                      const active = tab === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          onClick={() => setTab(t.id)}
+                          title={collapsed ? `${t.label} — ${t.hint}` : undefined}
+                          className={cn(
+                            "group relative flex items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-all",
+                            active
+                              ? "bg-chrome-2/12 text-ink font-semibold"
+                              : "text-ink-soft hover:bg-ink/[0.04] hover:text-ink"
+                          )}
+                        >
+                          {active ? (
+                            <span className="absolute left-0 top-2 bottom-2 w-0.5 rounded-r bg-chrome-2" />
+                          ) : null}
+                          <span
+                            className={cn(
+                              "grid size-8 shrink-0 place-items-center rounded-lg border transition-colors",
+                              active
+                                ? "border-transparent bg-gradient-to-br from-chrome-2 to-chrome-3 text-white shadow-xs"
+                                : "border-ink/10 bg-paper text-ink-soft group-hover:text-ink"
+                            )}
+                          >
+                            <t.icon className="size-4" strokeWidth={1.6} />
+                          </span>
+                          {!collapsed ? (
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[0.82rem] leading-tight">
+                                {t.label}
+                              </span>
+                              <span className="block truncate text-[0.68rem] font-normal text-ink-soft">
+                                {t.hint}
+                              </span>
+                            </span>
+                          ) : null}
+                          {!collapsed &&
+                          t.id === "inbox" &&
+                          unreadMessages > 0 ? (
+                            <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[0.64rem] font-bold text-white">
+                              {unreadMessages}
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               ))}
             </nav>
 
-            <div className="mt-6 grid gap-2 border-t border-ink/10 pt-5">
-              <button onClick={toggleTheme} className="press-btn-outline justify-center">
-                {dark ? <Sun className="size-3.5" strokeWidth={1.5} /> : <Moon className="size-3.5" strokeWidth={1.5} />}
-                {dark ? "Light Mode" : "Dark Mode"}
-              </button>
-              <Link to="/" className="press-btn-outline justify-center">
-                View site
+            {/* Footer Controls */}
+            <div className="mt-5 grid gap-1.5 border-t border-ink/10 pt-3.5">
+              <Link
+                to="/"
+                title="View live portfolio"
+                className={cn(
+                  "flex items-center gap-2.5 rounded-xl border border-ink/10 px-2.5 py-2 text-[0.8rem] font-medium text-ink-soft transition-colors hover:border-ink/25 hover:text-ink",
+                  collapsed && "justify-center px-0"
+                )}
+              >
+                <ExternalLink className="size-4 shrink-0" />
+                {!collapsed ? <span>View Live Site</span> : null}
               </Link>
-              <button onClick={() => void signOutNow()} className="press-btn-outline justify-center">
-                <LogOut className="size-3.5" strokeWidth={1.5} /> Sign out
+              <button
+                onClick={() => void signOutNow()}
+                title="Sign out"
+                className={cn(
+                  "flex items-center gap-2.5 rounded-xl border border-ink/10 px-2.5 py-2 text-[0.8rem] font-medium text-ink-soft transition-colors hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive",
+                  collapsed && "justify-center px-0"
+                )}
+              >
+                <LogOut className="size-4 shrink-0" />
+                {!collapsed ? <span>Sign out</span> : null}
               </button>
             </div>
           </div>
         </aside>
 
-        {/* main */}
+        {/* ── Main Studio Canvas ── */}
         <main className="min-w-0">
-          <header className="plate grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 overflow-hidden p-4 sm:items-end sm:gap-5 sm:p-7">
+          {/* Top Command Header */}
+          <header className="plate flex flex-wrap items-center justify-between gap-4 rounded-2xl px-5 py-4 sm:px-6">
             <div className="min-w-0">
-              <span className="label">{activeTab.hint}</span>
-              <h1 className="mt-2 truncate font-display leading-none sm:mt-3">
+              <div className="flex items-center gap-2 text-[0.72rem] font-medium text-ink-soft">
+                <span>Control Room</span>
+                <span>/</span>
+                <span className="text-ink">{activeTab.hint}</span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[0.62rem] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                  <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  {isFirebaseConfigured ? "Live" : "Local"}
+                </span>
+              </div>
+              <h1 className="mt-1.5 truncate font-display text-[1.65rem] leading-tight sm:text-[2rem]">
                 {activeTab.label} <span className="chrome-text">studio</span>
               </h1>
             </div>
-            <div className="flex items-center gap-2">
+
+            <div className="hidden lg:flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                className="inline-flex items-center gap-2 rounded-xl border border-ink/12 bg-paper px-3 py-2 text-[0.78rem] text-ink-soft transition-colors hover:border-ink/25 hover:text-ink"
+              >
+                <Search className="size-3.5" />
+                <span>Quick Jump</span>
+                <kbd className="rounded border border-ink/12 bg-paper-tint px-1.5 py-0.5 font-mono text-[0.65rem]">
+                  Ctrl K
+                </kbd>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setTab("content");
+                  setNewEntrySignal((s) => s + 1);
+                }}
+                className="press-btn !py-2 !px-3.5 !text-[0.78rem]"
+              >
+                <Plus className="size-4" /> New Entry
+              </button>
+
               <button
                 onClick={toggleTheme}
-                className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-paper px-3 py-1.5 text-xs font-mono font-medium text-ink transition hover:bg-ink hover:text-paper"
+                className="grid size-9 place-items-center rounded-xl border border-ink/12 bg-paper text-ink transition-colors hover:border-chrome-2 hover:text-chrome-2"
                 title={dark ? "Switch to Light Mode" : "Switch to Dark Mode"}
               >
-                {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
-                {dark ? "Light" : "Dark"}
+                {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
               </button>
-              <span className="shrink-0 rounded-full border border-ink/12 bg-paper px-2.5 py-1 text-[0.66rem] font-semibold uppercase tracking-[0.08em] text-ink-soft sm:px-3 sm:py-1.5">
-                {isFirebaseConfigured ? "Live" : "Local"}
-              </span>
             </div>
           </header>
 
+          {/* Executive KPI Strip */}
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <button
+              type="button"
+              onClick={() => setTab("content")}
+              className="plate group rounded-2xl p-4 text-left transition-all hover:border-chrome-2/40"
+            >
+              <div className="flex items-center justify-between text-ink-soft">
+                <span className="text-[0.72rem] font-semibold uppercase tracking-wider">
+                  Published
+                </span>
+                <LayoutGrid className="size-4 text-chrome-2" />
+              </div>
+              <p className="mt-2 font-display text-[1.5rem] font-bold leading-none text-ink">
+                {entrySummary ? entrySummary.total : "—"}
+              </p>
+              <p className="mt-1 text-[0.7rem] text-ink-soft">
+                {entrySummary
+                  ? `${entrySummary.projects}P · ${entrySummary.apps}A · ${entrySummary.freelance}F`
+                  : "Projects, Apps & Clients"}
+              </p>
+            </button>
 
+            <button
+              type="button"
+              onClick={() => setTab("content")}
+              className="plate group rounded-2xl p-4 text-left transition-all hover:border-chrome-2/40"
+            >
+              <div className="flex items-center justify-between text-ink-soft">
+                <span className="text-[0.72rem] font-semibold uppercase tracking-wider">
+                  Featured
+                </span>
+                <Sparkles className="size-4 text-amber-500" />
+              </div>
+              <p className="mt-2 font-display text-[1.5rem] font-bold leading-none text-ink">
+                {entrySummary ? entrySummary.featured : "—"}
+              </p>
+              <p className="mt-1 text-[0.7rem] text-ink-soft">
+                Shown on Home showcase
+              </p>
+            </button>
 
+            <button
+              type="button"
+              onClick={() => setTab("inbox")}
+              className="plate group rounded-2xl p-4 text-left transition-all hover:border-chrome-2/40"
+            >
+              <div className="flex items-center justify-between text-ink-soft">
+                <span className="text-[0.72rem] font-semibold uppercase tracking-wider">
+                  Unread Inbox
+                </span>
+                <Inbox
+                  className={cn(
+                    "size-4",
+                    unreadMessages > 0 ? "text-amber-500" : "text-ink-soft"
+                  )}
+                />
+              </div>
+              <p className="mt-2 font-display text-[1.5rem] font-bold leading-none text-ink">
+                {unreadMessages}
+              </p>
+              <p className="mt-1 text-[0.7rem] text-ink-soft">
+                {unreadMessages > 0
+                  ? "Requires reply"
+                  : "All messages replied"}
+              </p>
+            </button>
 
-          <div className="mt-6 sm:mt-8">
+            <button
+              type="button"
+              onClick={() => setTab("traffic")}
+              className="plate group rounded-2xl p-4 text-left transition-all hover:border-chrome-2/40"
+            >
+              <div className="flex items-center justify-between text-ink-soft">
+                <span className="text-[0.72rem] font-semibold uppercase tracking-wider">
+                  Total Views
+                </span>
+                <BarChart3 className="size-4 text-chrome-3" />
+              </div>
+              <p className="mt-2 font-display text-[1.5rem] font-bold leading-none text-ink">
+                {totalViews !== null ? totalViews.toLocaleString() : "—"}
+              </p>
+              <p className="mt-1 text-[0.7rem] text-ink-soft">
+                Portfolio analytics tracker
+              </p>
+            </button>
+          </div>
+
+          {/* Active Workspace Content */}
+          <div className="mt-6">
             {tab === "content" ? (
               <ErrorBoundary>
-                <ContentManager />
+                <ContentManager
+                  onItemsSync={setEntrySummary}
+                  resetSignal={newEntrySignal}
+                />
               </ErrorBoundary>
             ) : null}
             {tab === "arcade" ? (
@@ -2058,17 +3484,98 @@ function AdminPage() {
             ) : null}
             {tab === "inbox" ? (
               <ErrorBoundary>
-                <InboxPanel />
+                <InboxPanel onUnreadChange={setUnreadMessages} />
               </ErrorBoundary>
             ) : null}
             {tab === "traffic" ? (
               <ErrorBoundary>
-                <TrafficPanel />
+                <TrafficPanel onViewsLoaded={setTotalViews} />
               </ErrorBoundary>
             ) : null}
           </div>
         </main>
       </div>
+
+      {/* ── Ctrl+K Quick Switcher Modal ── */}
+      <AnimatePresence>
+        {paletteOpen ? (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setPaletteOpen(false)}
+            className="fixed inset-0 z-50 grid place-items-start justify-center bg-black/45 px-4 pt-20 backdrop-blur-xs"
+          >
+            <motion.div
+              initial={{ opacity: 0, y: -12, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.98 }}
+              onClick={(e) => e.stopPropagation()}
+              className="plate w-full max-w-md overflow-hidden rounded-2xl border border-ink/15 p-3 shadow-2xl"
+            >
+              <div className="flex items-center gap-2 border-b border-ink/10 px-2 pb-2.5">
+                <Search className="size-4 text-ink-soft" />
+                <input
+                  autoFocus
+                  value={paletteQuery}
+                  onChange={(e) => setPaletteQuery(e.target.value)}
+                  placeholder="Jump to studio tab or action…"
+                  className="w-full bg-transparent text-sm text-ink outline-none placeholder:text-ink-soft/60"
+                />
+                <button
+                  type="button"
+                  onClick={() => setPaletteOpen(false)}
+                  className="rounded px-1.5 py-0.5 text-xs text-ink-soft hover:bg-ink/5"
+                >
+                  Esc
+                </button>
+              </div>
+              <div className="mt-2 grid gap-1 max-h-72 overflow-y-auto">
+                {ALL_TABS.filter((t) =>
+                  `${t.label} ${t.hint}`
+                    .toLowerCase()
+                    .includes(paletteQuery.trim().toLowerCase())
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setTab(t.id);
+                      setPaletteOpen(false);
+                      setPaletteQuery("");
+                    }}
+                    className={cn(
+                      "flex items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition-colors",
+                      tab === t.id
+                        ? "bg-chrome-2/12 text-ink font-semibold"
+                        : "text-ink-soft hover:bg-ink/[0.05] hover:text-ink"
+                    )}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <t.icon className="size-4 text-chrome-2" />
+                      <span>{t.label} Studio</span>
+                    </span>
+                    <span className="text-xs opacity-70">{t.hint}</span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab("content");
+                    setNewEntrySignal((s) => s + 1);
+                    setPaletteOpen(false);
+                    setPaletteQuery("");
+                  }}
+                  className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-chrome-2 hover:bg-chrome-2/10"
+                >
+                  <Plus className="size-4" />
+                  <span>Create New Project / App / Freelance Entry</span>
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }

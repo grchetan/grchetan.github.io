@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, ImageOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { LiquidImage } from "@/components/webgl/LiquidImage";
@@ -6,6 +6,8 @@ import { LiquidImage } from "@/components/webgl/LiquidImage";
 interface ImageWithSkeletonProps extends React.ImgHTMLAttributes<HTMLImageElement> {
   wrapperClassName?: string;
   skeletonHeight?: string;
+  /** Render interactive WebGL water/liquid ripple effect (true for showcase listings, false on detail pages). */
+  liquid?: boolean;
 }
 
 export function ImageWithSkeleton({
@@ -14,10 +16,21 @@ export function ImageWithSkeleton({
   className,
   wrapperClassName,
   skeletonHeight = "min-h-[180px] sm:min-h-[260px]",
+  liquid = true,
   ...props
 }: ImageWithSkeletonProps) {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
+  const imgRef = useRef<HTMLImageElement>(null);
+
+  useEffect(() => {
+    setError(false);
+    if (!liquid && imgRef.current?.complete && imgRef.current.naturalWidth > 0) {
+      setLoaded(true);
+    } else {
+      setLoaded(false);
+    }
+  }, [src, liquid]);
 
   if (!src) return null;
 
@@ -56,18 +69,39 @@ export function ImageWithSkeleton({
         </div>
       )}
 
-      {/* Main WebGL Liquid Image */}
-      <LiquidImage
-        src={src}
-        alt={alt || ""}
-        className={className}
-        skeletonHeight={skeletonHeight}
-        onLoad={() => setLoaded(true)}
-        onError={() => {
-          setLoaded(true);
-          setError(true);
-        }}
-      />
+      {liquid ? (
+        /* Interactive WebGL Liquid / Water Image for Home & Listing pages */
+        <LiquidImage
+          src={src}
+          alt={alt || ""}
+          className={className ?? ""}
+          skeletonHeight={skeletonHeight}
+          onLoad={() => setLoaded(true)}
+          onError={() => {
+            setLoaded(true);
+            setError(true);
+          }}
+        />
+      ) : (
+        /* Crisp static image without WebGL distortion for clicked detail pages */
+        <img
+          ref={imgRef}
+          src={src}
+          alt={alt || ""}
+          decoding="async"
+          onLoad={() => setLoaded(true)}
+          onError={() => {
+            setLoaded(true);
+            setError(true);
+          }}
+          className={cn(
+            "block w-full h-auto object-contain transition-opacity duration-300",
+            loaded && !error ? "opacity-100" : "opacity-0",
+            className
+          )}
+          {...props}
+        />
+      )}
     </div>
   );
 }

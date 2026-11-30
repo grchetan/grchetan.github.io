@@ -511,10 +511,10 @@ export function Hero() {
                           />
                         </div>
                         <figcaption className="mt-1.5 flex items-baseline justify-between gap-2 px-0.5">
-                          <span className="caption text-[0.6rem]">
+                          <span className="caption whitespace-nowrap text-[9.5px] sm:text-[0.65rem]">
                             Chetan Prajapat
                           </span>
-                          <span className="hero-mobile-fig1 caption text-[0.6rem] tracking-[0.16em]">
+                          <span className="hero-mobile-fig1 caption whitespace-nowrap text-[9.5px] tracking-[0.12em] sm:text-[0.65rem] sm:tracking-[0.16em]">
                             Fig. 01
                           </span>
                         </figcaption>
@@ -683,7 +683,7 @@ export function Hero() {
 
         {/* ================= PHASE 2: SETTLED ABOUT STAGE (MOBILE & TABLET — TOP PORTRAIT, BOTTOM-ANCHORED COPY) ================= */}
         {!isDesktop && (
-          <div className="hero-mobile-phase2 absolute inset-0 z-10 flex flex-col items-center px-5 pt-[74px] pb-6 text-center sm:px-8 sm:pt-[92px] sm:pb-10">
+          <div className="hero-mobile-phase2 absolute inset-0 z-10 flex flex-col items-center px-5 pt-[74px] pb-[4.5rem] text-center sm:px-8 sm:pt-[92px] sm:pb-14">
             <span className="label !tracking-[0.22em] text-[var(--chrome-2)]">
               02 / About Me
             </span>

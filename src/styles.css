@@ -624,117 +624,120 @@
   cursor: auto !important;
 }
 
-/* ---------------- admin panel: bright studio-white workspace ---------------- */
+/* ---------------- admin panel: crisp executive studio console ---------------- */
 .admin-shell {
-  --chrome-1: oklch(0.6 0.17 285);
-  --chrome-2: oklch(0.53 0.2 273);
-  --chrome-3: oklch(0.66 0.14 215);
-  --chrome-4: oklch(0.82 0.09 210);
+  --chrome-1: oklch(0.58 0.19 278);
+  --chrome-2: oklch(0.50 0.22 270);
+  --chrome-3: oklch(0.64 0.16 218);
+  --chrome-4: oklch(0.84 0.09 210);
 
   --prism-red: oklch(0.58 0.21 25);
   --prism-yellow: oklch(0.76 0.16 85);
   --prism-pink: oklch(0.63 0.2 350);
   --prism-blue: oklch(0.6 0.17 250);
 
-  --paper: oklch(0.995 0.003 290);
-  --paper-tint: oklch(0.972 0.008 290);
-  --ink: oklch(0.24 0.03 285);
-  --ink-soft: oklch(0.46 0.03 285);
-  --rule: oklch(0.3 0.03 285 / 13%);
+  --paper: oklch(0.978 0.005 275);
+  --paper-tint: oklch(0.952 0.008 275);
+  --ink: oklch(0.20 0.028 280);
+  --ink-soft: oklch(0.45 0.026 280);
+  --rule: oklch(0.25 0.03 280 / 10%);
 
   --background: var(--paper);
   --foreground: var(--ink);
-  --card: oklch(1 0 0 / 96%);
+  --card: oklch(1 0 0);
   --popover: oklch(1 0 0);
-  --muted: oklch(0.965 0.006 290);
-  --muted-foreground: oklch(0.5 0.03 285);
+  --muted: oklch(0.955 0.007 275);
+  --muted-foreground: oklch(0.48 0.025 280);
   --border: var(--rule);
-  --input: oklch(0.3 0.03 285 / 18%);
-  --input-bg: oklch(1 0 0);
+  --input: oklch(0.32 0.03 280 / 16%);
+  --input-bg: oklch(0.996 0.002 275);
 
   background:
     radial-gradient(
-      90rem 40rem at 8% -10%,
-      color-mix(in oklab, var(--chrome-1) 12%, transparent),
-      transparent 70%
+      64rem 34rem at 12% -6%,
+      color-mix(in oklab, var(--chrome-1) 9%, transparent),
+      transparent 72%
     ),
     radial-gradient(
-      70rem 34rem at 100% 0%,
-      color-mix(in oklab, var(--chrome-3) 12%, transparent),
-      transparent 70%
+      52rem 28rem at 92% -4%,
+      color-mix(in oklab, var(--chrome-3) 9%, transparent),
+      transparent 72%
     ),
     var(--paper);
   color: var(--ink);
 }
 
-/* Dark mode overrides for the admin panel */
+/* Dark mode overrides for the admin panel — obsidian console aesthetic */
 .dark .admin-shell {
-  --paper: oklch(0.16 0.035 285);
-  --paper-tint: oklch(0.21 0.045 285);
-  --ink: oklch(0.97 0.012 290);
-  --ink-soft: oklch(0.84 0.03 290);
-  --rule: oklch(0.87 0.09 290 / 18%);
+  --paper: oklch(0.115 0.018 280);
+  --paper-tint: oklch(0.165 0.024 280);
+  --ink: oklch(0.96 0.008 285);
+  --ink-soft: oklch(0.75 0.022 285);
+  --rule: oklch(0.88 0.04 285 / 11%);
 
   --background: var(--paper);
   --foreground: var(--ink);
-  --card: oklch(0.22 0.045 285 / 65%);
-  --popover: oklch(0.19 0.04 285);
-  --muted: oklch(0.24 0.045 285);
-  --muted-foreground: oklch(0.75 0.04 290);
+  --card: oklch(0.155 0.022 280);
+  --popover: oklch(0.165 0.022 280);
+  --muted: oklch(0.19 0.026 280);
+  --muted-foreground: oklch(0.70 0.026 285);
   --border: var(--rule);
-  --input: oklch(0.87 0.09 290 / 26%);
-  --input-bg: oklch(0.12 0.03 285);
+  --input: oklch(0.88 0.04 285 / 15%);
+  --input-bg: oklch(0.125 0.018 280);
 }
 
 .dark .admin-shell .plate {
   background: var(--card);
-  border: 1px solid color-mix(in oklab, var(--chrome-1) 18%, transparent);
+  border: 1px solid oklch(1 0 0 / 8%);
   box-shadow:
-    0 1px 0 0 oklch(1 0 0 / 8%) inset,
-    0 18px 40px -32px rgba(0, 0, 0, 0.7);
+    inset 0 1px 0 0 oklch(1 0 0 / 6%),
+    0 12px 32px -18px rgba(0, 0, 0, 0.72);
 }
 
 .dark .admin-shell .press-btn-outline {
   color: var(--ink);
-  background: var(--card);
-  border-color: color-mix(in oklab, var(--chrome-1) 32%, transparent);
+  background: oklch(0.185 0.024 280);
+  border-color: oklch(1 0 0 / 12%);
 }
 
 .dark .admin-shell .press-btn-outline:hover {
-  background: oklch(0.24 0.045 285);
+  background: oklch(0.23 0.03 280);
+  border-color: color-mix(in oklab, var(--chrome-1) 42%, transparent);
 }
 
 .dark .admin-shell .admin-table th {
-  background: color-mix(in oklab, var(--paper-tint) 92%, oklch(0.16 0.035 285));
+  background: color-mix(in oklab, var(--paper-tint) 96%, oklch(0.14 0.02 280));
 }
 
 .admin-shell .plate {
   background: var(--card);
-  border: 1px solid color-mix(in oklab, var(--chrome-1) 14%, transparent);
+  border: 1px solid oklch(0.2 0.02 280 / 9%);
   backdrop-filter: none;
   box-shadow:
-    0 1px 0 0 oklch(1 0 0) inset,
-    0 18px 40px -32px oklch(0.3 0.05 285 / 45%);
+    0 1px 2px 0 rgba(15, 23, 42, 0.04),
+    0 10px 26px -14px rgba(15, 23, 42, 0.07);
 }
 
 .admin-shell .press-btn {
   color: oklch(0.995 0.004 290);
-  padding: 0.72rem 1.25rem;
-  box-shadow: 0 12px 26px -16px
-    color-mix(in oklab, var(--chrome-2) 70%, transparent);
+  border-radius: 0.75rem;
+  padding: 0.68rem 1.25rem;
+  box-shadow: 0 10px 22px -12px
+    color-mix(in oklab, var(--chrome-2) 65%, transparent);
 }
 
 .admin-shell .press-btn-outline {
   color: var(--ink);
   background: oklch(1 0 0);
-  border-color: color-mix(in oklab, var(--chrome-1) 24%, transparent);
-  padding: 0.68rem 1.2rem;
+  border-radius: 0.75rem;
+  border-color: oklch(0.2 0.02 280 / 12%);
+  padding: 0.64rem 1.15rem;
   backdrop-filter: none;
 }
 
 .admin-shell .press-btn:hover,
 .admin-shell .press-btn-outline:hover {
-  transform: translateY(-2px);
+  transform: translateY(-1px);
 }
 
 /* readable, simple typography inside the admin workspace */
