@@ -26,7 +26,6 @@ export function Reveal({
   y?: number;
   className?: string;
 }) {
-  const { reduced } = useMotionPreference();
   const ref = useRef<HTMLDivElement>(null);
   const isInView = useInView(ref, { once: true, margin: '0px 0px -40px 0px' });
   const [revealed, setRevealed] = useState(false);
@@ -37,8 +36,6 @@ export function Reveal({
     const timer = setTimeout(() => setRevealed(true), 700);
     return () => clearTimeout(timer);
   }, [isInView]);
-
-  if (reduced) return <div className={className}>{children}</div>;
 
   return (
     <motion.div
@@ -127,7 +124,6 @@ export function Rule({
   className?: string;
   delay?: number;
 }) {
-  const { reduced } = useMotionPreference();
   if (IS_MOBILE) {
     return (
       <div
@@ -139,10 +135,10 @@ export function Rule({
   return (
     <motion.div
       aria-hidden
-      initial={reduced ? { scaleX: 1 } : { scaleX: 0 }}
+      initial={{ scaleX: 0 }}
       whileInView={{ scaleX: 1 }}
       viewport={{ once: true, margin: '-40px' }}
-      transition={{ duration: reduced ? 0 : 0.9, delay, ease: [0.16, 1, 0.3, 1] }}
+      transition={{ duration: 0.9, delay, ease: [0.16, 1, 0.3, 1] }}
       style={{ transformOrigin: 'left' }}
       className={cn('h-px w-full bg-ink/20', className)}
     />

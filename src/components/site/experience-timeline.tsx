@@ -9,7 +9,6 @@ import {
   motion,
   useMotionValue,
   useMotionValueEvent,
-  useReducedMotion,
   useScroll,
   useSpring,
   useTransform,
@@ -331,7 +330,6 @@ function RoadStopNode({
 }
 
 export function ExperienceTimeline() {
-  const reduced = Boolean(useReducedMotion());
   const trackRef = useRef<HTMLDivElement>(null);
   const nodeRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const heightRef = useRef(1);
@@ -563,7 +561,7 @@ export function ExperienceTimeline() {
         </div>
 
         {/* Scroll-Driven Moving Sports Car */}
-        <CarRider y={carY} stopsRef={stopsRef} still={reduced} />
+        <CarRider y={carY} stopsRef={stopsRef} still={false} />
       </div>
 
       {/* Bottom Scroll Progress & Back to Top */}

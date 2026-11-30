@@ -601,9 +601,10 @@
   }
 }
 
-/* manual reduce-motion toggle (applied via .reduce-motion on <html>) */
+/* manual reduce-motion toggle (applied via .reduce-motion on <html>)
+   Scroll-driven Hero morphs & scroll reveals stay active on reduce-motion as requested. */
 .reduce-motion,
-.reduce-motion * {
+.reduce-motion *:not(.hero-mobile-card):not(.hero-mobile-phase1):not(.hero-mobile-phase2):not(.hero-mobile-copy):not(.hero-mobile-gray):not(.hero-mobile-fig1):not([data-reveal]):not(.rule-in) {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
@@ -1183,7 +1184,7 @@ html.lenis body {
 /* ---- Zero-Lag Mobile/Tablet Hero GPU Compositor Scroll States ---- */
 .hero-mobile-card {
   transform: translate3d(0, 0, 0) scale(1) rotate(1.4deg);
-  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.68s cubic-bezier(0.16, 1, 0.3, 1);
   will-change: transform;
 }
 [data-settled="true"] .hero-mobile-card {
@@ -1192,10 +1193,12 @@ html.lenis body {
 
 .hero-mobile-phase1 {
   opacity: 1;
+  visibility: visible;
   transform: translate3d(0, 0, 0);
   transition:
-    opacity 0.28s ease,
-    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.48s cubic-bezier(0.16, 1, 0.3, 1),
+    visibility 0s linear 0s;
   will-change: transform, opacity;
 }
 [data-settled="true"] .hero-mobile-phase1 {
@@ -1203,33 +1206,43 @@ html.lenis body {
   visibility: hidden;
   pointer-events: none;
   transform: translate3d(0, -18px, 0);
+  transition:
+    opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.44s cubic-bezier(0.16, 1, 0.3, 1),
+    visibility 0s linear 0.34s;
 }
 
 .hero-mobile-phase2 {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.42s ease 0.06s;
+  transition:
+    opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.38s;
   will-change: opacity;
 }
 [data-settled="true"] .hero-mobile-phase2 {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
+  transition:
+    opacity 0.52s cubic-bezier(0.16, 1, 0.3, 1) 0.1s,
+    visibility 0s linear 0s;
 }
 
 .hero-mobile-copy {
-  transform: translate3d(0, 14px, 0);
-  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.08s;
+  transform: translate3d(0, 22px, 0);
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 [data-settled="true"] .hero-mobile-copy {
   transform: translate3d(0, 0, 0);
+  transition: transform 0.58s cubic-bezier(0.16, 1, 0.3, 1) 0.08s;
 }
 
 .hero-mobile-gray {
   opacity: 1;
-  transition: opacity 0.45s ease;
+  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity;
 }
 [data-settled="true"] .hero-mobile-gray {
@@ -1237,14 +1250,9 @@ html.lenis body {
 }
 
 .hero-mobile-fig1 {
-  display: inline;
-}
-.hero-mobile-fig2 {
-  display: none;
+  opacity: 1;
+  transition: opacity 0.3s ease;
 }
 [data-settled="true"] .hero-mobile-fig1 {
-  display: none;
-}
-[data-settled="true"] .hero-mobile-fig2 {
-  display: inline;
+  opacity: 0;
 }

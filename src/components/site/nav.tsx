@@ -65,9 +65,6 @@ function useTheme() {
   const toggle = useCallback(
     (event?: ReactMouseEvent<HTMLButtonElement>) => {
       const nextDark = !document.documentElement.classList.contains('dark');
-      const reduceMotion =
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
-        document.documentElement.classList.contains('reduce-motion');
 
       type ViewTransitionDoc = Document & {
         startViewTransition?: (cb: () => void) => {
@@ -77,7 +74,7 @@ function useTheme() {
       };
       const doc = document as ViewTransitionDoc;
 
-      if (!doc.startViewTransition || reduceMotion) {
+      if (!doc.startViewTransition) {
         applyTheme(nextDark);
         return;
       }

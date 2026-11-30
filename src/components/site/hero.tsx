@@ -157,33 +157,41 @@ export function Hero() {
     offset: ["start start", "end end"],
   });
 
+  // Smooth scroll progress for desktop scrubbing so steppy mouse wheels still glide silky
+  const desktopProgress = useSpring(scrollYProgress, {
+    stiffness: 260,
+    damping: 32,
+    mass: 0.25,
+    restDelta: 0.0005,
+  });
+
   // Callback transforms guarantee deterministic updates with motion@12 across fast/slow scrolls
-  const heroOpacity = useTransform(scrollYProgress, (v) =>
+  const heroOpacity = useTransform(desktopProgress, (v) =>
     Math.max(0, Math.min(1, 1 - v / 0.24))
   );
   const heroInkOpacity = useTransform(heroOpacity, (o) => o * 0.14);
-  const heroHeadingY = useTransform(scrollYProgress, (v) => {
+  const heroHeadingY = useTransform(desktopProgress, (v) => {
     const t = Math.max(0, Math.min(1, v / 0.25));
     return `${-32 * t}%`;
   });
 
-  const imgX = useTransform(scrollYProgress, (v) => {
+  const imgX = useTransform(desktopProgress, (v) => {
     const t = Math.max(0, Math.min(1, (v - 0.16) / 0.56));
     return aboutPose.x * t;
   });
-  const imgY = useTransform(scrollYProgress, (v) => {
+  const imgY = useTransform(desktopProgress, (v) => {
     const t = Math.max(0, Math.min(1, (v - 0.16) / 0.56));
     return aboutPose.y * t;
   });
-  const imgScale = useTransform(scrollYProgress, (v) => {
+  const imgScale = useTransform(desktopProgress, (v) => {
     const t = Math.max(0, Math.min(1, (v - 0.16) / 0.56));
     return 1 + (aboutPose.scale - 1) * t;
   });
-  const imgTilt = useTransform(scrollYProgress, (v) => {
+  const imgTilt = useTransform(desktopProgress, (v) => {
     const t = Math.max(0, Math.min(1, (v - 0.16) / 0.56));
     return 1.6 * (1 - t);
   });
-  const rotateY = useTransform(scrollYProgress, (v) => {
+  const rotateY = useTransform(desktopProgress, (v) => {
     const t = Math.max(0, Math.min(1, (v - 0.14) / 0.62));
     return 180 * t;
   });
@@ -191,41 +199,34 @@ export function Hero() {
   const backOpacity = useTransform(rotateY, (r) => (r < 90 ? 0 : 1));
 
   // Strictly non-overlapping: Phase 1 hits 0 at 0.24 & hides at >=0.26; Phase 2 begins at 0.42
-  const aboutOpacity = useTransform(scrollYProgress, (v) =>
+  const aboutOpacity = useTransform(desktopProgress, (v) =>
     Math.max(0, Math.min(1, (v - 0.42) / 0.28))
   );
-  const aboutY = useTransform(scrollYProgress, (v) => {
+  const aboutY = useTransform(desktopProgress, (v) => {
     const t = Math.max(0, Math.min(1, (v - 0.42) / 0.28));
     return 28 * (1 - t);
   });
 
-  const lastP = useRef(0);
   const mobileSettledRef = useRef(false);
   useMotionValueEvent(scrollYProgress, "change", (v) => {
-    const up = v < lastP.current;
-    lastP.current = v;
-
     if (isDesktop) {
       const nextGone = v >= 0.26;
       if (nextGone !== heroGone) setHeroGone(nextGone);
       const nextSettled = v >= 0.44;
       if (nextSettled !== settled) setSettled(nextSettled);
     } else {
-      // Zero-lag direct DOM attribute flip (matches reference portfolio's lag-free mobile driver)
+      // Zero-flicker hysteresis on touch: ignore 1px touch-release bounce mid-scroll.
+      // Settle into Phase 2 past 0.06 (~45px scroll), return to Phase 1 only near top (<= 0.03).
       const el = containerRef.current;
       if (!el) return;
-      if (v < 0.04 || (up && v < 0.85)) {
-        if (mobileSettledRef.current) {
-          mobileSettledRef.current = false;
-          el.removeAttribute("data-settled");
-          setMobileCounterActive(false);
-        }
-      } else if (!up && v > 0.07) {
-        if (!mobileSettledRef.current) {
-          mobileSettledRef.current = true;
-          el.setAttribute("data-settled", "true");
-          setMobileCounterActive(true);
-        }
+      if (!mobileSettledRef.current && v >= 0.06) {
+        mobileSettledRef.current = true;
+        el.setAttribute("data-settled", "true");
+        setMobileCounterActive(true);
+      } else if (mobileSettledRef.current && v <= 0.03) {
+        mobileSettledRef.current = false;
+        el.removeAttribute("data-settled");
+        setMobileCounterActive(false);
       }
     }
   });
@@ -264,6 +265,15 @@ export function Hero() {
     magY.set(Math.max(-max, Math.min(max, dy * 0.07)));
   };
 
+  const phase1MotionProps = isDesktop
+    ? { style: { y: heroHeadingY, opacity: heroOpacity } }
+    : {};
+  const phase1VisibilityClass = isDesktop
+    ? heroGone
+      ? "pointer-events-none invisible"
+      : ""
+    : "hero-mobile-phase1";
+
   return (
     <header
       ref={containerRef}
@@ -271,7 +281,7 @@ export function Hero() {
       className={
         isDesktop
           ? "relative z-10 h-[230vh] w-full overflow-x-clip"
-          : "relative z-10 h-[155vh] w-full overflow-x-clip"
+          : "relative z-10 h-[205vh] w-full overflow-x-clip"
       }
     >
       <div
@@ -279,7 +289,7 @@ export function Hero() {
         ref={stageRef}
         onPointerMove={handleStagePointerMove}
         onPointerLeave={releaseMagnet}
-        className="sticky top-0 flex h-[100svh] w-full flex-col justify-start overflow-hidden pt-22 pb-6 sm:pt-26 lg:justify-center lg:pt-28 lg:pb-3 [perspective:1400px]"
+        className="sticky top-0 flex h-[100dvh] min-h-[100svh] w-full flex-col justify-start overflow-hidden pt-[76px] pb-6 sm:pt-24 lg:justify-center lg:pt-28 lg:pb-3 [perspective:1400px]"
       >
         <div aria-hidden className="board pointer-events-none absolute inset-0" />
 
@@ -298,24 +308,11 @@ export function Hero() {
           />
         ) : null}
 
-        <div className="relative mx-auto w-full max-w-[84rem] px-5 sm:px-8 lg:px-14">
+        <div className="relative mx-auto flex w-full max-w-[84rem] flex-1 flex-col px-5 sm:px-8 lg:block lg:flex-none lg:px-14">
           {/* Masthead */}
           <motion.div
-            {...(isDesktop
-              ? {
-                  style: {
-                    y: heroHeadingY,
-                    opacity: heroOpacity,
-                  },
-                }
-              : {})}
-            className={
-              isDesktop
-                ? heroGone
-                  ? "pointer-events-none invisible"
-                  : ""
-                : "hero-mobile-phase1"
-            }
+            {...phase1MotionProps}
+            className={phase1VisibilityClass}
           >
             <div className="flex items-baseline justify-between gap-6">
               <span className="label">
@@ -328,25 +325,13 @@ export function Hero() {
             <Rule className="mt-2" />
           </motion.div>
 
-          {/* Main Grid: Name + Bio (left) | Portrait (right) */}
-          <div className="relative mt-4 grid items-start gap-5 sm:mt-6 lg:mt-4 lg:grid-cols-12 lg:items-center lg:gap-6">
-            {/* Hero Name + Tagline */}
+          {/* Main Grid — Mobile/Tablet: Heading (top) -> Portrait (center) -> Copy + CTA (bottom);
+              Desktop: Heading + Copy (left column) | Portrait (right column) */}
+          <div className="relative mt-3 flex flex-1 flex-col gap-3 sm:mt-5 lg:mt-4 lg:grid lg:flex-none lg:grid-cols-12 lg:grid-rows-[auto_auto] lg:items-center lg:gap-x-6 lg:gap-y-4">
+            {/* Hero Name + Eyebrow */}
             <motion.div
-              {...(isDesktop
-                ? {
-                    style: {
-                      y: heroHeadingY,
-                      opacity: heroOpacity,
-                    },
-                  }
-                : {})}
-              className={`lg:col-span-8 ${
-                isDesktop
-                  ? heroGone
-                    ? "pointer-events-none invisible"
-                    : ""
-                  : "hero-mobile-phase1"
-              }`}
+              {...phase1MotionProps}
+              className={`order-1 lg:order-none lg:col-span-8 lg:col-start-1 lg:row-start-1 lg:self-end ${phase1VisibilityClass}`}
             >
               <motion.p
                 initial={{ opacity: 0 }}
@@ -357,7 +342,7 @@ export function Hero() {
                 Full Stack Developer · UI Engineer
               </motion.p>
 
-              <h1 className="mt-3 text-[clamp(2.9rem,12vw,9.6rem)] leading-[0.86] sm:mt-4">
+              <h1 className="mt-2.5 text-[clamp(2.75rem,11.5vw,9.6rem)] leading-[0.86] sm:mt-4">
                 <HeroSectionTextHover
                   first={
                     <span className="editorial-mask block">
@@ -389,7 +374,13 @@ export function Hero() {
                   }
                 />
               </h1>
+            </motion.div>
 
+            {/* Bio Paragraph + Get in Touch CTA — sits below Portrait on Mobile/Tablet bottom */}
+            <motion.div
+              {...phase1MotionProps}
+              className={`order-3 mx-auto flex w-full max-w-md flex-col items-center text-center lg:order-none lg:col-span-8 lg:col-start-1 lg:row-start-2 lg:mx-0 lg:items-start lg:self-start lg:text-left ${phase1VisibilityClass}`}
+            >
               <motion.div
                 initial={{ opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -398,15 +389,14 @@ export function Hero() {
                   delay: 0.3,
                   ease: [0.16, 1, 0.3, 1],
                 }}
-                className="mt-4 max-w-md sm:mt-6 lg:mt-4"
               >
-                <p className="text-[0.9rem] leading-[1.65] text-ink-soft sm:text-[1.02rem] sm:leading-[1.75]">
+                <p className="text-[0.88rem] leading-[1.6] text-ink-soft sm:text-[1.02rem] sm:leading-[1.75]">
                   I build modern, responsive, and high-performance websites and
                   web applications. Clean code, intuitive design, and reliable
                   backend engineering.
                 </p>
 
-                <div className="mt-4 flex flex-wrap items-center gap-3 sm:mt-4">
+                <div className="mt-3.5 flex flex-wrap items-center justify-center gap-3 lg:mt-4 lg:justify-start">
                   <Magnetic strength={10}>
                     <Link to="/contact" className="press-btn">
                       Get in Touch{" "}
@@ -418,10 +408,10 @@ export function Hero() {
             </motion.div>
 
             {/* Animated Morphing Portrait Card */}
-            <div className="relative lg:col-span-4">
+            <div className="order-2 my-auto py-1 relative lg:order-none lg:col-span-4 lg:col-start-9 lg:row-start-1 lg:row-span-2 lg:my-0 lg:py-0 lg:self-center">
               <div
                 ref={portraitWrapperRef}
-                className="relative mx-auto w-[10.5rem] sm:w-[14rem] lg:ml-auto lg:mr-0 lg:w-[19.5rem]"
+                className="relative mx-auto w-[min(10.5rem,23svh)] sm:w-[13.5rem] lg:ml-auto lg:mr-0 lg:w-[19.5rem]"
               >
                 <motion.div
                   {...(isDesktop
@@ -478,7 +468,7 @@ export function Hero() {
                           </figcaption>
                         </motion.figure>
 
-                        {/* Back Full-Color Portrait after 180-deg flip */}
+                        {/* Back Full-Color Portrait after 180-deg flip (no Fig. 02 label) */}
                         <motion.figure
                           style={{ opacity: backOpacity, rotateY: 180 }}
                           className="plate card-depth !backdrop-blur-none !bg-paper absolute inset-0 p-2.5 [backface-visibility:hidden]"
@@ -495,15 +485,12 @@ export function Hero() {
                           </div>
                           <figcaption className="mt-2.5 flex items-baseline justify-between gap-3 px-0.5 pb-0.5">
                             <span className="caption">Chetan Prajapat</span>
-                            <span className="caption tracking-[0.2em]">
-                              Fig. 02
-                            </span>
                           </figcaption>
                         </motion.figure>
                       </div>
                     </motion.div>
                   ) : (
-                    /* Mobile / Tablet: Zero-Lag Pure-CSS Compositor Morph (no backdrop-blur!) */
+                    /* Mobile / Tablet: Zero-Lag Pure-CSS Compositor Morph (no backdrop-blur, no Fig. 02) */
                     <div ref={cardRef} className="hero-mobile-card relative z-20">
                       <figure className="plate card-depth !backdrop-blur-none !bg-paper relative aspect-[4/5] p-2">
                         <div className="relative h-[calc(100%-1.5rem)] overflow-hidden rounded-[calc(var(--radius-lg)-6px)]">
@@ -527,9 +514,8 @@ export function Hero() {
                           <span className="caption text-[0.6rem]">
                             Chetan Prajapat
                           </span>
-                          <span className="caption text-[0.6rem] tracking-[0.16em]">
-                            <span className="hero-mobile-fig1">Fig. 01</span>
-                            <span className="hero-mobile-fig2">Fig. 02</span>
+                          <span className="hero-mobile-fig1 caption text-[0.6rem] tracking-[0.16em]">
+                            Fig. 01
                           </span>
                         </figcaption>
                       </figure>
@@ -539,13 +525,7 @@ export function Hero() {
 
                 <motion.div
                   {...(isDesktop ? { style: { opacity: heroOpacity } } : {})}
-                  className={
-                    isDesktop
-                      ? heroGone
-                        ? "pointer-events-none invisible"
-                        : ""
-                      : "hero-mobile-phase1"
-                  }
+                  className={phase1VisibilityClass}
                 >
                   <RegMark className="absolute -left-6 top-1/2 hidden lg:block" />
                 </motion.div>
@@ -555,21 +535,8 @@ export function Hero() {
 
           {/* Colophon Index + Email (Hero Phase 1 only) */}
           <motion.div
-            {...(isDesktop
-              ? {
-                  style: {
-                    y: heroHeadingY,
-                    opacity: heroOpacity,
-                  },
-                }
-              : {})}
-            className={`mt-5 hidden sm:block lg:mt-4 ${
-              isDesktop
-                ? heroGone
-                  ? "pointer-events-none invisible"
-                  : ""
-                : "hero-mobile-phase1"
-            }`}
+            {...phase1MotionProps}
+            className={`mt-5 hidden sm:block lg:mt-4 ${phase1VisibilityClass}`}
           >
             <Rule />
             <dl className="grid grid-cols-2 gap-x-6 lg:grid-cols-4 lg:gap-x-8">
@@ -714,19 +681,19 @@ export function Hero() {
           </>
         )}
 
-        {/* ================= PHASE 2: SETTLED ABOUT STAGE (MOBILE & TABLET — TOP-ANCHORED ZERO-DRIFT CENTERED PORTRAIT) ================= */}
+        {/* ================= PHASE 2: SETTLED ABOUT STAGE (MOBILE & TABLET — TOP PORTRAIT, BOTTOM-ANCHORED COPY) ================= */}
         {!isDesktop && (
-          <div className="hero-mobile-phase2 absolute inset-0 z-10 flex flex-col items-center justify-start px-5 pt-[76px] pb-6 text-center sm:px-8 sm:pt-[96px]">
+          <div className="hero-mobile-phase2 absolute inset-0 z-10 flex flex-col items-center px-5 pt-[74px] pb-6 text-center sm:px-8 sm:pt-[92px] sm:pb-10">
             <span className="label !tracking-[0.22em] text-[var(--chrome-2)]">
               02 / About Me
             </span>
 
-            <h2 className="hero-mobile-copy mt-1.5 font-display text-[2.45rem] font-bold leading-none tracking-tight text-ink sm:text-[3.4rem]">
+            <h2 className="hero-mobile-copy mt-1 font-display text-[2.35rem] font-bold leading-none tracking-tight text-ink sm:mt-1.5 sm:text-[3.4rem]">
               Hey!
             </h2>
 
-            {/* Fixed top-anchored measurement spacer (borderless so card sits cleanly centered without box-in-box clash!) */}
-            <div className="relative my-4 flex w-full items-center justify-center sm:my-6">
+            {/* Top-anchored measurement spacer (zero async shift; never crowds copy below) */}
+            <div className="relative mt-3 mb-2 flex w-full shrink-0 items-center justify-center sm:mt-5 sm:mb-4">
               <span
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-gradient-to-r from-transparent via-ink/15 to-transparent"
@@ -734,13 +701,13 @@ export function Hero() {
               <div
                 ref={mobileSlotRef}
                 aria-hidden="true"
-                className="relative aspect-[4/5] w-[10rem] shrink-0 sm:w-[12.75rem] md:w-[14.25rem]"
+                className="relative aspect-[4/5] w-[min(10.25rem,23svh)] shrink-0 sm:w-[12.75rem] md:w-[14rem]"
               />
             </div>
 
-            {/* Generous spacing below portrait ensures image NEVER touches heading copy */}
-            <div className="hero-mobile-copy mt-2 max-w-sm space-y-3 sm:mt-3 sm:max-w-lg sm:space-y-4">
-              <p className="font-display text-[1.06rem] font-semibold leading-[1.38] tracking-[-0.02em] text-ink sm:text-[1.35rem]">
+            {/* Pushed toward bottom with mt-auto + minimum pt-7 clearance so copy NEVER touches image */}
+            <div className="hero-mobile-copy mt-auto w-full max-w-sm space-y-3 pt-7 sm:max-w-lg sm:space-y-4 sm:pt-10">
+              <p className="font-display text-[1.05rem] font-semibold leading-[1.38] tracking-[-0.02em] text-ink sm:text-[1.35rem]">
                 <span className="font-medium text-ink-soft">I&apos;m </span>
                 <span className="font-bold text-ink">Chetan Prajapat</span>
                 <span className="font-medium text-ink-soft">, a </span>
@@ -750,11 +717,11 @@ export function Hero() {
                 building modern, scalable web products.
               </p>
 
-              <p className="text-[0.84rem] leading-[1.65] text-ink-soft sm:text-[0.95rem]">
+              <p className="text-[0.84rem] leading-[1.62] text-ink-soft sm:text-[0.95rem]">
                 {aboutParagraphs[0]}
               </p>
 
-              <div className="flex flex-wrap items-center justify-center gap-3 pt-1.5 sm:pt-2">
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1 sm:pt-2">
                 <Link to="/contact" className="press-btn-outline">
                   Get in Touch{" "}
                   <ArrowUpRight className="size-3.5" strokeWidth={1.5} />

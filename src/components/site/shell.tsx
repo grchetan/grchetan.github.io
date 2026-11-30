@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { MotionConfig, motion } from "motion/react";
 import { useRouterState } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import { FloatingActions, LoadingScreen, ScrollProgress, SmoothScroll } from "@/components/site/chrome";
@@ -49,9 +49,11 @@ function SiteShellInner({ children }: { children: ReactNode }) {
 
 export function SiteShell({ children }: { children: ReactNode }) {
   return (
-    <MotionPreferenceProvider>
-      <SiteShellInner>{children}</SiteShellInner>
-    </MotionPreferenceProvider>
+    <MotionConfig reducedMotion="never">
+      <MotionPreferenceProvider>
+        <SiteShellInner>{children}</SiteShellInner>
+      </MotionPreferenceProvider>
+    </MotionConfig>
   );
 }
 
