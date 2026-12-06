@@ -283,7 +283,7 @@ export function ScrollProgress() {
     <motion.div
       aria-hidden
       style={{ scaleX, transformOrigin: "left" }}
-      className="fixed inset-x-0 top-0 z-[100] h-[3px] bg-gradient-to-r from-cyan-400 via-purple-500 to-pink-500 shadow-[0_0_14px_rgba(34,211,238,0.9)] pointer-events-none"
+      className="pointer-events-none fixed inset-x-0 top-0 z-[100] h-[3px] will-change-transform bg-gradient-to-r from-cyan-400 via-purple-500 to-pink-500 shadow-[0_0_10px_rgba(34,211,238,0.65)]"
     />
   );
 }
@@ -537,8 +537,15 @@ export function FloatingActions() {
   const [show, setShow] = useState(false);
 
   useEffect(() => {
-    const onScroll = () => setShow(window.scrollY > 680);
-    onScroll();
+    let last = window.scrollY > 680;
+    setShow(last);
+    const onScroll = () => {
+      const next = window.scrollY > 680;
+      if (next !== last) {
+        last = next;
+        setShow(next);
+      }
+    };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);

@@ -199,6 +199,7 @@
 
   html {
     -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: 100%;
     overflow-x: clip;
   }
 
@@ -209,6 +210,7 @@
     font-weight: 400;
     letter-spacing: -0.005em;
     overflow-x: clip;
+    touch-action: manipulation;
   }
 
   /* Disabled background radial bloom gradient */
@@ -565,11 +567,11 @@
   animation: floatSlow 22s ease-in-out infinite;
 }
 
-/* ---- Mobile performance: reduce GPU-intensive effects on small screens ---- */
-@media (max-width: 767px) {
-  /* 1. Blob: drop blur + kill infinite animation (was the #1 GPU drain) */
+/* ---- Mobile & Touch (iOS WebKit) performance: avoid expensive multi-pass blurs & repaints ---- */
+@media (max-width: 1023px), (pointer: coarse) {
+  /* 1. Blob: drop heavy blur + kill infinite animation */
   .blob {
-    filter: blur(24px) !important;
+    filter: blur(22px) !important;
     animation: none !important;
     will-change: auto !important;
   }
@@ -580,14 +582,29 @@
     background-position: 40% 50% !important;
   }
 
-  /* 3. backdrop-filter: disable on mobile (very expensive on low-end GPUs) */
-  .plate-tint {
+  /* 3. Disable costly multi-pass backdrop-filter on cards/buttons so iOS WebKit scrolls at native 120Hz */
+  .plate,
+  .plate-tint,
+  .press-btn-outline {
     backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 
-  /* 4. marquee: slow down on mobile to reduce repaint frequency */
+  .plate {
+    background: var(--color-paper) !important;
+    box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.1) !important;
+  }
+
+  .dark .plate {
+    background: var(--paper-tint) !important;
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.06),
+      0 8px 22px -10px rgba(0, 0, 0, 0.6) !important;
+  }
+
+  /* 4. marquee: slow down + remove heavy compositor mask recomputes on mobile */
   .marquee-track {
-    animation-duration: 80s !important;
+    animation-duration: 72s !important;
   }
 }
 
@@ -1187,8 +1204,10 @@ html.lenis body {
 /* ---- Zero-Lag Mobile/Tablet Hero GPU Compositor Scroll States ---- */
 .hero-mobile-card {
   transform: translate3d(0, 0, 0) scale(1) rotate(1.4deg);
-  transition: transform 0.68s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 [data-settled="true"] .hero-mobile-card {
   transform: translate3d(var(--mx, 0px), var(--my, 0px), 0) scale(var(--ms, 1)) rotate(0deg);
@@ -1199,53 +1218,63 @@ html.lenis body {
   visibility: visible;
   transform: translate3d(0, 0, 0);
   transition:
-    opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.48s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.44s cubic-bezier(0.16, 1, 0.3, 1),
     visibility 0s linear 0s;
   will-change: transform, opacity;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 [data-settled="true"] .hero-mobile-phase1 {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translate3d(0, -18px, 0);
+  transform: translate3d(0, -16px, 0);
   transition:
-    opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.44s cubic-bezier(0.16, 1, 0.3, 1),
-    visibility 0s linear 0.34s;
+    opacity 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.4s cubic-bezier(0.16, 1, 0.3, 1),
+    visibility 0s linear 0.32s;
 }
 
 .hero-mobile-phase2 {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
+  transform: translateZ(0);
   transition:
-    opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s linear 0.38s;
+    opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.36s;
   will-change: opacity;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 [data-settled="true"] .hero-mobile-phase2 {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
   transition:
-    opacity 0.52s cubic-bezier(0.16, 1, 0.3, 1) 0.1s,
+    opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1) 0.08s,
     visibility 0s linear 0s;
 }
 
 .hero-mobile-copy {
-  transform: translate3d(0, 22px, 0);
-  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translate3d(0, 20px, 0);
+  transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 [data-settled="true"] .hero-mobile-copy {
   transform: translate3d(0, 0, 0);
-  transition: transform 0.58s cubic-bezier(0.16, 1, 0.3, 1) 0.08s;
+  transition: transform 0.56s cubic-bezier(0.16, 1, 0.3, 1) 0.06s;
 }
 
 .hero-mobile-gray {
   opacity: 1;
-  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translateZ(0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  transition: opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity;
 }
 [data-settled="true"] .hero-mobile-gray {

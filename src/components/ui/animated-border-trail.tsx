@@ -31,10 +31,24 @@ export default function AnimatedBorderTrail({
   const { reduced } = useMotionPreference();
   const containerRef = React.useRef<HTMLDivElement>(null);
   const [inView, setInView] = React.useState(true);
+  const [isMobileOrTouch, setIsMobileOrTouch] = React.useState(() =>
+    typeof window !== "undefined"
+      ? window.matchMedia("(max-width: 1023px), (pointer: coarse)").matches
+      : false
+  );
   const deg = arc[trailSize];
-  const showAnimation = !reduced;
+  const showAnimation = !reduced && !isMobileOrTouch;
 
   React.useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1023px), (pointer: coarse)");
+    const sync = () => setIsMobileOrTouch(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  React.useEffect(() => {
+    if (!showAnimation) return;
     const el = containerRef.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
 
@@ -46,7 +60,7 @@ export default function AnimatedBorderTrail({
     );
     obs.observe(el);
     return () => obs.disconnect();
-  }, []);
+  }, [showAnimation]);
 
   return (
     <div

@@ -390,19 +390,32 @@ export function IconCloud({ images, labels, className, min = 220, max = 520 }: I
     draggingRef.current = false;
   };
 
-  /* ------- single stable render loop (no restart on pointer move) ------- */
+  /* ------- single stable render loop (pauses cleanly while touch-scrolling) ------- */
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx || !size || iconPositions.length === 0) return;
 
+    const isTouchOrMobile =
+      window.innerWidth < 1024 || window.matchMedia("(pointer: coarse)").matches;
     let raf = 0;
     let last = 0;
-    const frameMs = 1000 / 45;
+    const frameMs = isTouchOrMobile ? 1000 / 30 : 1000 / 45;
+    let isScrolling = false;
+    let scrollTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const onScroll = () => {
+      isScrolling = true;
+      if (scrollTimer) clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => {
+        isScrolling = false;
+      }, 140);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
 
     const animate = (now: number) => {
       raf = requestAnimationFrame(animate);
-      if (!visibleRef.current) return;
+      if (!visibleRef.current || isScrolling) return;
       if (now - last < frameMs) return;
       last = now;
 
@@ -459,7 +472,11 @@ export function IconCloud({ images, labels, className, min = 220, max = 520 }: I
     };
 
     raf = requestAnimationFrame(animate);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      if (scrollTimer) clearTimeout(scrollTimer);
+      window.removeEventListener("scroll", onScroll);
+    };
   }, [iconPositions, size]);
 
   return (

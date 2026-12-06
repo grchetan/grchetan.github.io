@@ -183,21 +183,18 @@ export function TechStack({
                 <Rule className="mt-3 lg:mt-4" />
               </div>
               <div className="lg:col-span-8">
-                <ul className="flex flex-wrap gap-2.5 items-center">
-                  {group.items.map((item, i) => (
-                    <motion.li
-                      key={item}
-                      initial={{ opacity: 0, y: 12 }}
-                      whileInView={{ opacity: 1, y: 0 }}
-                      viewport={{ once: true, margin: "-50px" }}
-                      transition={{ duration: 0.55, delay: i * 0.025 }}
-                      whileHover={{ scale: 1.04, y: -2 }}
-                      className="rounded-xl border border-ink/10 bg-ink/[0.03] px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-widest text-ink/80 transition-all duration-300 hover:border-violet-500/30 hover:bg-violet-500/5 hover:text-violet-600 dark:hover:text-violet-400 shadow-sm"
-                    >
-                      {item}
-                    </motion.li>
-                  ))}
-                </ul>
+                <Reveal delay={gi * 0.04}>
+                  <ul className="flex flex-wrap items-center gap-2.5">
+                    {group.items.map((item) => (
+                      <li
+                        key={item}
+                        className="rounded-xl border border-ink/10 bg-ink/[0.03] px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-widest text-ink/80 shadow-sm transition-colors duration-200 hover:-translate-y-0.5 hover:border-violet-500/30 hover:bg-violet-500/5 hover:text-violet-600 dark:hover:text-violet-400"
+                      >
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                </Reveal>
               </div>
             </div>
           ))}
@@ -220,7 +217,19 @@ export function TechStack({
 
 
       {/* running foot: the same words with crisp brand logos, endless */}
-      <div className="group relative mt-16 overflow-hidden border-y border-ink/15 py-3.5 [mask-image:linear-gradient(to_right,transparent,black_6%,black_94%,transparent)]">
+      <div className="group relative mt-16 overflow-hidden border-y border-ink/15 py-3.5">
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-y-0 left-0 z-10 w-10 bg-gradient-to-r to-transparent ${
+            tint ? "from-paper-tint" : "from-paper"
+          }`}
+        />
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-y-0 right-0 z-10 w-10 bg-gradient-to-l to-transparent ${
+            tint ? "from-paper-tint" : "from-paper"
+          }`}
+        />
         <div className="marquee-track flex w-max gap-8 whitespace-nowrap group-hover:[animation-play-state:paused]">
           {[0, 1].map((dup) => (
             <div key={dup} className="flex items-center gap-8">

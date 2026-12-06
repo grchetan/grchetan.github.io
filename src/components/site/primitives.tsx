@@ -264,8 +264,8 @@ export function Section({
     <section
       id={id}
       className={cn(
-        'relative z-10 overflow-hidden px-5 py-24 sm:px-8 md:py-32 lg:px-14',
-        tint ? 'bg-paper-tint/70 backdrop-blur-[2px]' : 'bg-transparent',
+        'relative z-10 overflow-x-clip px-5 py-24 sm:px-8 md:py-32 lg:px-14',
+        tint ? 'bg-paper-tint' : 'bg-transparent',
         className,
       )}
     >

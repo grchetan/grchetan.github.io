@@ -36,24 +36,17 @@ export function ImageWithSkeleton({
 
   return (
     <div className={cn("relative overflow-hidden w-full", wrapperClassName)}>
-      {/* Shimmer Loading Skeleton */}
+      {/* Lightweight Loading Skeleton (no multi-layer ping/spin animations saturating mobile compositor) */}
       {!loaded && !error && (
         <div
           className={cn(
             "absolute inset-0 z-10 flex flex-col items-center justify-center rounded-[inherit] overflow-hidden",
-            "bg-zinc-200 dark:bg-zinc-700/80",
+            "bg-zinc-200/85 dark:bg-zinc-800/75",
             skeletonHeight
           )}
         >
-          {/* Shimmer sweep */}
-          <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/50 dark:via-white/10 to-transparent animate-[skeletonShimmer_1.6s_ease-in-out_infinite]" />
-          {/* Spinner */}
-          <div className="relative z-10 flex flex-col items-center gap-3">
-            <div className="relative flex items-center justify-center">
-              <span className="absolute size-12 rounded-full bg-indigo-400/30 dark:bg-indigo-500/20 animate-ping" />
-              <span className="absolute size-8 rounded-full border-2 border-indigo-400/50 dark:border-indigo-500/40 animate-[spin_2s_linear_infinite]" />
-              <Loader2 className="size-5 text-indigo-500 dark:text-indigo-400 animate-spin" />
-            </div>
+          <div className="flex flex-col items-center gap-2.5">
+            <Loader2 className="size-5 text-indigo-500 dark:text-indigo-400 animate-spin" />
             <span className="font-mono text-[0.62rem] uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">
               Loading…
             </span>

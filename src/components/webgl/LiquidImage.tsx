@@ -28,12 +28,13 @@ export function LiquidImage({
   const mouseVelRef = useRef({ x: 0, y: 0 });
   const targetMouseVelRef = useRef({ x: 0, y: 0 });
 
-  // Mobile / Touch / Reduced Motion detection — COMPLETELY DISABLE WebGL on mobile devices
+  // Mobile / Touch / Reduced Motion detection — COMPLETELY DISABLE WebGL on phones, iPads & touch devices
   const isMobileOrReducedMotion =
     typeof window !== "undefined" &&
-    (window.matchMedia("(max-width: 767px)").matches ||
+    (window.matchMedia("(max-width: 1023px)").matches ||
+      window.matchMedia("(pointer: coarse)").matches ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
-      window.innerWidth < 768);
+      window.innerWidth < 1024);
 
   useEffect(() => {
     // If mobile or reduced motion: do not initialize WebGL at all

@@ -329,12 +329,26 @@ function RoadStopNode({
   );
 }
 
+function ScrollPctReadout({
+  scrollYProgress,
+}: {
+  scrollYProgress: ReturnType<typeof useScroll>["scrollYProgress"];
+}) {
+  const [scrollPct, setScrollPct] = useState(0);
+
+  useMotionValueEvent(scrollYProgress, "change", (v) => {
+    const next = Math.round(Math.max(0, Math.min(1, v)) * 100);
+    setScrollPct((prev) => (prev === next ? prev : next));
+  });
+
+  return <span>Scroll {scrollPct}%</span>;
+}
+
 export function ExperienceTimeline({ figure = "02" }: { figure?: string } = {}) {
   const trackRef = useRef<HTMLDivElement>(null);
   const nodeRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const heightRef = useRef(1);
   const stopsRef = useRef<number[]>([]);
-  const [scrollPct, setScrollPct] = useState(0);
 
   // Maintain GLB -> Freelance -> Rebenok chronological flow as requested
   const timeline = useMemo(() => workExperiences.map(parseTimelineEntry), []);
@@ -349,10 +363,6 @@ export function ExperienceTimeline({ figure = "02" }: { figure?: string } = {}) 
     mass: 0.5,
   });
   const carY = useTransform(progress, (p) => p * heightRef.current);
-
-  useMotionValueEvent(scrollYProgress, "change", (v) => {
-    setScrollPct(Math.round(Math.max(0, Math.min(1, v)) * 100));
-  });
 
   useLayoutEffect(() => {
     const track = trackRef.current;
@@ -566,7 +576,7 @@ export function ExperienceTimeline({ figure = "02" }: { figure?: string } = {}) 
 
       {/* Bottom Scroll Progress & Back to Top */}
       <div className="mt-4 flex items-center justify-between font-mono text-[0.68rem] uppercase tracking-[0.14em] text-ink-soft">
-        <span>Scroll {scrollPct}%</span>
+        <ScrollPctReadout scrollYProgress={scrollYProgress} />
         <button
           type="button"
           onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
