@@ -131,8 +131,9 @@ export function validateScore(run: { score: number; accuracy: number; combo: num
   if (typeof run.score !== "number" || isNaN(run.score) || run.score < 0) return false;
   if (typeof run.accuracy !== "number" || isNaN(run.accuracy) || run.accuracy < 0 || run.accuracy > 100) return false;
   if (typeof run.combo !== "number" || isNaN(run.combo) || run.combo < 0 || run.combo > 12) return false;
-  // Anti-Cheat Hard Cap: A 45-second round score cannot mathematically exceed 25,000 points.
-  if (run.score > 25000) return false;
+  // Anti-Cheat Hard Cap: 79 deterministic signals in 45s maxes out at exactly 22,050 points (at 100% accuracy).
+  if (run.score > 22050) return false;
+  if (run.score === 22050 && (run.accuracy < 100 || run.combo < 12)) return false;
   return true;
 }
 

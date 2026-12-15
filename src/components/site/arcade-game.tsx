@@ -6,6 +6,41 @@ import { cn } from "@/lib/utils";
 
 const GRID = 16; // 4 x 4
 const ROUND_SECONDS = 45;
+const ROUND_MS = ROUND_SECONDS * 1000;
+
+/**
+ * Fixed 79 signals per 45s run guarantees identical maximum scoring potential
+ * across every device and refresh rate:
+ *   hits 1..11 (combo 1..11): 25 * (1+2+...+11) = 1,650 pts
+ *   hits 12..79 (68 hits @ x12): 68 * 300       = 20,400 pts
+ *   100% Accuracy Max Score                    = 22,050 pts
+ */
+const TOTAL_SIGNALS = 79;
+const TOTAL_BUGS = 24;
+
+function buildSpawnSchedule(count: number, startMs: number, endMs: number): number[] {
+  if (count <= 1) return [startMs];
+  const weights: number[] = [];
+  let sum = 0;
+  for (let i = 0; i < count - 1; i++) {
+    const u = i / Math.max(1, count - 2);
+    // Gentle ramp: slower at start (~1.24x gap), faster near end (~0.76x gap)
+    const w = 1.24 - 0.48 * u;
+    weights.push(w);
+    sum += w;
+  }
+  const span = endMs - startMs;
+  const times = [startMs];
+  let acc = 0;
+  for (const w of weights) {
+    acc += (w / sum) * span;
+    times.push(Math.round(startMs + acc));
+  }
+  return times;
+}
+
+const SIGNAL_SCHEDULE_MS = buildSpawnSchedule(TOTAL_SIGNALS, 180, 42900);
+const BUG_SCHEDULE_MS = buildSpawnSchedule(TOTAL_BUGS, 1150, 42400);
 
 type Cell = {
   id: number;
@@ -21,7 +56,9 @@ type Phase = "idle" | "playing" | "done";
 
 /**
  * "Signal Rush" — tap the glowing prism signals, avoid the red bugs.
- * Combo multiplier grows on every clean hit and resets on a miss.
+ * Combo multiplier grows on every clean hit and resets on a miss or bug tap.
+ * Every 45s round spawns a deterministic 79 signals so any 100% accuracy run
+ * reliably achieves the exact 22,050 max score regardless of RNG or FPS.
  */
 export function SignalRush({
   onFinish,
@@ -40,21 +77,47 @@ export function SignalRush({
   const [combo, setCombo] = useState(1);
   const [bestCombo, setBestCombo] = useState(1);
   const [hits, setHits] = useState(0);
-  const [taps, setTaps] = useState(0);
+  const [attempts, setAttempts] = useState(0);
   const [flash, setFlash] = useState<{ id: number; index: number; value: string; good: boolean } | null>(null);
 
-  const seq = useRef(0);
+  const seqRef = useRef(0);
   const phaseRef = useRef<Phase>("idle");
   phaseRef.current = phase;
 
+  // Authoritative refs eliminate stale closures, StrictMode double-writes, and frame races
+  const cellsRef = useRef<Cell[]>([]);
+  const scoreRef = useRef(0);
+  const comboRef = useRef(1);
+  const bestComboRef = useRef(1);
+  const hitsRef = useRef(0);
+  const missedRef = useRef(0);
+  const bugTapsRef = useRef(0);
+  const reportedRef = useRef(false);
+
+  const syncHudStats = useCallback(() => {
+    setScore(scoreRef.current);
+    setCombo(comboRef.current);
+    setBestCombo(bestComboRef.current);
+    setHits(hitsRef.current);
+    setAttempts(hitsRef.current + missedRef.current + bugTapsRef.current);
+  }, []);
+
   const reset = useCallback(() => {
-    seq.current = 0;
+    seqRef.current = 0;
+    cellsRef.current = [];
+    scoreRef.current = 0;
+    comboRef.current = 1;
+    bestComboRef.current = 1;
+    hitsRef.current = 0;
+    missedRef.current = 0;
+    bugTapsRef.current = 0;
+    reportedRef.current = false;
     setCells([]);
     setScore(0);
     setCombo(1);
     setBestCombo(1);
     setHits(0);
-    setTaps(0);
+    setAttempts(0);
     setLeft(ROUND_SECONDS);
     setFlash(null);
   }, []);
@@ -64,106 +127,161 @@ export function SignalRush({
     setPhase("playing");
   }, [reset]);
 
-  /* countdown */
+  /* Single monotonic loop: deterministic signal + bug schedule and countdown */
   useEffect(() => {
     if (phase !== "playing") return;
-    const t = window.setInterval(() => {
-      setLeft((s) => {
-        if (s <= 1) {
-          setPhase("done");
-          return 0;
-        }
-        return s - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(t);
-  }, [phase]);
 
-  /* spawner + expiry — difficulty ramps as the clock runs down */
-  useEffect(() => {
-    if (phase !== "playing") return;
+    const roundStart = performance.now();
     let raf = 0;
-    let lastSpawn = 0;
+    let signalIdx = 0;
+    let bugIdx = 0;
+    let lastSec = ROUND_SECONDS;
+
+    const pickFreeTile = (current: Cell[], preferFreeFromBugs: boolean): number | null => {
+      const taken = new Set(current.map((c) => c.index));
+      const free = Array.from({ length: GRID }, (_, i) => i).filter((i) => !taken.has(i));
+      if (free.length > 0) {
+        return free[Math.floor(Math.random() * free.length)]!;
+      }
+      if (preferFreeFromBugs) {
+        const bugCell = current.find((c) => c.kind === "bug");
+        if (bugCell) return bugCell.index;
+      }
+      return null;
+    };
 
     const loop = (now: number) => {
-      const progress = 1 - left / ROUND_SECONDS;
-      const gap = 780 - progress * 380; // 780ms -> 400ms
-      if (now - lastSpawn > gap) {
-        lastSpawn = now;
-        setCells((prev) => {
-          if (prev.length >= 5) return prev;
-          const taken = new Set(prev.map((c) => c.index));
-          const free = Array.from({ length: GRID }, (_, i) => i).filter((i) => !taken.has(i));
-          if (!free.length) return prev;
-          const index = free[Math.floor(Math.random() * free.length)] as number;
-          const bug = Math.random() < 0.22 + progress * 0.12;
-          seq.current += 1;
-          return [
-            ...prev,
-            {
-              id: seq.current,
-              index,
-              kind: bug ? "bug" : "signal",
-              bornAt: performance.now(),
-              life: bug ? 1100 : 1500 - progress * 550,
-            },
-          ];
-        });
+      if (phaseRef.current !== "playing") return;
+
+      const elapsed = now - roundStart;
+      const nextSec = Math.max(0, Math.ceil((ROUND_MS - elapsed) / 1000));
+      if (nextSec !== lastSec) {
+        lastSec = nextSec;
+        setLeft(nextSec);
       }
 
-      setCells((prev) => {
-        const alive = prev.filter((c) => performance.now() - c.bornAt < c.life);
-        if (alive.length !== prev.length) {
-          const missedSignal = prev.some(
-            (c) => c.kind === "signal" && !alive.includes(c),
-          );
-          if (missedSignal) setCombo(1);
-        }
-        return alive;
-      });
+      const progress = Math.min(1, Math.max(0, elapsed / ROUND_MS));
+      const current = cellsRef.current;
+      let boardChanged = false;
+      let statsChanged = false;
 
-      if (phaseRef.current === "playing") raf = requestAnimationFrame(loop);
+      // 1. Expire finished cells
+      const next: Cell[] = [];
+      let missedNow = 0;
+      for (const c of current) {
+        if (now - c.bornAt < c.life) {
+          next.push(c);
+        } else {
+          boardChanged = true;
+          if (c.kind === "signal") missedNow += 1;
+        }
+      }
+      if (missedNow > 0) {
+        missedRef.current += missedNow;
+        comboRef.current = 1;
+        statsChanged = true;
+      }
+
+      // 2. Always spawn all scheduled signals so every run has identical 79-signal capacity
+      while (signalIdx < SIGNAL_SCHEDULE_MS.length && elapsed >= SIGNAL_SCHEDULE_MS[signalIdx]!) {
+        signalIdx += 1;
+        const tileIdx = pickFreeTile(next, true);
+        if (tileIdx === null) continue;
+        // Evict bug if reusing its tile
+        const filteredIdx = next.findIndex((c) => c.index === tileIdx);
+        if (filteredIdx !== -1) next.splice(filteredIdx, 1);
+        seqRef.current += 1;
+        next.push({
+          id: seqRef.current,
+          index: tileIdx,
+          kind: "signal",
+          bornAt: now,
+          life: Math.round(1650 - progress * 500), // 1650ms -> 1150ms
+        });
+        boardChanged = true;
+      }
+
+      // 3. Spawn scheduled bug distractors without crowding active signals
+      while (bugIdx < BUG_SCHEDULE_MS.length && elapsed >= BUG_SCHEDULE_MS[bugIdx]!) {
+        bugIdx += 1;
+        if (next.length >= 7) continue;
+        const tileIdx = pickFreeTile(next, false);
+        if (tileIdx === null) continue;
+        seqRef.current += 1;
+        next.push({
+          id: seqRef.current,
+          index: tileIdx,
+          kind: "bug",
+          bornAt: now,
+          life: 1100,
+        });
+        boardChanged = true;
+      }
+
+      // 4. Finalize any lingering un-tapped signals when time runs out
+      if (elapsed >= ROUND_MS) {
+        const lingeringSignals = next.filter((c) => c.kind === "signal").length;
+        if (lingeringSignals > 0) {
+          missedRef.current += lingeringSignals;
+          statsChanged = true;
+        }
+        cellsRef.current = [];
+        setCells([]);
+        if (statsChanged) syncHudStats();
+
+        phaseRef.current = "done";
+        setPhase("done");
+        setLeft(0);
+        if (!reportedRef.current) {
+          reportedRef.current = true;
+          const totalAttempts = hitsRef.current + missedRef.current + bugTapsRef.current;
+          const finalAccuracy = totalAttempts > 0 ? (hitsRef.current / totalAttempts) * 100 : 0;
+          syncHudStats();
+          onFinish({
+            score: scoreRef.current,
+            accuracy: finalAccuracy,
+            combo: bestComboRef.current,
+          });
+        }
+        return;
+      }
+
+      if (boardChanged) {
+        cellsRef.current = next;
+        setCells(next);
+      }
+      if (statsChanged) syncHudStats();
+
+      raf = requestAnimationFrame(loop);
     };
 
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [phase, left]);
-
-  /* report the finished run once */
-  const reported = useRef(false);
-  useEffect(() => {
-    if (phase !== "done" || reported.current) return;
-    reported.current = true;
-    onFinish({
-      score,
-      accuracy: taps ? (hits / taps) * 100 : 0,
-      combo: bestCombo,
-    });
-  }, [phase, score, taps, hits, bestCombo, onFinish]);
-  useEffect(() => {
-    if (phase === "playing") reported.current = false;
-  }, [phase]);
+  }, [phase, onFinish, syncHudStats]);
 
   const tap = (cell: Cell) => {
-    if (phase !== "playing") return;
-    setTaps((t) => t + 1);
-    setCells((prev) => prev.filter((c) => c.id !== cell.id));
+    if (phaseRef.current !== "playing") return;
+    const nextCells = cellsRef.current.filter((c) => c.id !== cell.id);
+    // Ignore duplicate pointer/click fires if this cell was already resolved on the current frame
+    if (nextCells.length === cellsRef.current.length) return;
+    cellsRef.current = nextCells;
+    setCells(nextCells);
 
     if (cell.kind === "bug") {
-      setCombo(1);
-      setScore((s) => Math.max(0, s - 40));
+      bugTapsRef.current += 1;
+      comboRef.current = 1;
+      scoreRef.current = Math.max(0, scoreRef.current - 40);
+      syncHudStats();
       setFlash({ id: cell.id, index: cell.index, value: "-40", good: false });
       return;
     }
 
-    const gained = 25 * combo;
-    setHits((h) => h + 1);
-    setScore((s) => s + gained);
-    setCombo((c) => {
-      const next = Math.min(c + 1, 12);
-      setBestCombo((b) => Math.max(b, next));
-      return next;
-    });
+    const gained = 25 * comboRef.current;
+    hitsRef.current += 1;
+    scoreRef.current += gained;
+    comboRef.current = Math.min(comboRef.current + 1, 12);
+    bestComboRef.current = Math.max(bestComboRef.current, comboRef.current);
+    syncHudStats();
     setFlash({ id: cell.id, index: cell.index, value: `+${gained}`, good: true });
   };
 
@@ -173,7 +291,7 @@ export function SignalRush({
     return () => window.clearTimeout(t);
   }, [flash]);
 
-  const accuracy = taps ? Math.round((hits / taps) * 100) : 0;
+  const accuracy = attempts > 0 ? Math.round((hits / attempts) * 100) : 0;
   const tiles = useMemo(() => Array.from({ length: GRID }, (_, i) => i), []);
 
   return (
