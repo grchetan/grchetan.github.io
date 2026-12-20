@@ -29,11 +29,13 @@ import {
   Compass,
   Gamepad2,
   Keyboard,
+  Sparkles,
 } from "lucide-react";
 import { CIRCUIT_SAMPLES, SAMPLE_COUNT, TRACK_CONFIG } from "./race-physics";
 import type { AIRival } from "./race-ai";
 import type { TransportKind } from "@/lib/race-net";
 import type { CameraMode } from "../race-game";
+import { GRAPHICS_PRESETS, type GraphicsQuality } from "./race-graphics";
 
 export type MobileControlType = "pad" | "wheel" | "tilt";
 
@@ -52,6 +54,7 @@ export interface HUDProps {
   totalRacers: number;
   isWrongWay: boolean;
   cameraMode: CameraMode;
+  graphicsQuality: GraphicsQuality;
   isMuted: boolean;
   controlsMode: "keyboard" | "touch";
   mobileControlType: MobileControlType;
@@ -74,6 +77,7 @@ export interface HUDProps {
   aiBots: AIRival[];
   onExitRace: () => void;
   onToggleCamera: () => void;
+  onCycleGraphics: () => void;
   onToggleMute: () => void;
   onResetCar: () => void;
   onToggleControlsMode: () => void;
@@ -396,6 +400,7 @@ export function RaceHUD({
   totalRacers,
   isWrongWay,
   cameraMode,
+  graphicsQuality,
   isMuted,
   controlsMode,
   mobileControlType,
@@ -411,6 +416,7 @@ export function RaceHUD({
   aiBots,
   onExitRace,
   onToggleCamera,
+  onCycleGraphics,
   onToggleMute,
   onResetCar,
   onToggleControlsMode,
@@ -469,17 +475,29 @@ export function RaceHUD({
 
   return (
     <>
-      {/* ---------------- HIGH SPEED & NITRO RADIAL WARP ---------------- */}
-      {speedKmh > 165 && (
+      {/* ---------------- HIGH SPEED & NITRO RADIAL WARP + STREAKS ---------------- */}
+      {speedKmh > 160 && GRAPHICS_PRESETS[graphicsQuality].speedLines && (
         <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
           <div
             className="absolute inset-0 transition-opacity duration-200"
             style={{
-              opacity: Math.min(0.55, (speedKmh - 165) / 110),
-              background:
-                "radial-gradient(circle at center, transparent 54%, rgba(6, 182, 212, 0.22) 100%)",
+              opacity: Math.min(0.68, (speedKmh - 160) / 95),
+              background: isBoosting
+                ? "radial-gradient(circle at center, transparent 46%, rgba(56, 189, 248, 0.28) 84%, rgba(251, 191, 36, 0.22) 100%)"
+                : "radial-gradient(circle at center, transparent 54%, rgba(6, 182, 212, 0.22) 100%)",
             }}
           />
+          {isBoosting && (
+            <div
+              className="absolute inset-[-25%] opacity-25 mix-blend-screen"
+              style={{
+                background:
+                  "repeating-conic-gradient(from 0deg at 50% 50%, transparent 0deg 6deg, rgba(186,230,253,0.45) 6.5deg 7.2deg, transparent 7.6deg 14deg)",
+                maskImage:
+                  "radial-gradient(circle at center, transparent 36%, #000 72%)",
+              }}
+            />
+          )}
         </div>
       )}
 
@@ -651,8 +669,28 @@ export function RaceHUD({
             </button>
           </div>
 
-          {/* 2nd Row: Responsive Mode Toggle (Touch <-> Keys + Auto-Gas + Steer Mode) */}
-          <div className="flex items-center gap-1.5">
+          {/* 2nd Row: Responsive Mode Toggle (Graphics Quality + Touch <-> Keys + Auto-Gas + Steer Mode) */}
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic();
+                onCycleGraphics();
+              }}
+              aria-label="Switch Graphics Quality"
+              title={`Graphics: ${GRAPHICS_PRESETS[graphicsQuality].label} (tap to cycle)`}
+              className={`flex items-center gap-1 rounded-xl border px-2 py-1 font-mono text-[0.55rem] font-bold uppercase backdrop-blur-xl transition-all active:scale-90 ${
+                graphicsQuality === "ultra"
+                  ? "border-amber-400/55 bg-amber-950/75 text-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.25)]"
+                  : graphicsQuality === "balanced"
+                    ? "border-cyan-400/45 bg-slate-950/80 text-cyan-300"
+                    : "border-white/15 bg-slate-950/80 text-slate-300"
+              }`}
+            >
+              <Sparkles className="size-3" />
+              <span>{GRAPHICS_PRESETS[graphicsQuality].shortLabel}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => {

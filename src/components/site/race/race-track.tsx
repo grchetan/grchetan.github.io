@@ -12,7 +12,8 @@
  * - Static World Memoized to eliminate re-renders; only active Checkpoint Arch updates
  */
 
-import { memo, useEffect, useMemo } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
+import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import {
   BOOST_PADS,
@@ -22,46 +23,142 @@ import {
   TRACK_GATES,
   type TrackGate,
 } from "./race-physics";
+import { GRAPHICS_PRESETS, type GraphicsQuality } from "./race-graphics";
 
 /* ── Procedural Canvas Textures ──────────────────────────────────────── */
 
-function createAsphaltTexture(): THREE.CanvasTexture | null {
+function createAsphaltPBR(size: 512 | 1024, anisotropy: number): {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+} | null {
+  if (typeof document === "undefined") return null;
+
+  const albedoCanvas = document.createElement("canvas");
+  albedoCanvas.width = size;
+  albedoCanvas.height = size;
+  const aCtx = albedoCanvas.getContext("2d");
+
+  const roughCanvas = document.createElement("canvas");
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext("2d");
+
+  const bumpCanvas = document.createElement("canvas");
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bCtx = bumpCanvas.getContext("2d");
+
+  if (!aCtx || !rCtx || !bCtx) return null;
+
+  const s = size / 512;
+
+  // 1. Albedo base — rich weathered racing tarmac
+  aCtx.fillStyle = "#262d3a";
+  aCtx.fillRect(0, 0, size, size);
+
+  const groove = aCtx.createLinearGradient(0, 0, size, 0);
+  groove.addColorStop(0, "rgba(12, 16, 24, 0.22)");
+  groove.addColorStop(0.28, "rgba(9, 13, 20, 0.42)");
+  groove.addColorStop(0.5, "rgba(38, 46, 60, 0.14)");
+  groove.addColorStop(0.72, "rgba(9, 13, 20, 0.42)");
+  groove.addColorStop(1, "rgba(12, 16, 24, 0.22)");
+  aCtx.fillStyle = groove;
+  aCtx.fillRect(0, 0, size, size);
+
+  // 2. Roughness base — darker = smoother specular reflection along tire grooves
+  rCtx.fillStyle = "#c8c8c8"; // ~0.78 roughness outer asphalt
+  rCtx.fillRect(0, 0, size, size);
+  const rGroove = rCtx.createLinearGradient(0, 0, size, 0);
+  rGroove.addColorStop(0, "rgba(180,180,180,0.4)");
+  rGroove.addColorStop(0.28, "rgba(70,70,70,0.72)"); // glossy rubberized lane!
+  rGroove.addColorStop(0.5, "rgba(195,195,195,0.35)");
+  rGroove.addColorStop(0.72, "rgba(70,70,70,0.72)");
+  rGroove.addColorStop(1, "rgba(180,180,180,0.4)");
+  rCtx.fillStyle = rGroove;
+  rCtx.fillRect(0, 0, size, size);
+
+  // 3. Bump base
+  bCtx.fillStyle = "#808080";
+  bCtx.fillRect(0, 0, size, size);
+
+  // Fine mineral asphalt aggregate grain across all 3 PBR maps
+  const grains = Math.round(7000 * s * s * 0.65);
+  for (let i = 0; i < grains; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const sz = Math.random() > 0.72 ? 2.2 * s : 1.3 * s;
+    const bright = Math.random() > 0.5;
+    aCtx.fillStyle = bright
+      ? `rgba(255,255,255,${0.02 + Math.random() * 0.048})`
+      : `rgba(0,0,0,${0.06 + Math.random() * 0.09})`;
+    aCtx.fillRect(x, y, sz, sz);
+
+    const rv = bright ? 215 : 115;
+    rCtx.fillStyle = `rgba(${rv},${rv},${rv},0.18)`;
+    rCtx.fillRect(x, y, sz, sz);
+
+    const bv = bright ? 210 : 50;
+    bCtx.fillStyle = `rgba(${bv},${bv},${bv},0.35)`;
+    bCtx.fillRect(x, y, sz, sz);
+  }
+
+  // Subtle longitudinal tire streak polish marks
+  for (let i = 0; i < 40; i++) {
+    const laneCenter = i % 2 === 0 ? size * 0.28 : size * 0.72;
+    const x = laneCenter + (Math.random() - 0.5) * size * 0.22;
+    aCtx.fillStyle = "rgba(8,10,16,0.08)";
+    aCtx.fillRect(x, 0, (2 + Math.random() * 3) * s, size);
+    rCtx.fillStyle = "rgba(55,55,55,0.22)";
+    rCtx.fillRect(x, 0, (2 + Math.random() * 3) * s, size);
+  }
+
+  const configure = (canvas: HTMLCanvasElement, isColor: boolean) => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1, 55);
+    tex.anisotropy = anisotropy;
+    if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+
+  return {
+    map: configure(albedoCanvas, true),
+    roughnessMap: configure(roughCanvas, false),
+    bumpMap: configure(bumpCanvas, false),
+  };
+}
+
+function createCityWindowTexture(): THREE.CanvasTexture | null {
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
-  canvas.width = 512;
+  canvas.width = 256;
   canvas.height = 512;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
 
-  // Rich weathered racing asphalt grey
-  ctx.fillStyle = "#2b323f";
-  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillStyle = "#040710";
+  ctx.fillRect(0, 0, 256, 512);
 
-  // Subtle racing groove tire-wear darker bands along center lanes
-  const groove = ctx.createLinearGradient(0, 0, 512, 0);
-  groove.addColorStop(0, "rgba(15, 20, 28, 0.15)");
-  groove.addColorStop(0.28, "rgba(12, 16, 24, 0.34)");
-  groove.addColorStop(0.5, "rgba(35, 42, 54, 0.1)");
-  groove.addColorStop(0.72, "rgba(12, 16, 24, 0.34)");
-  groove.addColorStop(1, "rgba(15, 20, 28, 0.15)");
-  ctx.fillStyle = groove;
-  ctx.fillRect(0, 0, 512, 512);
-
-  // Fine mineral asphalt speckle grain
-  for (let i = 0; i < 6500; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    const bright = Math.random() > 0.5;
-    ctx.fillStyle = bright
-      ? `rgba(255,255,255,${0.02 + Math.random() * 0.045})`
-      : `rgba(0,0,0,${0.05 + Math.random() * 0.08})`;
-    ctx.fillRect(x, y, 2, 2);
+  for (let y = 16; y < 496; y += 14) {
+    for (let x = 12; x < 244; x += 18) {
+      if (Math.random() < 0.42) {
+        const tint = Math.random();
+        ctx.fillStyle =
+          tint < 0.55
+            ? `rgba(253,224,71,${0.35 + Math.random() * 0.5})`
+            : tint < 0.85
+              ? `rgba(125,211,252,${0.35 + Math.random() * 0.5})`
+              : `rgba(244,114,182,${0.35 + Math.random() * 0.45})`;
+        ctx.fillRect(x, y, 10, 6);
+      }
+    }
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 55);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -154,19 +251,24 @@ function createBillboardTexture(
   return tex;
 }
 
-/* ── Atmospheric Twilight-Horizon Sky Dome ───────────────────────────── */
+/* ── Atmospheric Golden-Hour Twilight Sky Dome with Animated FBM Clouds ─ */
 
-function HorizonSkyDome() {
+function HorizonSkyDome({ cloudsEnabled }: { cloudsEnabled: boolean }) {
+  const matRef = useRef<THREE.ShaderMaterial | null>(null);
+
   const skyMat = useMemo(() => {
-    return new THREE.ShaderMaterial({
+    const mat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: {
-        topColor: { value: new THREE.Color("#0b192e") },
-        midColor: { value: new THREE.Color("#1e436d") },
-        horizonColor: { value: new THREE.Color("#5f8cb8") },
-        sunGlowColor: { value: new THREE.Color("#f59e0b") },
-        sunDir: { value: new THREE.Vector3(0.45, 0.24, -0.86).normalize() },
+        uTime: { value: 0 },
+        uClouds: { value: cloudsEnabled ? 1.0 : 0.0 },
+        topColor: { value: new THREE.Color("#071226") },
+        midColor: { value: new THREE.Color("#1c4578") },
+        duskColor: { value: new THREE.Color("#9e649c") },
+        horizonColor: { value: new THREE.Color("#f09a65") },
+        sunGlowColor: { value: new THREE.Color("#fbbf24") },
+        sunDir: { value: new THREE.Vector3(0.42, 0.19, -0.88).normalize() },
       },
       vertexShader: `
         varying vec3 vWorldPos;
@@ -177,30 +279,88 @@ function HorizonSkyDome() {
         }
       `,
       fragmentShader: `
+        uniform float uTime;
+        uniform float uClouds;
         uniform vec3 topColor;
         uniform vec3 midColor;
+        uniform vec3 duskColor;
         uniform vec3 horizonColor;
         uniform vec3 sunGlowColor;
         uniform vec3 sunDir;
         varying vec3 vWorldPos;
+
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = hash(i);
+          float b = hash(i + vec2(1.0, 0.0));
+          float c = hash(i + vec2(0.0, 1.0));
+          float d = hash(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float amp = 0.5;
+          for (int i = 0; i < 4; i++) {
+            v += amp * noise(p);
+            p *= 2.04;
+            amp *= 0.5;
+          }
+          return v;
+        }
+
         void main() {
           float h = clamp(vWorldPos.y, 0.0, 1.0);
-          vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.22, h));
-          col = mix(col, topColor, smoothstep(0.18, 0.72, h));
+          vec3 col = mix(horizonColor, duskColor, smoothstep(0.0, 0.14, h));
+          col = mix(col, midColor, smoothstep(0.09, 0.34, h));
+          col = mix(col, topColor, smoothstep(0.28, 0.8, h));
+
           float sunDot = max(dot(vWorldPos, sunDir), 0.0);
-          col += sunGlowColor * pow(sunDot, 14.0) * 0.42;
-          col += vec3(1.0, 0.94, 0.8) * pow(sunDot, 180.0) * 0.9;
+          col += sunGlowColor * pow(sunDot, 7.0) * 0.34;
+          col += vec3(1.0, 0.82, 0.55) * pow(sunDot, 42.0) * 0.45;
+          col += vec3(1.0, 0.96, 0.88) * pow(sunDot, 320.0) * 1.15;
+
+          if (uClouds > 0.5 && h > 0.03) {
+            vec2 cloudUv = vWorldPos.xz / (h + 0.24) * 1.85 + vec2(uTime * 0.012, uTime * 0.005);
+            float c = fbm(cloudUv);
+            float density = smoothstep(0.46, 0.78, c) * smoothstep(0.03, 0.18, h) * (1.0 - smoothstep(0.62, 0.96, h));
+            vec3 cloudDark = vec3(0.24, 0.26, 0.44);
+            vec3 cloudLit = mix(vec3(0.98, 0.74, 0.62), vec3(1.0, 0.94, 0.78), pow(sunDot, 3.0));
+            vec3 cloudCol = mix(cloudDark, cloudLit, smoothstep(0.42, 0.82, c) * 0.6 + pow(sunDot, 2.0) * 0.45);
+            col = mix(col, cloudCol, density * 0.62);
+
+            // Subtle upper-sky stars in deep zenith
+            float starCell = hash(floor(vWorldPos.xz / max(0.08, h) * 90.0));
+            float stars = smoothstep(0.9965, 1.0, starCell) * smoothstep(0.32, 0.68, h) * (1.0 - density);
+            col += vec3(0.92, 0.96, 1.0) * stars * 0.65;
+          }
+
           gl_FragColor = vec4(col, 1.0);
         }
       `,
     });
-  }, []);
+    return mat;
+  }, [cloudsEnabled]);
+
+  matRef.current = skyMat;
+
+  useFrame((_, rawDelta) => {
+    if (cloudsEnabled && matRef.current?.uniforms["uTime"]) {
+      matRef.current.uniforms["uTime"].value += Math.min(0.05, rawDelta);
+    }
+  });
 
   useEffect(() => () => skyMat.dispose(), [skyMat]);
 
   return (
     <mesh material={skyMat}>
-      <sphereGeometry args={[950, 32, 20]} />
+      <sphereGeometry args={[950, 40, 24]} />
     </mesh>
   );
 }
@@ -514,18 +674,37 @@ function TurnChevronSign({
 
 /* ── Memoized Static Circuit World (Zero Per-Frame Re-renders!) ───────── */
 
-const StaticCircuitWorld = memo(function StaticCircuitWorld() {
+const StaticCircuitWorld = memo(function StaticCircuitWorld({
+  quality,
+}: {
+  quality: GraphicsQuality;
+}) {
+  const preset = GRAPHICS_PRESETS[quality];
   const W = TRACK_CONFIG.halfWidth; // 13
 
-  const asphaltTex = useMemo(() => createAsphaltTexture(), []);
-  const turfTex = useMemo(() => createTurfTexture(), []);
+  const asphaltPbr = useMemo(
+    () => createAsphaltPBR(preset.asphaltSize, preset.anisotropy),
+    [preset.asphaltSize, preset.anisotropy]
+  );
+  const turfTex = useMemo(() => {
+    const tex = createTurfTexture();
+    if (tex) tex.anisotropy = preset.anisotropy;
+    return tex;
+  }, [preset.anisotropy]);
+  const cityWindowTex = useMemo(
+    () => (preset.cityGlow ? createCityWindowTexture() : null),
+    [preset.cityGlow]
+  );
 
   useEffect(() => {
     return () => {
-      asphaltTex?.dispose();
+      asphaltPbr?.map.dispose();
+      asphaltPbr?.roughnessMap.dispose();
+      asphaltPbr?.bumpMap.dispose();
       turfTex?.dispose();
+      cityWindowTex?.dispose();
     };
-  }, [asphaltTex, turfTex]);
+  }, [asphaltPbr, turfTex, cityWindowTex]);
 
   // Geometries for road, gravel shoulders, white edge markings
   const geometries = useMemo(() => {
@@ -724,40 +903,48 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld() {
   return (
     <group>
       {/* Sky Dome */}
-      <HorizonSkyDome />
+      <HorizonSkyDome cloudsEnabled={preset.cloudsEnabled} />
 
       {/* Crisp Turf Grass Terrain Ground */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]}>
+      <mesh
+        rotation={[-Math.PI / 2, 0, 0]}
+        position={[0, -0.05, 0]}
+        receiveShadow={preset.shadows}
+      >
         <planeGeometry args={[2000, 2000]} />
         <meshStandardMaterial
           map={turfTex}
           color={turfTex ? "#ffffff" : "#1a3c2a"}
-          roughness={0.95}
+          roughness={0.94}
           metalness={0.02}
         />
       </mesh>
 
       {/* Gravel / Runoff Border Belt Under Track */}
-      <mesh geometry={geometries.gravel}>
+      <mesh geometry={geometries.gravel} receiveShadow={preset.shadows}>
         <meshStandardMaterial color="#4b5563" roughness={0.9} />
       </mesh>
 
-      {/* Main High-Grip Weathered Asphalt Road Surface */}
-      <mesh geometry={geometries.road}>
+      {/* Main High-Grip Weathered PBR Asphalt Road Surface */}
+      <mesh geometry={geometries.road} receiveShadow={preset.shadows}>
         <meshStandardMaterial
-          map={asphaltTex}
-          color={asphaltTex ? "#ffffff" : "#2b323f"}
-          roughness={0.58}
-          metalness={0.12}
+          map={asphaltPbr?.map ?? null}
+          roughnessMap={asphaltPbr?.roughnessMap ?? null}
+          bumpMap={asphaltPbr?.bumpMap ?? null}
+          bumpScale={preset.id === "ultra" ? 0.08 : 0.04}
+          color={asphaltPbr ? "#ffffff" : "#262d3a"}
+          roughness={asphaltPbr ? 1 : 0.56}
+          metalness={0.18}
+          envMapIntensity={preset.envMapIntensity * 0.72}
         />
       </mesh>
 
       {/* Continuous Crisp White Track Boundary Lines */}
-      <mesh geometry={geometries.leftLine}>
-        <meshBasicMaterial color="#f8fafc" />
+      <mesh geometry={geometries.leftLine} receiveShadow={preset.shadows}>
+        <meshStandardMaterial color="#f8fafc" roughness={0.55} />
       </mesh>
-      <mesh geometry={geometries.rightLine}>
-        <meshBasicMaterial color="#f8fafc" />
+      <mesh geometry={geometries.rightLine} receiveShadow={preset.shadows}>
+        <meshStandardMaterial color="#f8fafc" roughness={0.55} />
       </mesh>
 
       {/* Instanced Dashed Gold Centerline */}
@@ -773,9 +960,16 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld() {
       <instancedMesh
         ref={applyMatrices(instancedData.barrierMats)}
         args={[undefined, undefined, instancedData.barrierMats.length]}
+        castShadow={preset.shadows}
+        receiveShadow={preset.shadows}
       >
         <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial color="#94a3b8" metalness={0.55} roughness={0.4} />
+        <meshStandardMaterial
+          color="#b8c4d4"
+          metalness={0.72}
+          roughness={0.28}
+          envMapIntensity={preset.envMapIntensity * 0.9}
+        />
       </instancedMesh>
 
       {/* Instanced Neon Corner Guide Strips on Top of Barriers */}
@@ -791,22 +985,25 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld() {
       <instancedMesh
         ref={applyMatrices(instancedData.redKerbMats)}
         args={[undefined, undefined, instancedData.redKerbMats.length]}
+        receiveShadow={preset.shadows}
       >
         <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial color="#ef4444" roughness={0.45} />
+        <meshStandardMaterial color="#ef4444" roughness={0.42} />
       </instancedMesh>
       <instancedMesh
         ref={applyMatrices(instancedData.whiteKerbMats)}
         args={[undefined, undefined, instancedData.whiteKerbMats.length]}
+        receiveShadow={preset.shadows}
       >
         <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial color="#f8fafc" roughness={0.45} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.42} />
       </instancedMesh>
 
       {/* Instanced Trackside Pine Trees */}
       <instancedMesh
         ref={applyMatrices(instancedData.treeTrunkMats)}
         args={[undefined, undefined, instancedData.treeTrunkMats.length]}
+        castShadow={preset.shadows}
       >
         <cylinderGeometry args={[0.35, 0.55, 1, 6]} />
         <meshStandardMaterial color="#451a03" roughness={0.95} />
@@ -814,18 +1011,26 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld() {
       <instancedMesh
         ref={applyMatrices(instancedData.treeCrownMats)}
         args={[undefined, undefined, instancedData.treeCrownMats.length]}
+        castShadow={preset.shadows}
       >
         <coneGeometry args={[1, 1, 7]} />
-        <meshStandardMaterial color="#14532d" roughness={0.85} />
+        <meshStandardMaterial color="#14532d" roughness={0.82} />
       </instancedMesh>
 
-      {/* Distant Horizon City Skyline */}
+      {/* Distant Horizon Glowing City Skyline */}
       <instancedMesh
         ref={applyMatrices(instancedData.skylineMats)}
         args={[undefined, undefined, instancedData.skylineMats.length]}
       >
         <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.7} />
+        <meshStandardMaterial
+          color="#131e33"
+          roughness={0.55}
+          metalness={0.45}
+          emissive={preset.cityGlow ? "#ffffff" : "#000000"}
+          emissiveMap={cityWindowTex}
+          emissiveIntensity={preset.cityGlow ? 0.95 : 0}
+        />
       </instancedMesh>
 
       {/* ================= START / FINISH LINE, GRID BOXES & F1 GANTRY ================= */}
@@ -934,11 +1139,17 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld() {
   );
 });
 
-export function Track3D({ activeGate }: { activeGate: number }) {
+export function Track3D({
+  activeGate,
+  quality = "ultra",
+}: {
+  activeGate: number;
+  quality?: GraphicsQuality;
+}) {
   const W = TRACK_CONFIG.halfWidth;
   return (
     <group>
-      <StaticCircuitWorld />
+      <StaticCircuitWorld quality={quality} />
       {TRACK_GATES.map((gate) => (
         <CyberGateArch
           key={gate.index}

@@ -38,6 +38,22 @@ import {
   type TelemetryFxSource,
 } from "./race/race-effects";
 import { RaceHUD, type MobileControlType } from "./race/race-hud";
+import {
+  GRAPHICS_PRESETS,
+  RaceEnvironment,
+  getInitialGraphicsQuality,
+  nextGraphicsQuality,
+  type GraphicsQuality,
+} from "./race/race-graphics";
+
+/** Keeps renderer tone-mapping exposure live-synced with the selected graphics preset */
+function ExposureSync({ exposure }: { exposure: number }) {
+  const { gl } = useThree();
+  useEffect(() => {
+    gl.toneMappingExposure = exposure;
+  }, [gl, exposure]);
+  return null;
+}
 
 export type CameraMode = "chase" | "cockpit" | "bumper" | "top";
 
@@ -81,12 +97,16 @@ function HyperRaceCar({
   playerName,
   isRemote = false,
   isCockpitView = false,
+  castShadow = false,
+  headlightBeams = true,
 }: {
   color: string;
   getPose: () => CarVisualPose | null;
   playerName?: string;
   isRemote?: boolean;
   isCockpitView?: boolean;
+  castShadow?: boolean;
+  headlightBeams?: boolean;
 }) {
   const carGroup = useRef<THREE.Group>(null);
   const frontLeftWheel = useRef<THREE.Group>(null);
@@ -225,26 +245,26 @@ function HyperRaceCar({
       </mesh>
 
       {/* Main Sculpted Lower Tub & Mid-Engine Chassis */}
-      <mesh position={[0, -0.02, 0]}>
+      <mesh position={[0, -0.02, 0]} castShadow={castShadow} receiveShadow={castShadow}>
         <boxGeometry args={[1.46, 0.34, 3.18]} />
         <meshPhysicalMaterial
           color={color}
-          metalness={0.78}
-          roughness={0.18}
+          metalness={0.82}
+          roughness={0.14}
           clearcoat={1}
-          clearcoatRoughness={0.08}
+          clearcoatRoughness={0.06}
         />
       </mesh>
 
       {/* Tapered Sloped Front Hood (visible from Cockpit Cam!) */}
-      <mesh position={[0, 0.14, 1.02]} rotation={[0.14, 0, 0]}>
+      <mesh position={[0, 0.14, 1.02]} rotation={[0.14, 0, 0]} castShadow={castShadow}>
         <boxGeometry args={[1.28, 0.18, 1.15]} />
         <meshPhysicalMaterial
           color={color}
-          metalness={0.78}
-          roughness={0.18}
+          metalness={0.82}
+          roughness={0.14}
           clearcoat={1}
-          clearcoatRoughness={0.08}
+          clearcoatRoughness={0.06}
         />
       </mesh>
 
@@ -452,14 +472,30 @@ function HyperRaceCar({
         <boxGeometry args={[0.34, 0.055, 0.08]} />
         <meshBasicMaterial color="#e0f2fe" />
       </mesh>
-      <mesh position={[-0.6, -0.28, 6.4]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[1.8, 9.2]} />
-        <meshBasicMaterial color="#bae6fd" transparent opacity={0.11} depthWrite={false} />
-      </mesh>
-      <mesh position={[0.6, -0.28, 6.4]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[1.8, 9.2]} />
-        <meshBasicMaterial color="#bae6fd" transparent opacity={0.11} depthWrite={false} />
-      </mesh>
+      {headlightBeams && (
+        <>
+          <mesh position={[-0.6, -0.28, 6.8]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[2.1, 10.6]} />
+            <meshBasicMaterial
+              color="#bae6fd"
+              transparent
+              opacity={0.14}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+            />
+          </mesh>
+          <mesh position={[0.6, -0.28, 6.8]} rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[2.1, 10.6]} />
+            <meshBasicMaterial
+              color="#bae6fd"
+              transparent
+              opacity={0.14}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+            />
+          </mesh>
+        </>
+      )}
 
       {/* Full-Width Rear LED Tail-Light Bar + Reverse Light */}
       <mesh position={[0, 0.14, -1.61]}>
@@ -742,6 +778,10 @@ export function RaceGame({
       return "pad";
     });
   const [cameraMode, setCameraMode] = useState<CameraMode>("chase");
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(
+    () => getInitialGraphicsQuality()
+  );
+  const graphicsPreset = GRAPHICS_PRESETS[graphicsQuality];
   const [isMuted, setIsMuted] = useState(raceAudio.isMuted);
   const [autoDrive, setAutoDrive] = useState(true);
   const [isLandscape, setIsLandscape] = useState(false);
@@ -930,6 +970,19 @@ export function RaceGame({
       } catch {}
     }
   }, [isLandscape]);
+
+  const handleCycleGraphics = useCallback(() => {
+    setGraphicsQuality((prev) => {
+      const next = nextGraphicsQuality(prev);
+      try {
+        localStorage.setItem("race-graphics-quality", next);
+      } catch {
+        // ignore storage restrictions
+      }
+      showBanner(`GRAPHICS: ${GRAPHICS_PRESETS[next].label.toUpperCase()}`);
+      return next;
+    });
+  }, [showBanner]);
 
   const handleCycleCamera = useCallback(() => {
     setCameraMode((prev) => {
@@ -1357,6 +1410,8 @@ export function RaceGame({
         }
       >
         <Canvas
+          key={`race-canvas-${graphicsPreset.shadows ? "sh" : "nosh"}-${graphicsPreset.shadowMapSize}`}
+          shadows={graphicsPreset.shadows}
           camera={{
             position: [initialSpawn.x - 8, 3.2, initialSpawn.z],
             fov: 60,
@@ -1367,18 +1422,33 @@ export function RaceGame({
             powerPreference: "high-performance",
             antialias: true,
             toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: 1.15,
+            toneMappingExposure: graphicsPreset.exposure,
           }}
-          dpr={[1, 1.75]}
+          dpr={graphicsPreset.dpr}
         >
-          <color attach="background" args={["#183558"]} />
-          <fog attach="fog" args={["#23466d", 240, 960]} />
-          <hemisphereLight args={["#bae6fd", "#1c382a", 1.2]} />
-          <directionalLight position={[120, 140, -110]} intensity={2.0} color="#fff7ed" />
-          <directionalLight position={[-120, 80, 140]} intensity={0.8} color="#7dd3fc" />
+          <ExposureSync exposure={graphicsPreset.exposure} />
+          <RaceEnvironment quality={graphicsQuality} />
+          <color attach="background" args={["#1c3252"]} />
+          <fog attach="fog" args={["#364d70", 260, 1020]} />
+          <hemisphereLight args={["#ffd9b3", "#183329", 1.1]} />
+          <directionalLight
+            position={[180, 155, -220]}
+            intensity={2.45}
+            color="#ffe8cc"
+            castShadow={graphicsPreset.shadows}
+            shadow-mapSize={[graphicsPreset.shadowMapSize, graphicsPreset.shadowMapSize]}
+            shadow-camera-left={-360}
+            shadow-camera-right={360}
+            shadow-camera-top={360}
+            shadow-camera-bottom={-360}
+            shadow-camera-near={40}
+            shadow-camera-far={900}
+            shadow-bias={-0.0004}
+          />
+          <directionalLight position={[-140, 95, 160]} intensity={0.95} color="#7dd3fc" />
 
           <PhysicsTick onStep={onPhysicsStep} />
-          <Track3D activeGate={hudState.activeGate} />
+          <Track3D activeGate={hudState.activeGate} quality={graphicsQuality} />
           <RaceParticlesFX getPlayerFx={getPlayerFx} />
 
           {/* Local Player Hypercar */}
@@ -1386,6 +1456,8 @@ export function RaceGame({
             color={localPlayer?.car.color ?? "#38bdf8"}
             getPose={getLocalCarPose}
             isCockpitView={cameraMode === "cockpit"}
+            castShadow={graphicsPreset.shadows}
+            headlightBeams={graphicsPreset.headlightBeams}
           />
 
           {/* Remote Multiplayer Human Racers */}
@@ -1396,6 +1468,8 @@ export function RaceGame({
               isRemote
               getPose={getRemotePoseCallback(rp)}
               playerName={rp.name}
+              castShadow={graphicsPreset.shadows}
+              headlightBeams={graphicsPreset.headlightBeams}
             />
           ))}
 
@@ -1408,6 +1482,8 @@ export function RaceGame({
                 isRemote
                 getPose={getBotPoseCallback(idx)}
                 playerName={bot.name}
+                castShadow={graphicsPreset.shadows}
+                headlightBeams={graphicsPreset.headlightBeams}
               />
             ))}
 
@@ -1433,6 +1509,7 @@ export function RaceGame({
         }
         isWrongWay={hudState.isWrongWay}
         cameraMode={cameraMode}
+        graphicsQuality={graphicsQuality}
         isMuted={isMuted}
         controlsMode={controlsMode}
         mobileControlType={mobileControlType}
@@ -1460,6 +1537,7 @@ export function RaceGame({
         aiBots={withAI ? aiBotsHUD : []}
         onExitRace={handleExit}
         onToggleCamera={handleCycleCamera}
+        onCycleGraphics={handleCycleGraphics}
         onToggleMute={() => setIsMuted(raceAudio.toggleMute())}
         onResetCar={handleResetCar}
         onToggleControlsMode={() =>

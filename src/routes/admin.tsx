@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "motion/react";
 import {
+  ArrowRight,
   Award,
   BarChart3,
   Briefcase,
@@ -24,7 +25,9 @@ import {
   Inbox,
   LayoutGrid,
   Link2,
+  Lock,
   LogOut,
+  Mail,
   MailCheck,
   Moon,
   PanelLeftClose,
@@ -259,6 +262,7 @@ const isAdminEmail = (email?: string | null) =>
   !!email && ADMIN_EMAILS.includes(email.trim().toLowerCase());
 
 function Login() {
+  const { dark, toggle: toggleTheme } = useTheme();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -328,134 +332,271 @@ function Login() {
     }
   }
 
+  const fieldCls =
+    "h-11 w-full rounded-xl border border-ink/12 bg-white pl-10 pr-4 text-[1rem] sm:text-[0.9rem] text-ink outline-none transition-all duration-200 placeholder:text-ink-soft/45 shadow-[inset_0_1px_2px_rgba(15,23,42,0.03)] hover:border-ink/20 focus:border-violet-500/75 focus:ring-4 focus:ring-violet-500/12 dark:border-white/12 dark:bg-[#0d0b17]/90 dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)] dark:hover:border-white/22 dark:focus:border-violet-400/75 dark:focus:ring-violet-400/15";
+
   return (
-    <div className="admin-shell fixed inset-0 z-50 grid min-h-screen w-full grid-rows-[auto_1fr] bg-paper md:grid-cols-2 md:grid-rows-1">
-      {/* Left studio showcase panel */}
+    <div className="admin-shell fixed inset-0 z-50 grid min-h-screen w-full grid-rows-[auto_1fr] overflow-y-auto bg-paper md:grid-cols-[1.06fr_1fr] md:grid-rows-1 md:overflow-hidden">
+      {/* Left twilight studio showcase panel */}
       <motion.div
-        initial={{ opacity: 0, x: -24 }}
+        initial={{ opacity: 0, x: -20 }}
         animate={{ opacity: 1, x: 0 }}
         transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-        className="relative hidden h-44 overflow-hidden sm:block sm:h-56 md:h-auto"
+        className="relative h-36 overflow-hidden sm:h-48 md:h-auto"
       >
         <img
           src={adminLoginArt}
-          alt="Control room illustration"
+          alt="Control room twilight illustration"
           className="absolute inset-0 h-full w-full object-cover object-center"
           width={1024}
           height={1280}
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-paper via-paper/55 to-transparent" />
-        <div className="absolute bottom-6 left-6 right-6 hidden md:bottom-10 md:left-10 md:right-10 md:block">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-paper/85 px-3 py-1 text-[0.7rem] font-semibold uppercase tracking-wider text-ink backdrop-blur-sm">
-            <ShieldCheck className="size-3.5 text-chrome-2" /> Control Room
+        {/* Rich twilight scrim preserves sunset colors instead of washing them white */}
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0b0918]/92 via-[#0b0918]/38 to-[#0b0918]/20" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#0b0918]/25 via-transparent to-transparent" />
+
+        {/* Top badge */}
+        <div className="absolute left-5 top-5 md:left-9 md:top-8">
+          <span className="inline-flex items-center gap-2 rounded-full border border-white/18 bg-[#0f0c1f]/55 px-3 py-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-white/95 backdrop-blur-md">
+            <span className="size-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+            Studio · Live
           </span>
-          <h2 className="mt-3 font-display text-[2.25rem] leading-none text-ink">
+        </div>
+
+        {/* Bottom editorial caption */}
+        <div className="absolute bottom-4 left-5 right-5 md:bottom-10 md:left-9 md:right-9">
+          <span className="hidden items-center gap-1.5 rounded-full border border-white/18 bg-white/12 px-3 py-1 text-[0.68rem] font-semibold uppercase tracking-[0.14em] text-white/95 backdrop-blur-md md:inline-flex">
+            <ShieldCheck className="size-3.5 text-violet-300" /> Control Room
+          </span>
+          <h2 className="mt-0 font-display text-[1.45rem] font-semibold leading-tight tracking-tight text-white md:mt-3.5 md:text-[2.5rem]">
             Chetan Prajapat
           </h2>
-          <p className="mt-2.5 max-w-sm text-[0.92rem] leading-relaxed text-ink-soft">
+          <p className="mt-1 hidden max-w-sm text-[0.9rem] leading-relaxed text-white/75 md:mt-2.5 md:block">
             Publish portfolio builds, track live traffic, review client enquiries and manage interactive experiences.
           </p>
+          <div className="mt-5 hidden flex-wrap gap-2 md:flex">
+            {["Content Studio", "Live Analytics", "Arcade Control"].map((item) => (
+              <span
+                key={item}
+                className="rounded-lg border border-white/14 bg-white/[0.08] px-2.5 py-1 text-[0.72rem] font-medium text-white/85 backdrop-blur-md"
+              >
+                {item}
+              </span>
+            ))}
+          </div>
         </div>
       </motion.div>
 
-      {/* Right form panel */}
-      <motion.div
-        initial={{ opacity: 0, y: 18 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.55, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
-        className="flex flex-col items-center justify-center px-5 py-10 sm:px-10 sm:py-12"
-      >
-        <div className="plate w-full max-w-[24rem] rounded-2xl p-6 sm:p-8">
-          <div className="mb-6 flex items-center gap-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-chrome-2 to-chrome-3 font-display text-[1.1rem] text-white shadow-sm">
-              C
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-[1rem] font-semibold text-ink">
-                Studio Access
-              </p>
-              <p className="caption truncate text-ink-soft">
-                Protected Admin Console
-              </p>
+      {/* Right elevated sign-in workspace */}
+      <div className="relative flex flex-col justify-between overflow-y-auto px-5 py-6 sm:px-10 md:py-8">
+        {/* Subtle dot grid + twilight ambient halos linking right canvas to left artwork */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-60 dark:opacity-35"
+          style={{
+            backgroundImage:
+              "radial-gradient(color-mix(in oklab, var(--ink) 12%, transparent) 1px, transparent 1px)",
+            backgroundSize: "22px 22px",
+            maskImage:
+              "radial-gradient(ellipse 75% 70% at 50% 48%, #000 35%, transparent 100%)",
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-24 -top-24 size-80 rounded-full bg-violet-500/14 blur-3xl dark:bg-violet-500/18"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 -left-20 size-72 rounded-full bg-fuchsia-400/10 blur-3xl dark:bg-fuchsia-500/12"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-10 right-8 size-60 rounded-full bg-sky-400/10 blur-3xl dark:bg-sky-500/10"
+        />
+
+        {/* Minimal top bar */}
+        <div className="relative z-10 flex items-center justify-between gap-3">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 rounded-full border border-ink/10 bg-white/75 px-3 py-1.5 text-[0.76rem] font-medium text-ink-soft backdrop-blur-md transition-colors hover:border-ink/20 hover:text-ink dark:border-white/10 dark:bg-white/[0.05] dark:hover:border-white/20"
+          >
+            ← Back to site
+          </Link>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+            title={dark ? "Light mode" : "Dark mode"}
+            className="grid size-8 place-items-center rounded-full border border-ink/10 bg-white/75 text-ink-soft backdrop-blur-md transition-colors hover:border-ink/20 hover:text-ink dark:border-white/10 dark:bg-white/[0.05] dark:hover:border-white/20 cursor-pointer"
+          >
+            {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
+          </button>
+        </div>
+
+        {/* Centered sleek gradient-framed card */}
+        <motion.div
+          initial={{ opacity: 0, y: 18, scale: 0.985 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.52, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+          className="relative z-10 mx-auto my-auto w-full max-w-[25.5rem] py-6 md:py-4"
+        >
+          {/* Crisp 1px iridescent border shell */}
+          <div className="rounded-[1.35rem] bg-gradient-to-br from-violet-500/35 via-fuchsia-400/20 to-sky-400/35 p-[1px] shadow-[0_24px_60px_-22px_rgba(67,56,202,0.22),0_4px_14px_-4px_rgba(15,23,42,0.06)] dark:from-violet-400/40 dark:via-fuchsia-400/22 dark:to-sky-400/35 dark:shadow-[0_28px_70px_-20px_rgba(0,0,0,0.85),0_0_40px_-14px_rgba(139,92,246,0.28)]">
+            <div className="relative overflow-hidden rounded-[calc(1.35rem-1px)] bg-white/94 p-6 backdrop-blur-xl sm:p-8 dark:bg-[#13111f]/92">
+              {/* Top twilight accent hairline */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-violet-500 via-fuchsia-400 to-sky-400"
+              />
+
+              {/* Brand Header Row */}
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="relative grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-violet-600 via-indigo-500 to-sky-500 font-display text-[1.1rem] font-semibold text-white shadow-[0_8px_20px_-6px_rgba(99,102,241,0.6)] ring-1 ring-white/25">
+                    C
+                    <span className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-white bg-emerald-400 dark:border-[#13111f]" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-[0.95rem] font-semibold leading-tight text-ink">
+                      Studio Access
+                    </p>
+                    <p className="mt-0.5 truncate text-[0.74rem] text-ink-soft">
+                      Protected Console
+                    </p>
+                  </div>
+                </div>
+
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-violet-500/20 bg-violet-500/10 px-2.5 py-1 text-[0.62rem] font-semibold uppercase tracking-[0.12em] text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/12 dark:text-violet-300">
+                  <Lock className="size-2.5" strokeWidth={2.2} />
+                  Admin
+                </span>
+              </div>
+
+              {/* Form */}
+              <form onSubmit={submit} className="mt-7">
+                <h1 className="text-[1.68rem] font-semibold leading-tight tracking-[-0.025em] text-ink">
+                  Welcome back
+                </h1>
+                <p className="mt-1.5 text-[0.86rem] leading-relaxed text-ink-soft">
+                  Sign in with your administrator account to unlock the workspace.
+                </p>
+
+                <div className="mt-6 space-y-4">
+                  {/* Email */}
+                  <div className="block">
+                    <label
+                      htmlFor="admin-login-email"
+                      className="mb-1.5 block text-[0.7rem] font-semibold uppercase tracking-[0.1em] text-ink-soft"
+                    >
+                      Email address
+                    </label>
+                    <div className="relative">
+                      <Mail
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-ink-soft/65"
+                        strokeWidth={1.8}
+                      />
+                      <input
+                        id="admin-login-email"
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        className={fieldCls}
+                        placeholder="chetanprajapat340@gmail.com"
+                        autoComplete="username"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  {/* Password */}
+                  <div className="block">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="admin-login-password"
+                        className="text-[0.7rem] font-semibold uppercase tracking-[0.1em] text-ink-soft"
+                      >
+                        Password
+                      </label>
+                      <button
+                        type="button"
+                        onClick={forgotPassword}
+                        disabled={resetting}
+                        className="text-[0.73rem] font-medium text-violet-600 transition-colors hover:text-violet-700 hover:underline dark:text-violet-400 dark:hover:text-violet-300 disabled:opacity-50 cursor-pointer"
+                      >
+                        {resetting ? "Sending link…" : "Forgot password?"}
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <Lock
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-ink-soft/65"
+                        strokeWidth={1.8}
+                      />
+                      <input
+                        id="admin-login-password"
+                        type={showPassword ? "text" : "password"}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className={cn(fieldCls, "pr-11")}
+                        placeholder="Enter your password"
+                        autoComplete="current-password"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((s) => !s)}
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-ink/[0.06] hover:text-ink dark:hover:bg-white/[0.08] cursor-pointer"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="size-4" strokeWidth={1.8} />
+                        ) : (
+                          <Eye className="size-4" strokeWidth={1.8} />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Primary CTA */}
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="group relative mt-6 flex h-11 w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-violet-600 via-indigo-600 to-sky-500 px-5 text-[0.86rem] font-semibold tracking-[0.01em] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_14px_28px_-10px_rgba(99,102,241,0.62)] transition-all duration-200 hover:-translate-y-0.5 hover:brightness-105 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_18px_32px_-10px_rgba(99,102,241,0.72)] active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {busy ? (
+                    <>
+                      <RefreshCw className="size-4 animate-spin" />
+                      <span>Verifying credentials…</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Sign in to Studio</span>
+                      <ArrowRight
+                        className="size-4 transition-transform duration-200 group-hover:translate-x-0.5"
+                        strokeWidth={2}
+                      />
+                    </>
+                  )}
+                </button>
+              </form>
+
+              {/* Subtle Security Footer */}
+              <div className="mt-6 flex items-center justify-center gap-1.5 border-t border-ink/8 pt-4 text-[0.72rem] text-ink-soft/85 dark:border-white/8">
+                <ShieldCheck className="size-3.5 shrink-0 text-emerald-500" strokeWidth={2} />
+                <span>Authorized admin only · Secured by Firebase Auth</span>
+              </div>
             </div>
           </div>
+        </motion.div>
 
-          <form onSubmit={submit}>
-            <h1 className="text-[1.55rem] font-semibold leading-none text-ink">
-              Sign in
-            </h1>
-            <p className="mt-2 text-[0.86rem] leading-relaxed text-ink-soft">
-              Enter your administrator credentials to unlock the workspace.
-            </p>
-
-            <div className="mt-6 grid gap-4">
-              <Field label="Email">
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className={input}
-                  placeholder="chetanprajapat340@gmail.com"
-                  autoComplete="username"
-                  required
-                />
-              </Field>
-
-              <Field label="Password">
-                <div className="relative">
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className={cn(input, "pr-11")}
-                    placeholder="••••••••"
-                    autoComplete="current-password"
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((s) => !s)}
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                    className="absolute right-2.5 top-1/2 mt-1 -translate-y-1/2 rounded-md p-1.5 text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink"
-                  >
-                    {showPassword ? (
-                      <EyeOff className="size-4" />
-                    ) : (
-                      <Eye className="size-4" />
-                    )}
-                  </button>
-                </div>
-              </Field>
-            </div>
-
-            <button
-              type="submit"
-              disabled={busy}
-              className="press-btn mt-6 w-full justify-center disabled:opacity-50"
-            >
-              {busy ? "Verifying…" : "Sign in to Studio"}
-            </button>
-
-            <div className="mt-5 flex items-center justify-between gap-3 border-t border-ink/10 pt-4 text-[0.8rem]">
-              <button
-                type="button"
-                onClick={forgotPassword}
-                disabled={resetting}
-                className="text-ink-soft underline underline-offset-4 transition-colors hover:text-ink disabled:opacity-50"
-              >
-                {resetting ? "Sending…" : "Forgot password?"}
-              </button>
-
-              <Link
-                to="/"
-                className="text-ink-soft transition-colors hover:text-ink"
-              >
-                ← Back to site
-              </Link>
-            </div>
-          </form>
-        </div>
-      </motion.div>
+        {/* Bottom spacer for clean vertical balance on desktop */}
+        <p className="relative z-10 hidden text-center text-[0.7rem] text-ink-soft/60 md:block">
+          © {new Date().getFullYear()} Chetan Prajapat · Control Room
+        </p>
+      </div>
     </div>
   );
 }
