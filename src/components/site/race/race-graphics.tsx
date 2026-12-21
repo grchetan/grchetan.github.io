@@ -38,8 +38,8 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPreset> = {
     shadows: false,
     shadowMapSize: 512,
     anisotropy: 2,
-    envMapIntensity: 0.45,
-    exposure: 1.08,
+    envMapIntensity: 0.65,
+    exposure: 1.05,
     cloudsEnabled: false,
     cityGlow: false,
     headlightBeams: false,
@@ -54,8 +54,8 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPreset> = {
     shadows: true,
     shadowMapSize: 1024,
     anisotropy: 8,
-    envMapIntensity: 1.05,
-    exposure: 1.16,
+    envMapIntensity: 1.15,
+    exposure: 1.08,
     cloudsEnabled: true,
     cityGlow: true,
     headlightBeams: true,
@@ -70,8 +70,8 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPreset> = {
     shadows: true,
     shadowMapSize: 2048,
     anisotropy: 16,
-    envMapIntensity: 1.55,
-    exposure: 1.24,
+    envMapIntensity: 1.65,
+    exposure: 1.12,
     cloudsEnabled: true,
     cityGlow: true,
     headlightBeams: true,
@@ -115,15 +115,15 @@ export function RaceEnvironment({ quality }: { quality: GraphicsQuality }) {
 
     const envScene = new THREE.Scene();
 
-    // Gradient sky dome sphere inside the environment probe
+    // Alpine overcast-clearing sky dome inside the PMREM reflection probe
     const skyGeo = new THREE.SphereGeometry(20, 24, 16);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       uniforms: {
-        topCol: { value: new THREE.Color("#0c1f3d") },
-        midCol: { value: new THREE.Color("#2b5688") },
-        horizonCol: { value: new THREE.Color("#f59e6a") },
-        groundCol: { value: new THREE.Color("#162522") },
+        topCol: { value: new THREE.Color("#6e8499") },
+        midCol: { value: new THREE.Color("#b4c2cd") },
+        horizonCol: { value: new THREE.Color("#eae3d4") },
+        groundCol: { value: new THREE.Color("#1f3530") },
       },
       vertexShader: `
         varying vec3 vPos;
@@ -141,26 +141,26 @@ export function RaceEnvironment({ quality }: { quality: GraphicsQuality }) {
         void main() {
           float y = vPos.y;
           vec3 col = y >= 0.0
-            ? mix(mix(horizonCol, midCol, smoothstep(0.0, 0.25, y)), topCol, smoothstep(0.22, 0.8, y))
-            : mix(horizonCol * 0.55, groundCol, smoothstep(0.0, -0.35, y));
+            ? mix(mix(horizonCol, midCol, smoothstep(0.0, 0.28, y)), topCol, smoothstep(0.24, 0.85, y))
+            : mix(horizonCol * 0.45, groundCol, smoothstep(0.0, -0.32, y));
           gl_FragColor = vec4(col, 1.0);
         }
       `,
     });
     envScene.add(new THREE.Mesh(skyGeo, skyMat));
 
-    // Bright Golden-Hour Sun Light Panel
-    const sunGeo = new THREE.CircleGeometry(3.2, 20);
-    const sunMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(6.5, 4.2, 2.2) });
+    // Soft bright sunbreak through alpine clouds (produces crisp wet-puddle & hood highlights)
+    const sunGeo = new THREE.CircleGeometry(4.0, 24);
+    const sunMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(6.2, 5.4, 4.1) });
     const sunMesh = new THREE.Mesh(sunGeo, sunMat);
-    sunMesh.position.set(8, 5, -14);
+    sunMesh.position.set(10, 4.5, -13);
     sunMesh.lookAt(0, 0, 0);
     envScene.add(sunMesh);
 
-    // Overhead Cool Stadium Floodlight Strips (creates signature motorsport car highlights!)
-    const stripGeo = new THREE.PlaneGeometry(14, 1.4);
-    const stripMatCool = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 3.1, 4.2) });
-    const stripMatWarm = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.2, 1.6) });
+    // Bright overcast sky reflection ribbons across upper hemisphere for realistic car paint sheen
+    const stripGeo = new THREE.PlaneGeometry(16, 2.2);
+    const stripMatCool = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.45, 2.75) });
+    const stripMatWarm = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.8, 2.55, 2.1) });
 
     const leftStrip = new THREE.Mesh(stripGeo, stripMatCool);
     leftStrip.position.set(-11, 7, 0);

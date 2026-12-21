@@ -113,6 +113,55 @@ function createAsphaltPBR(size: 512 | 1024, anisotropy: number): {
     rCtx.fillRect(x, 0, (2 + Math.random() * 3) * s, size);
   }
 
+  // Realistic organic wet-asphalt rainwater puddles (mirror-smooth roughness ~0.08!)
+  for (let i = 0; i < 18; i++) {
+    const px = Math.random() * size;
+    const py = Math.random() * size;
+    const rx = (28 + Math.random() * 54) * s;
+    const ry = (42 + Math.random() * 88) * s;
+
+    // Slight darkening inside wet patch on albedo
+    aCtx.save();
+    aCtx.translate(px, py);
+    aCtx.scale(rx, ry);
+    const ag = aCtx.createRadialGradient(0, 0, 0.15, 0, 0, 1);
+    ag.addColorStop(0, "rgba(6, 9, 14, 0.34)");
+    ag.addColorStop(0.68, "rgba(6, 9, 14, 0.22)");
+    ag.addColorStop(1, "rgba(6, 9, 14, 0)");
+    aCtx.fillStyle = ag;
+    aCtx.beginPath();
+    aCtx.arc(0, 0, 1, 0, Math.PI * 2);
+    aCtx.fill();
+    aCtx.restore();
+
+    // Very dark roughness value = crisp sky & sunbreak specular reflection in puddle!
+    rCtx.save();
+    rCtx.translate(px, py);
+    rCtx.scale(rx, ry);
+    const rg = rCtx.createRadialGradient(0, 0, 0.2, 0, 0, 1);
+    rg.addColorStop(0, "rgba(18, 18, 18, 0.92)");
+    rg.addColorStop(0.7, "rgba(28, 28, 28, 0.78)");
+    rg.addColorStop(1, "rgba(28, 28, 28, 0)");
+    rCtx.fillStyle = rg;
+    rCtx.beginPath();
+    rCtx.arc(0, 0, 1, 0, Math.PI * 2);
+    rCtx.fill();
+    rCtx.restore();
+
+    // Smooth flat bump inside water puddle
+    bCtx.save();
+    bCtx.translate(px, py);
+    bCtx.scale(rx, ry);
+    const bg = bCtx.createRadialGradient(0, 0, 0.2, 0, 0, 1);
+    bg.addColorStop(0, "rgba(128, 128, 128, 0.85)");
+    bg.addColorStop(1, "rgba(128, 128, 128, 0)");
+    bCtx.fillStyle = bg;
+    bCtx.beginPath();
+    bCtx.arc(0, 0, 1, 0, Math.PI * 2);
+    bCtx.fill();
+    bCtx.restore();
+  }
+
   const configure = (canvas: HTMLCanvasElement, isColor: boolean) => {
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;
@@ -263,12 +312,12 @@ function HorizonSkyDome({ cloudsEnabled }: { cloudsEnabled: boolean }) {
       uniforms: {
         uTime: { value: 0 },
         uClouds: { value: cloudsEnabled ? 1.0 : 0.0 },
-        topColor: { value: new THREE.Color("#071226") },
-        midColor: { value: new THREE.Color("#1c4578") },
-        duskColor: { value: new THREE.Color("#9e649c") },
-        horizonColor: { value: new THREE.Color("#f09a65") },
-        sunGlowColor: { value: new THREE.Color("#fbbf24") },
-        sunDir: { value: new THREE.Vector3(0.42, 0.19, -0.88).normalize() },
+        topColor: { value: new THREE.Color("#52687e") },
+        midColor: { value: new THREE.Color("#8ea2b3") },
+        duskColor: { value: new THREE.Color("#c9d0d6") },
+        horizonColor: { value: new THREE.Color("#ece4d4") },
+        sunGlowColor: { value: new THREE.Color("#fde6bd") },
+        sunDir: { value: new THREE.Vector3(0.46, 0.21, -0.86).normalize() },
       },
       vertexShader: `
         varying vec3 vWorldPos;
@@ -327,18 +376,13 @@ function HorizonSkyDome({ cloudsEnabled }: { cloudsEnabled: boolean }) {
           col += vec3(1.0, 0.96, 0.88) * pow(sunDot, 320.0) * 1.15;
 
           if (uClouds > 0.5 && h > 0.03) {
-            vec2 cloudUv = vWorldPos.xz / (h + 0.24) * 1.85 + vec2(uTime * 0.012, uTime * 0.005);
+            vec2 cloudUv = vWorldPos.xz / (h + 0.28) * 1.65 + vec2(uTime * 0.008, uTime * 0.003);
             float c = fbm(cloudUv);
-            float density = smoothstep(0.46, 0.78, c) * smoothstep(0.03, 0.18, h) * (1.0 - smoothstep(0.62, 0.96, h));
-            vec3 cloudDark = vec3(0.24, 0.26, 0.44);
-            vec3 cloudLit = mix(vec3(0.98, 0.74, 0.62), vec3(1.0, 0.94, 0.78), pow(sunDot, 3.0));
-            vec3 cloudCol = mix(cloudDark, cloudLit, smoothstep(0.42, 0.82, c) * 0.6 + pow(sunDot, 2.0) * 0.45);
-            col = mix(col, cloudCol, density * 0.62);
-
-            // Subtle upper-sky stars in deep zenith
-            float starCell = hash(floor(vWorldPos.xz / max(0.08, h) * 90.0));
-            float stars = smoothstep(0.9965, 1.0, starCell) * smoothstep(0.32, 0.68, h) * (1.0 - density);
-            col += vec3(0.92, 0.96, 1.0) * stars * 0.65;
+            float density = smoothstep(0.42, 0.8, c) * smoothstep(0.03, 0.16, h) * (1.0 - smoothstep(0.68, 0.98, h));
+            vec3 cloudDark = vec3(0.42, 0.47, 0.54);
+            vec3 cloudLit = mix(vec3(0.84, 0.86, 0.88), vec3(1.0, 0.96, 0.86), pow(sunDot, 2.5));
+            vec3 cloudCol = mix(cloudDark, cloudLit, smoothstep(0.44, 0.84, c) * 0.55 + pow(sunDot, 2.2) * 0.48);
+            col = mix(col, cloudCol, density * 0.68);
           }
 
           gl_FragColor = vec4(col, 1.0);
@@ -362,6 +406,124 @@ function HorizonSkyDome({ cloudsEnabled }: { cloudsEnabled: boolean }) {
     <mesh material={skyMat}>
       <sphereGeometry args={[950, 40, 24]} />
     </mesh>
+  );
+}
+
+/* ── Jagged Snow-Capped Alpine Mountain Ring (STRADA Passo Sera Vibe) ── */
+
+function AlpineMountainRing() {
+  const geo = useMemo(() => {
+    const segs = 128;
+    const rings = 8;
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const indices: number[] = [];
+
+    const colPine = new THREE.Color("#263b33");
+    const colCliff = new THREE.Color("#3a424d");
+    const colSnow = new THREE.Color("#edf2f7");
+    const tmp = new THREE.Color();
+
+    for (let r = 0; r <= rings; r++) {
+      const rt = r / rings;
+      const baseRadius = 460 + rt * 320;
+      for (let s = 0; s <= segs; s++) {
+        const ang = (s / segs) * Math.PI * 2;
+        const ridge =
+          Math.sin(ang * 7.0 + 0.4) * 0.5 +
+          Math.sin(ang * 13.0 - 1.1) * 0.3 +
+          Math.sin(ang * 23.0 + 2.3) * 0.2;
+        const jag = Math.abs(Math.sin(ang * 19.0 + rt * 3.1));
+        const envelope = Math.sin(rt * Math.PI) ** 0.8;
+        const height = Math.max(
+          -6,
+          envelope * (125 + ridge * 95 + jag * 78) - (1 - rt) * 18
+        );
+        const radius = baseRadius + Math.sin(ang * 9.0 + rt * 4.0) * 28;
+
+        positions.push(Math.cos(ang) * radius, height, Math.sin(ang) * radius);
+
+        const snowMix = THREE.MathUtils.smoothstep(height, 78, 138);
+        const cliffMix = THREE.MathUtils.smoothstep(height, 14, 62);
+        tmp.copy(colPine).lerp(colCliff, cliffMix).lerp(colSnow, snowMix);
+        colors.push(tmp.r, tmp.g, tmp.b);
+      }
+    }
+
+    const row = segs + 1;
+    for (let r = 0; r < rings; r++) {
+      for (let s = 0; s < segs; s++) {
+        const a = r * row + s;
+        const b = a + 1;
+        const c = a + row;
+        const d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    g.setIndex(indices);
+    g.computeVertexNormals();
+    return g;
+  }, []);
+
+  useEffect(() => () => geo.dispose(), [geo]);
+
+  return (
+    <mesh geometry={geo}>
+      <meshStandardMaterial
+        vertexColors
+        roughness={0.88}
+        metalness={0.04}
+        flatShading
+      />
+    </mesh>
+  );
+}
+
+/* ── Emerald-Teal Alpine Lake (Lago di Sera) + Distant White Sailboats ── */
+
+function LagoDiSera({ envMapIntensity }: { envMapIntensity: number }) {
+  const sailboats = useMemo(
+    () => [
+      { x: -395, z: -260, s: 1.1, rot: 0.4 },
+      { x: -425, z: -180, s: 0.9, rot: -0.2 },
+      { x: -360, z: -310, s: 0.85, rot: 1.1 },
+      { x: -455, z: -115, s: 1.0, rot: 0.7 },
+    ],
+    []
+  );
+
+  return (
+    <group>
+      {/* Calm Reflective Emerald-Teal Water Plane flanking left mountain valley */}
+      <mesh position={[-540, -0.32, -80]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[520, 1200]} />
+        <meshPhysicalMaterial
+          color="#1e6466"
+          roughness={0.1}
+          metalness={0.15}
+          clearcoat={1}
+          clearcoatRoughness={0.08}
+          envMapIntensity={envMapIntensity * 1.1}
+        />
+      </mesh>
+      {/* Tiny crisp white alpine sailboats dotting the lake */}
+      {sailboats.map((b, i) => (
+        <group key={i} position={[b.x, 0.2, b.z]} rotation={[0, b.rot, 0]} scale={b.s}>
+          <mesh position={[0, 0, 0]}>
+            <boxGeometry args={[2.2, 0.7, 5.2]} />
+            <meshStandardMaterial color="#f8fafc" roughness={0.4} />
+          </mesh>
+          <mesh position={[0, 3.6, 0]}>
+            <coneGeometry args={[2.1, 6.8, 3]} />
+            <meshStandardMaterial color="#f1f5f9" roughness={0.65} side={THREE.DoubleSide} />
+          </mesh>
+        </group>
+      ))}
+    </group>
   );
 }
 
@@ -789,18 +951,59 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld({
       }
     }
 
-    // Track-cleared Stylized Trackside Trees
+    // Track-cleared Stylized Trackside Trees (two-tier fuller evergreen silhouette)
     const treeTrunkMats: THREE.Matrix4[] = [];
     const treeCrownMats: THREE.Matrix4[] = [];
+    const bollardMats: THREE.Matrix4[] = [];
+    const bollardCapMats: THREE.Matrix4[] = [];
+    const rockMats: THREE.Matrix4[] = [];
     let seed = 4219;
     const rand = () => {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
 
-    for (let t = 0; t < 260; t++) {
-      const tx = (rand() - 0.5) * 820;
-      const tz = (rand() - 0.5) * 680;
+    // White & red European roadside reflector bollards spaced evenly along both shoulders
+    for (let i = 0; i < SAMPLE_COUNT; i += 8) {
+      const sp = CIRCUIT_SAMPLES[i]!;
+      for (const side of [-1, 1]) {
+        const bx = sp.x + sp.normalX * side * (W + 1.45);
+        const bz = sp.z + sp.normalZ * side * (W + 1.45);
+        dummy.position.set(bx, 0.52, bz);
+        dummy.rotation.set(0, sp.headingAngle, 0);
+        dummy.scale.set(0.18, 1.04, 0.14);
+        dummy.updateMatrix();
+        bollardMats.push(dummy.matrix.clone());
+
+        dummy.position.set(bx, 0.82, bz);
+        dummy.scale.set(0.2, 0.24, 0.16);
+        dummy.updateMatrix();
+        bollardCapMats.push(dummy.matrix.clone());
+      }
+    }
+
+    // Craggy mossy boulders lining alpine hillsides & shoulders
+    for (let r = 0; r < 110; r++) {
+      const idx = Math.floor(rand() * SAMPLE_COUNT);
+      const sp = CIRCUIT_SAMPLES[idx]!;
+      const side = rand() > 0.3 ? 1 : -1;
+      const dist = W + 6.5 + rand() * 18;
+      const rx = sp.x + sp.normalX * side * dist;
+      const rz = sp.z + sp.normalZ * side * dist;
+      if (Math.abs(rx - 40) < 62 && Math.abs(rz - -215) < 28) continue;
+      if (rx < -305) continue; // keep lake shore clear
+      const s = 1.4 + rand() * 3.8;
+      dummy.position.set(rx, s * 0.42, rz);
+      dummy.rotation.set(rand() * 0.4, rand() * Math.PI * 2, rand() * 0.4);
+      dummy.scale.set(s * (0.9 + rand() * 0.7), s * (0.65 + rand() * 0.9), s * (0.9 + rand() * 0.6));
+      dummy.updateMatrix();
+      rockMats.push(dummy.matrix.clone());
+    }
+
+    for (let t = 0; t < 290; t++) {
+      const tx = (rand() - 0.5) * 860;
+      const tz = (rand() - 0.5) * 720;
+      if (tx < -305) continue; // leave emerald lake clear
       // Clear check against all track samples
       let minDist = Infinity;
       for (let i = 0; i < SAMPLE_COUNT; i += 3) {
@@ -812,15 +1015,22 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld({
       // Also avoid Pit Grandstand box area
       if (Math.abs(tx - 40) < 60 && Math.abs(tz - -215) < 25) continue;
 
-      const s = 0.85 + rand() * 0.9;
+      const s = 0.9 + rand() * 1.1;
       dummy.position.set(tx, 1.8 * s, tz);
       dummy.rotation.set(0, rand() * Math.PI * 2, 0);
       dummy.scale.set(0.55 * s, 3.6 * s, 0.55 * s);
       dummy.updateMatrix();
       treeTrunkMats.push(dummy.matrix.clone());
 
-      dummy.position.set(tx, 6.2 * s, tz);
-      dummy.scale.set(2.4 * s, 6.8 * s, 2.4 * s);
+      // Lower lush evergreen tier
+      dummy.position.set(tx, 5.4 * s, tz);
+      dummy.scale.set(2.9 * s, 5.4 * s, 2.9 * s);
+      dummy.updateMatrix();
+      treeCrownMats.push(dummy.matrix.clone());
+
+      // Upper tapered alpine pine tier
+      dummy.position.set(tx, 8.2 * s, tz);
+      dummy.scale.set(2.0 * s, 4.8 * s, 2.0 * s);
       dummy.updateMatrix();
       treeCrownMats.push(dummy.matrix.clone());
     }
@@ -885,6 +1095,9 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld({
       dashMats,
       treeTrunkMats,
       treeCrownMats,
+      bollardMats,
+      bollardCapMats,
+      rockMats,
       skylineMats,
       brakingBoards,
       chevrons,
@@ -905,16 +1118,22 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld({
       {/* Sky Dome */}
       <HorizonSkyDome cloudsEnabled={preset.cloudsEnabled} />
 
-      {/* Crisp Turf Grass Terrain Ground */}
+      {/* 360° Snow-Capped Alpine Mountain Peaks */}
+      <AlpineMountainRing />
+
+      {/* Calm Reflective Emerald-Teal Lake + White Sailboats */}
+      <LagoDiSera envMapIntensity={preset.envMapIntensity} />
+
+      {/* Mossy Alpine Turf Ground */}
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
-        position={[0, -0.05, 0]}
+        position={[180, -0.05, 0]}
         receiveShadow={preset.shadows}
       >
-        <planeGeometry args={[2000, 2000]} />
+        <planeGeometry args={[1020, 2000]} />
         <meshStandardMaterial
           map={turfTex}
-          color={turfTex ? "#ffffff" : "#1a3c2a"}
+          color={turfTex ? "#d4e0d5" : "#223b2c"}
           roughness={0.94}
           metalness={0.02}
         />
@@ -922,41 +1141,41 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld({
 
       {/* Gravel / Runoff Border Belt Under Track */}
       <mesh geometry={geometries.gravel} receiveShadow={preset.shadows}>
-        <meshStandardMaterial color="#4b5563" roughness={0.9} />
+        <meshStandardMaterial color="#585f66" roughness={0.92} />
       </mesh>
 
-      {/* Main High-Grip Weathered PBR Asphalt Road Surface */}
+      {/* Wet PBR Asphalt with Specular Rainwater Puddle Reflections */}
       <mesh geometry={geometries.road} receiveShadow={preset.shadows}>
         <meshStandardMaterial
           map={asphaltPbr?.map ?? null}
           roughnessMap={asphaltPbr?.roughnessMap ?? null}
           bumpMap={asphaltPbr?.bumpMap ?? null}
-          bumpScale={preset.id === "ultra" ? 0.08 : 0.04}
-          color={asphaltPbr ? "#ffffff" : "#262d3a"}
-          roughness={asphaltPbr ? 1 : 0.56}
-          metalness={0.18}
-          envMapIntensity={preset.envMapIntensity * 0.72}
+          bumpScale={preset.id === "ultra" ? 0.085 : 0.045}
+          color={asphaltPbr ? "#ffffff" : "#252b36"}
+          roughness={asphaltPbr ? 1 : 0.35}
+          metalness={0.14}
+          envMapIntensity={preset.envMapIntensity * 1.15}
         />
       </mesh>
 
-      {/* Continuous Crisp White Track Boundary Lines */}
+      {/* Continuous Crisp European White Track Boundary Lines */}
       <mesh geometry={geometries.leftLine} receiveShadow={preset.shadows}>
-        <meshStandardMaterial color="#f8fafc" roughness={0.55} />
+        <meshStandardMaterial color="#e8edf2" roughness={0.6} />
       </mesh>
       <mesh geometry={geometries.rightLine} receiveShadow={preset.shadows}>
-        <meshStandardMaterial color="#f8fafc" roughness={0.55} />
+        <meshStandardMaterial color="#e8edf2" roughness={0.6} />
       </mesh>
 
-      {/* Instanced Dashed Gold Centerline */}
+      {/* Instanced European Dashed White Centerline */}
       <instancedMesh
         ref={applyMatrices(instancedData.dashMats)}
         args={[undefined, undefined, instancedData.dashMats.length]}
       >
         <planeGeometry args={[1, 1]} />
-        <meshBasicMaterial color="#eab308" />
+        <meshStandardMaterial color="#e2e8f0" roughness={0.62} />
       </instancedMesh>
 
-      {/* Instanced Full-Circuit FIA Metallic Safety Barriers */}
+      {/* Instanced Weathered Galvanized Steel Armco Guardrails */}
       <instancedMesh
         ref={applyMatrices(instancedData.barrierMats)}
         args={[undefined, undefined, instancedData.barrierMats.length]}
@@ -965,20 +1184,58 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld({
       >
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial
-          color="#b8c4d4"
-          metalness={0.72}
-          roughness={0.28}
+          color="#94a3b8"
+          metalness={0.68}
+          roughness={0.34}
           envMapIntensity={preset.envMapIntensity * 0.9}
         />
       </instancedMesh>
 
-      {/* Instanced Neon Corner Guide Strips on Top of Barriers */}
+      {/* Subtle Warm Amber Corner Reflectors on Guardrails (replaces loud cyan neon strip) */}
       <instancedMesh
         ref={applyMatrices(instancedData.cornerRailMats)}
         args={[undefined, undefined, instancedData.cornerRailMats.length]}
       >
         <boxGeometry args={[1, 1, 1]} />
-        <meshBasicMaterial color="#38bdf8" />
+        <meshStandardMaterial
+          color="#fbbf24"
+          emissive="#f59e0b"
+          emissiveIntensity={0.55}
+          roughness={0.3}
+        />
+      </instancedMesh>
+
+      {/* European White & Red Roadside Reflector Bollards */}
+      <instancedMesh
+        ref={applyMatrices(instancedData.bollardMats)}
+        args={[undefined, undefined, instancedData.bollardMats.length]}
+        castShadow={preset.shadows}
+      >
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color="#f1f5f9" roughness={0.5} />
+      </instancedMesh>
+      <instancedMesh
+        ref={applyMatrices(instancedData.bollardCapMats)}
+        args={[undefined, undefined, instancedData.bollardCapMats.length]}
+      >
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial
+          color="#dc2626"
+          emissive="#991b1b"
+          emissiveIntensity={0.35}
+          roughness={0.35}
+        />
+      </instancedMesh>
+
+      {/* Craggy Mossy Alpine Boulders */}
+      <instancedMesh
+        ref={applyMatrices(instancedData.rockMats)}
+        args={[undefined, undefined, instancedData.rockMats.length]}
+        castShadow={preset.shadows}
+        receiveShadow={preset.shadows}
+      >
+        <dodecahedronGeometry args={[1, 0]} />
+        <meshStandardMaterial color="#3c444d" roughness={0.92} flatShading />
       </instancedMesh>
 
       {/* Instanced Alternating Red & White FIA Rumble Kerbs */}

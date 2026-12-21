@@ -521,30 +521,33 @@ export function RaceHUD({
         )}
       </div>
 
-      {/* ---------------- TOP HUD TELEMETRY & ACTION BAR ---------------- */}
-      <div className="pointer-events-none absolute inset-x-2.5 top-2.5 sm:inset-x-4 sm:top-3.5 z-30 flex items-start justify-between gap-2">
-        {/* Left: Timer, Best Lap & Live Ping */}
+      {/* ---------------- TOP HUD TELEMETRY & ACTION BAR (STRADA MINIMAL) ---------------- */}
+      <div className="pointer-events-none absolute inset-x-3 top-3 sm:inset-x-5 sm:top-4 z-30 flex items-start justify-between gap-2">
+        {/* Top-Left: Subtle Alpine Route Waypoint + Lap / Time */}
         <div className="flex flex-col gap-1.5 shrink-0">
-          <div className="pointer-events-auto rounded-2xl border border-white/15 bg-slate-950/80 px-3 py-1.5 sm:px-3.5 sm:py-2 backdrop-blur-xl shadow-xl">
-            <div className="flex items-center gap-1.5">
-              <Flag className="size-3 text-cyan-400" />
-              <p className="font-mono text-[0.52rem] font-bold uppercase tracking-widest text-slate-400">
-                Time
-              </p>
-            </div>
-            <p className="font-mono text-base sm:text-2xl font-black tracking-tight text-white leading-tight">
-              {formatTimer(totalTimeMs)}
+          <div className="pointer-events-auto rounded-2xl border border-white/12 bg-slate-950/50 px-3 py-2 backdrop-blur-md shadow-lg">
+            <p className="font-sans text-[0.58rem] font-medium uppercase tracking-[0.22em] text-white/70 leading-none">
+              Horizon Pass
             </p>
+            <div className="mt-1 flex items-center gap-1.5">
+              <span className="inline-block size-2 rotate-45 border border-amber-300 bg-amber-400/90 shadow-[0_0_8px_rgba(251,191,36,0.6)]" />
+              <span className="font-sans text-xs sm:text-sm font-semibold text-white tracking-tight">
+                Lago di Sera
+              </span>
+              <span className="ml-1 font-mono text-[0.65rem] tabular-nums text-white/75">
+                {formatTimer(totalTimeMs)}
+              </span>
+            </div>
             {bestLapMs ? (
-              <p className="font-mono text-[0.55rem] text-cyan-400 font-semibold">
-                Best: {(bestLapMs / 1000).toFixed(2)}s
+              <p className="mt-0.5 font-mono text-[0.55rem] tabular-nums text-amber-300/90">
+                Best {(bestLapMs / 1000).toFixed(2)}s
               </p>
             ) : null}
           </div>
 
           {isMultiplayer && (
             <div
-              className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-xl border bg-slate-950/80 px-2.5 py-1 font-mono text-[0.58rem] font-bold backdrop-blur-xl shadow ${pingColorClass}`}
+              className={`pointer-events-auto inline-flex w-fit items-center gap-1.5 rounded-xl border bg-slate-950/60 px-2.5 py-1 font-mono text-[0.58rem] font-bold backdrop-blur-md shadow ${pingColorClass}`}
             >
               <Wifi className="size-3" />
               <span>{pingMs !== null ? `${pingMs} ms` : "... ms"}</span>
@@ -748,106 +751,175 @@ export function RaceHUD({
         </div>
       </div>
 
-      {/* ---------------- DIGITAL SPEEDOMETER & NITRO COOLDOWN GAUGE (BOTTOM RIGHT DESKTOP) ---------------- */}
-      <div className="pointer-events-none absolute bottom-4 right-4 z-20 hidden sm:flex items-end gap-3">
-        <div className="rounded-3xl border border-white/15 bg-slate-950/85 p-3.5 backdrop-blur-xl shadow-2xl flex items-center gap-3.5">
-          <div>
-            <div className="flex items-baseline gap-1">
-              <span className="font-mono text-4xl font-black tracking-tight text-white">
-                {speedKmh}
-              </span>
-              <span className="font-mono text-[0.65rem] font-bold text-slate-400">
-                KM/H
-              </span>
-            </div>
-            <div className="mt-0.5 flex items-center gap-2 font-mono text-[0.6rem] text-slate-400">
-              <span>
-                GEAR: <b className="text-cyan-400 font-extrabold">{gear}</b>
-              </span>
-              <span>•</span>
-              <span
-                className={
-                  isBoostCooldown
-                    ? "text-amber-400 font-bold"
-                    : isBoosting
-                      ? "text-cyan-300 font-bold animate-pulse"
-                      : "text-emerald-400"
-                }
-              >
-                {isBoostCooldown
-                  ? "BOOST LOCK"
-                  : isBoosting
-                    ? "BOOSTING"
-                    : "BOOST READY"}
-              </span>
+      {/* ---------------- STRADA-STYLE CIRCULAR RPM TACHOMETER & SPEED CLUSTER (BOTTOM RIGHT DESKTOP) ---------------- */}
+      {(() => {
+        const gearNum = gear === "N" || gear === "R" ? 1 : Math.max(1, Number(gear) || 1);
+        const gearRatioMax = [0, 52, 88, 126, 162, 196, 232][Math.min(6, gearNum)] ?? 220;
+        const gearRatioMin = [0, 0, 38, 72, 108, 142, 174][Math.min(6, gearNum)] ?? 0;
+        const rawRpm =
+          speedKmh <= 2
+            ? 0.9
+            : Math.min(
+                7.9,
+                Math.max(
+                  1.1,
+                  1.4 + ((speedKmh - gearRatioMin) / Math.max(24, gearRatioMax - gearRatioMin)) * 6.2
+                )
+              );
+        // Arc spans -135deg (0 RPM) to +135deg (8 RPM)
+        const needleDeg = -135 + (rawRpm / 8) * 270;
+        const r = 60;
+        const cx = 74;
+        const cy = 74;
+        const nitroCircumference = 2 * Math.PI * 66;
+        const nitroArc = (nitroPercent / 100) * (nitroCircumference * 0.25);
+
+        return (
+          <div className="pointer-events-none absolute bottom-4 right-5 z-20 hidden sm:flex items-end">
+            <div className="relative flex size-[148px] items-center justify-center rounded-full border border-white/15 bg-[#0b1019]/70 backdrop-blur-md shadow-[0_18px_48px_-12px_rgba(0,0,0,0.65)]">
+              <svg viewBox="0 0 148 148" className="absolute inset-0 size-full">
+                {/* Outer slim nitro progress arc along bottom right */}
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={66}
+                  fill="none"
+                  stroke={isBoostCooldown ? "#f59e0b" : isBoosting ? "#38bdf8" : "#e2e8f0"}
+                  strokeWidth={2.5}
+                  strokeLinecap="round"
+                  strokeOpacity={0.85}
+                  strokeDasharray={`${nitroArc} ${nitroCircumference}`}
+                  transform={`rotate(45 ${cx} ${cy})`}
+                />
+
+                {/* 0..8 RPM Radial Ticks (redline at 7..8) */}
+                {Array.from({ length: 33 }, (_, i) => {
+                  const val = i / 4;
+                  const major = i % 4 === 0;
+                  const rad = ((-225 + (val / 8) * 270) * Math.PI) / 180;
+                  const inner = major ? r - 11 : r - 6;
+                  const x1 = cx + Math.cos(rad) * inner;
+                  const y1 = cy + Math.sin(rad) * inner;
+                  const x2 = cx + Math.cos(rad) * (r - 1);
+                  const y2 = cy + Math.sin(rad) * (r - 1);
+                  const isRedline = val >= 7;
+                  return (
+                    <line
+                      key={i}
+                      x1={x1}
+                      y1={y1}
+                      x2={x2}
+                      y2={y2}
+                      stroke={isRedline ? "#ef4444" : major ? "#f8fafc" : "rgba(255,255,255,0.4)"}
+                      strokeWidth={major ? 1.8 : 1}
+                      strokeLinecap="round"
+                    />
+                  );
+                })}
+
+                {/* Digit labels 0..8 */}
+                {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => {
+                  const rad = ((-225 + (n / 8) * 270) * Math.PI) / 180;
+                  const lx = cx + Math.cos(rad) * (r - 20);
+                  const ly = cy + Math.sin(rad) * (r - 20) + 3;
+                  return (
+                    <text
+                      key={n}
+                      x={lx}
+                      y={ly}
+                      textAnchor="middle"
+                      fontSize="8.5"
+                      fontFamily="ui-sans-serif, system-ui, sans-serif"
+                      fontWeight={600}
+                      fill={n >= 7 ? "#f87171" : "rgba(255,255,255,0.72)"}
+                    >
+                      {n}
+                    </text>
+                  );
+                })}
+
+                {/* Orange RPM Indicator Needle */}
+                <g transform={`rotate(${needleDeg} ${cx} ${cy})`}>
+                  <line
+                    x1={cx}
+                    y1={cy - 46}
+                    x2={cx}
+                    y2={cy - 59}
+                    stroke="#f97316"
+                    strokeWidth="2.8"
+                    strokeLinecap="round"
+                  />
+                </g>
+              </svg>
+
+              {/* Center Boxed Gear + Speed + Unit + Mode */}
+              <div className="relative z-10 flex flex-col items-center pt-1">
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-white/30 bg-white/10 px-1 font-mono text-[0.68rem] font-bold text-white leading-none">
+                  {gear}
+                </span>
+                <span className="mt-1 font-sans text-[2.15rem] font-medium leading-none tracking-tight text-white tabular-nums">
+                  {speedKmh}
+                </span>
+                <span className="mt-1 font-sans text-[0.55rem] font-semibold uppercase tracking-[0.2em] text-white/60">
+                  KM/H
+                </span>
+                <span
+                  className={`mt-1.5 font-sans text-[0.52rem] font-bold uppercase tracking-[0.2em] ${
+                    isBoostCooldown
+                      ? "text-amber-300"
+                      : isBoosting
+                        ? "text-sky-300 animate-pulse"
+                        : "text-white/75"
+                  }`}
+                >
+                  {isBoostCooldown ? "COOLING" : isBoosting ? "BOOST" : `NITRO ${nitroPercent}%`}
+                </span>
+              </div>
             </div>
           </div>
+        );
+      })()}
 
-          <div className="flex flex-col items-center gap-1 border-l border-white/10 pl-3">
-            <Flame
-              className={`size-4 ${
-                isBoostCooldown
-                  ? "text-amber-400"
-                  : nitroPercent >= TRACK_CONFIG.nitroMinThreshold
-                    ? "text-cyan-400 animate-pulse"
-                    : "text-slate-600"
-              }`}
-            />
-            <div className="relative h-11 w-2.5 overflow-hidden rounded-full bg-slate-800 flex flex-col justify-end">
-              <div
-                className={`w-full rounded-full transition-all duration-75 ${
-                  isBoostCooldown
-                    ? "bg-gradient-to-t from-amber-500 to-yellow-400"
-                    : "bg-gradient-to-t from-cyan-500 to-sky-300"
-                }`}
-                style={{ height: `${nitroPercent}%` }}
-              />
-              {/* 30% minimum recharge threshold marker */}
-              <div
-                className="absolute inset-x-0 h-px bg-white/60"
-                style={{ bottom: `${TRACK_CONFIG.nitroMinThreshold}%` }}
-              />
-            </div>
-            <span className="font-mono text-[0.55rem] font-bold text-slate-300">
-              {nitroPercent}%
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* ---------------- 2D GRAND PRIX RADAR / MINIMAP ---------------- */}
+      {/* ---------------- STRADA-STYLE CIRCULAR RADAR MINIMAP (BOTTOM LEFT) ---------------- */}
       <div
         className={`pointer-events-none z-20 ${
           controlsMode === "touch"
-            ? "hidden sm:block absolute left-4 top-22"
-            : "hidden md:block absolute bottom-4 left-4"
+            ? "hidden sm:block absolute left-4 top-24"
+            : "hidden md:block absolute bottom-4 left-5"
         }`}
       >
-        <div className="rounded-2xl sm:rounded-3xl border border-white/15 bg-slate-950/80 p-2.5 sm:p-3.5 backdrop-blur-xl shadow-2xl">
-          <div className="flex items-center justify-between mb-1">
-            <p className="font-mono text-[0.52rem] sm:text-[0.58rem] font-bold uppercase tracking-widest text-slate-400">
-              Horizon GP · 1.92km
-            </p>
-            <span className="size-1.5 rounded-full bg-emerald-400 animate-ping" />
-          </div>
+        <div className="relative flex size-[128px] items-center justify-center overflow-hidden rounded-full border border-white/18 bg-[#121922]/75 shadow-[0_16px_42px_-10px_rgba(0,0,0,0.65)] backdrop-blur-md">
+          {/* Subtle North compass pill */}
+          <span className="absolute top-1.5 left-1/2 -translate-x-1/2 z-10 rounded-full bg-slate-900/90 px-1.5 py-0.2 font-sans text-[0.52rem] font-bold text-white/90 leading-tight">
+            N
+          </span>
+
+          {/* Subtle emerald-teal alpine lake shore tint on left */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -left-4 inset-y-0 w-12 rounded-r-full bg-[#246f73]/55"
+          />
+
           <svg
-            className="w-36 h-24 sm:w-44 sm:h-28 overflow-visible"
-            viewBox="-295 -215 630 470"
+            className="relative z-[1] size-[116px] overflow-visible"
+            viewBox="-310 -245 660 520"
           >
             <path
               d={radarPath}
               fill="none"
-              stroke="#1e293b"
-              strokeWidth="22"
+              stroke="rgba(15,23,42,0.85)"
+              strokeWidth="26"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
             <path
               d={radarPath}
               fill="none"
-              stroke="#06b6d4"
-              strokeWidth="5"
-              strokeOpacity="0.9"
+              stroke="#fbbf24"
+              strokeWidth="8"
+              strokeOpacity="0.92"
+              strokeLinecap="round"
+              strokeLinejoin="round"
             />
             <line
               x1="0"
@@ -855,7 +927,7 @@ export function RaceHUD({
               x2="0"
               y2="-174"
               stroke="#ffffff"
-              strokeWidth="5"
+              strokeWidth="7"
             />
 
             {remoteRacers.map((rp) => (
@@ -863,10 +935,10 @@ export function RaceHUD({
                 key={rp.id}
                 cx={rp.x}
                 cy={rp.z}
-                r="8"
+                r="10"
                 fill={rp.color}
                 stroke="#ffffff"
-                strokeWidth="2"
+                strokeWidth="3"
               />
             ))}
 
@@ -875,20 +947,21 @@ export function RaceHUD({
                 key={bot.id}
                 cx={bot.x}
                 cy={bot.z}
-                r="7.5"
+                r="9"
                 fill={bot.color}
                 stroke="#090d16"
-                strokeWidth="2"
+                strokeWidth="3"
               />
             ))}
 
+            {/* Crisp white directional chevron marker */}
             <circle
               cx={playerPos.x}
               cy={playerPos.z}
-              r="10"
-              fill="#38bdf8"
-              stroke="#ffffff"
-              strokeWidth="3"
+              r="12"
+              fill="#ffffff"
+              stroke="#0f172a"
+              strokeWidth="3.5"
             />
           </svg>
         </div>

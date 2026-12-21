@@ -91,6 +91,33 @@ function createGroundShadowTexture(): THREE.CanvasTexture | null {
   return tex;
 }
 
+function createPlateTexture(text = "CP 518 GT"): THREE.CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  ctx.fillStyle = "#f1f5f9";
+  ctx.fillRect(0, 0, 256, 64);
+  ctx.fillStyle = "#1d4ed8";
+  ctx.fillRect(0, 0, 32, 64);
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 252, 60);
+
+  ctx.fillStyle = "#0f172a";
+  ctx.font = "800 32px ui-monospace, SFMono-Regular, monospace";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, 144, 34);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function HyperRaceCar({
   color,
   getPose,
@@ -123,7 +150,13 @@ function HyperRaceCar({
   const nitroGlow = useRef<THREE.PointLight>(null);
 
   const shadowTex = useMemo(() => createGroundShadowTexture(), []);
-  useEffect(() => () => shadowTex?.dispose(), [shadowTex]);
+  const plateTex = useMemo(() => createPlateTexture("CP 518 GT"), []);
+  useEffect(() => {
+    return () => {
+      shadowTex?.dispose();
+      plateTex?.dispose();
+    };
+  }, [shadowTex, plateTex]);
 
   const smoothPos = useRef<THREE.Vector3 | null>(null);
   const smoothRot = useRef<number | null>(null);
@@ -191,9 +224,9 @@ function HyperRaceCar({
       interiorWheelRef.current.rotation.z = pose.steerAngle * 2.2;
     }
 
-    // Rear full-width LED tail light bar + reverse indicator
+    // Rear full-width glowing LED tail light bar + reverse indicator
     if (brakeBarMat.current) {
-      brakeBarMat.current.color.set(pose.isBraking ? "#ff1744" : "#880e24");
+      brakeBarMat.current.color.set(pose.isBraking ? "#ff1744" : "#dc2626");
     }
     if (reverseLightMat.current) {
       reverseLightMat.current.color.set(pose.isReversing ? "#ffffff" : "#1e293b");
@@ -497,13 +530,23 @@ function HyperRaceCar({
         </>
       )}
 
-      {/* Full-Width Rear LED Tail-Light Bar + Reverse Light */}
+      {/* Full-Width Glowing Red LED Tail-Light Bar + European License Plate */}
       <mesh position={[0, 0.14, -1.61]}>
-        <boxGeometry args={[1.48, 0.065, 0.05]} />
-        <meshBasicMaterial ref={brakeBarMat} color="#880e24" />
+        <boxGeometry args={[1.52, 0.055, 0.05]} />
+        <meshBasicMaterial ref={brakeBarMat} color="#dc2626" />
       </mesh>
+      <mesh position={[0, 0.14, -1.638]} rotation={[0, Math.PI, 0]}>
+        <planeGeometry args={[1.44, 0.024]} />
+        <meshBasicMaterial color="#fca5a5" transparent opacity={0.92} />
+      </mesh>
+      {plateTex && (
+        <mesh position={[0, -0.02, -1.618]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[0.56, 0.14]} />
+          <meshStandardMaterial map={plateTex} roughness={0.45} />
+        </mesh>
+      )}
       <mesh position={[0, 0.04, -1.61]}>
-        <boxGeometry args={[0.26, 0.05, 0.05]} />
+        <boxGeometry args={[0.24, 0.032, 0.04]} />
         <meshBasicMaterial ref={reverseLightMat} color="#1e293b" />
       </mesh>
 
@@ -611,14 +654,14 @@ function CyberCameraRig({
     const desiredLook = new THREE.Vector3(target.x, 0.9, target.z);
 
     if (mode === "chase") {
-      // Crisp Gran Turismo Rear-3/4 Chase Camera: low, close, wide forward road view
-      const dist = 7.0 + speedRatio * 1.65 + (target.isBoosting ? 0.9 : 0);
-      const height = 2.85 - speedRatio * 0.18;
+      // STRADA-inspired Low-to-Mid Scenic Grand Touring Chase Camera
+      const dist = 6.1 + speedRatio * 1.45 + (target.isBoosting ? 0.85 : 0);
+      const height = 2.18 - speedRatio * 0.14;
       desiredPos.set(target.x - sinR * dist, height, target.z - cosR * dist);
       desiredLook.set(
-        target.x + sinR * 14,
-        1.05,
-        target.z + cosR * 14
+        target.x + sinR * 15,
+        0.98,
+        target.z + cosR * 15
       );
     } else if (mode === "cockpit") {
       // True Driver Interior POV looking over rotating steering wheel & hood
@@ -1428,13 +1471,13 @@ export function RaceGame({
         >
           <ExposureSync exposure={graphicsPreset.exposure} />
           <RaceEnvironment quality={graphicsQuality} />
-          <color attach="background" args={["#1c3252"]} />
-          <fog attach="fog" args={["#364d70", 260, 1020]} />
-          <hemisphereLight args={["#ffd9b3", "#183329", 1.1]} />
+          <color attach="background" args={["#a8b7c2"]} />
+          <fog attach="fog" args={["#b8c5cd", 195, 790]} />
+          <hemisphereLight args={["#e4edf2", "#263d34", 1.15]} />
           <directionalLight
-            position={[180, 155, -220]}
-            intensity={2.45}
-            color="#ffe8cc"
+            position={[180, 145, -230]}
+            intensity={2.6}
+            color="#fff3dc"
             castShadow={graphicsPreset.shadows}
             shadow-mapSize={[graphicsPreset.shadowMapSize, graphicsPreset.shadowMapSize]}
             shadow-camera-left={-360}
@@ -1445,7 +1488,7 @@ export function RaceGame({
             shadow-camera-far={900}
             shadow-bias={-0.0004}
           />
-          <directionalLight position={[-140, 95, 160]} intensity={0.95} color="#7dd3fc" />
+          <directionalLight position={[-140, 95, 160]} intensity={0.85} color="#cbdce8" />
 
           <PhysicsTick onStep={onPhysicsStep} />
           <Track3D activeGate={hudState.activeGate} quality={graphicsQuality} />
