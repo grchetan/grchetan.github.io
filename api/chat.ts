@@ -37,7 +37,16 @@ interface VercelRes {
 }
 
 const ADMIN_EMAILS = ["chetanprajapat340@gmail.com"];
-const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"] as const;
+const PREFERRED_MODELS = [
+  "gemini-flash-latest",
+  "gemini-3.8-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-flash-lite-latest",
+  "gemini-2.5-flash",
+] as const;
+
+// Caches the last working model on a warm serverless instance to avoid extra lookups
+let cachedWorkingModel: string | null = null;
 
 const ALLOWED_ORIGIN_PATTERNS = [
   /^https:\/\/(www\.)?chetanprajapat\.in$/i,
@@ -203,6 +212,134 @@ async function verifyAdminIdToken(idToken: string): Promise<string | null> {
   }
 }
 
+async function discoverActiveFlashModels(apiKey: string): Promise<string[]> {
+  try {
+    const resp = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models",
+      {
+        method: "GET",
+        headers: { "x-goog-api-key": apiKey },
+      }
+    );
+    if (!resp.ok) return [];
+    const data = (await resp.json()) as {
+      models?: Array<{
+        name?: string;
+        supportedGenerationMethods?: string[];
+      }>;
+    };
+    const candidates = (data.models ?? [])
+      .filter((m) =>
+        Boolean(
+          m.name &&
+            m.supportedGenerationMethods?.includes("generateContent") &&
+            /gemini/i.test(m.name) &&
+            !/embedding|tts|audio|image|imagen|veo|lyria|aqa|robotics|computer-use|live/i.test(
+              m.name
+            )
+        )
+      )
+      .map((m) => (m.name ?? "").replace(/^models\//, ""));
+
+    // Prefer flash text models first, then anything else usable
+    const flashFirst = candidates.filter((n) => /flash/i.test(n));
+    const others = candidates.filter((n) => !/flash/i.test(n));
+    return [...flashFirst, ...others].slice(0, 6);
+  } catch (err) {
+    console.error("[api/chat] model discovery failed:", err);
+    return [];
+  }
+}
+
+async function generateWithModel(
+  apiKey: string,
+  model: string,
+  systemInstruction: string,
+  contents: Array<{ role: string; parts: Array<{ text: string }> }>,
+  temperature: number
+): Promise<{ text?: string; status: number; error?: string; fatal?: boolean }> {
+  try {
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: systemInstruction }],
+          },
+          contents,
+          generationConfig: {
+            temperature,
+            maxOutputTokens: 700,
+            topP: 0.9,
+          },
+        }),
+      }
+    );
+
+    if (resp.status === 404 || resp.status === 403 || resp.status === 400) {
+      const errPayload = await resp.text().catch(() => "");
+      console.error(
+        `[api/chat] ${model} failed (${resp.status}):`,
+        errPayload.slice(0, 300)
+      );
+      // Auth/billing/key errors are fatal; 404/unsupported model should fall back
+      if (resp.status === 400 && /API_KEY_INVALID|invalid/i.test(errPayload)) {
+        return {
+          status: 401,
+          error: "Assistant authentication failed.",
+          fatal: true,
+        };
+      }
+      if (resp.status === 403 && !/model/i.test(errPayload)) {
+        return {
+          status: 403,
+          error: "Assistant access denied.",
+          fatal: true,
+        };
+      }
+      return { status: resp.status, error: "Assistant is temporarily unavailable." };
+    }
+
+    if (!resp.ok) {
+      const errPayload = await resp.text().catch(() => "");
+      console.error(
+        `[api/chat] ${model} failed (${resp.status}):`,
+        errPayload.slice(0, 300)
+      );
+      if (resp.status === 429) {
+        return {
+          status: 429,
+          error: "Thoda busy hoon abhi — kuch seconds baad phir try karein!",
+          fatal: true,
+        };
+      }
+      return { status: resp.status, error: "Assistant is temporarily unavailable." };
+    }
+
+    const data = (await resp.json()) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string }> };
+      }>;
+    };
+    const text =
+      data.candidates?.[0]?.content?.parts
+        ?.map((p) => p.text ?? "")
+        .join("")
+        .trim() ?? "";
+
+    if (text) return { text, status: 200 };
+    return { status: 502, error: "Assistant returned an empty reply." };
+  } catch (err) {
+    console.error(`[api/chat] network error (${model}):`, err);
+    return { status: 503, error: "Network error while contacting assistant." };
+  }
+}
+
 async function callGemini(
   apiKey: string,
   systemInstruction: string,
@@ -214,68 +351,54 @@ async function callGemini(
     parts: [{ text: m.content.slice(0, 2000) }],
   }));
 
-  let lastStatus = 500;
-  let lastError = "Unable to generate response.";
+  const envModel = process.env["GEMINI_MODEL"]?.trim();
+  const initialQueue = Array.from(
+    new Set(
+      [envModel, cachedWorkingModel, ...PREFERRED_MODELS].filter(
+        (m): m is string => Boolean(m)
+      )
+    )
+  );
 
-  for (const model of GEMINI_MODELS) {
-    try {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": apiKey,
-          },
-          body: JSON.stringify({
-            systemInstruction: {
-              parts: [{ text: systemInstruction }],
-            },
-            contents,
-            generationConfig: {
-              temperature,
-              maxOutputTokens: 700,
-              topP: 0.9,
-            },
-          }),
-        }
-      );
+  let lastStatus = 503;
+  let lastError = "Assistant is temporarily unavailable.";
 
-      lastStatus = resp.status;
-      if (resp.status === 404) {
-        // Fallback to next available model
-        lastError = `Model ${model} unavailable.`;
-        continue;
-      }
-
-      if (!resp.ok) {
-        const errPayload = await resp.text().catch(() => "");
-        console.error(`[api/chat] ${model} failed (${resp.status}):`, errPayload.slice(0, 300));
-        if (resp.status === 429) {
-          return {
-            status: 429,
-            error: "Too many requests right now. Please wait a few seconds and try again.",
-          };
-        }
-        return { status: resp.status, error: "Assistant is temporarily unavailable." };
-      }
-
-      const data = (await resp.json()) as {
-        candidates?: Array<{
-          content?: { parts?: Array<{ text?: string }> };
-        }>;
-      };
-      const text =
-        data.candidates?.[0]?.content?.parts
-          ?.map((p) => p.text ?? "")
-          .join("")
-          .trim() ?? "";
-
-      if (text) return { text, status: 200 };
-    } catch (err) {
-      console.error(`[api/chat] network error (${model}):`, err);
-      lastError = "Network error while contacting assistant.";
+  for (const model of initialQueue) {
+    const attempt = await generateWithModel(
+      apiKey,
+      model,
+      systemInstruction,
+      contents,
+      temperature
+    );
+    if (attempt.text) {
+      cachedWorkingModel = model;
+      return attempt;
     }
+    lastStatus = attempt.status;
+    lastError = attempt.error ?? lastError;
+    if (attempt.fatal) return attempt;
+  }
+
+  // Fallback: dynamically list active models available to this API key
+  const discovered = (await discoverActiveFlashModels(apiKey)).filter(
+    (m) => !initialQueue.includes(m)
+  );
+  for (const model of discovered) {
+    const attempt = await generateWithModel(
+      apiKey,
+      model,
+      systemInstruction,
+      contents,
+      temperature
+    );
+    if (attempt.text) {
+      cachedWorkingModel = model;
+      return attempt;
+    }
+    lastStatus = attempt.status;
+    lastError = attempt.error ?? lastError;
+    if (attempt.fatal) return attempt;
   }
 
   return { status: lastStatus, error: lastError };
@@ -377,7 +500,12 @@ export default async function handler(req: VercelReq, res: VercelRes) {
 
   if (!result.text) {
     res.status(result.status >= 400 ? result.status : 500).json({
-      error: result.error ?? "Assistant could not reply right now.",
+      error:
+        mode === "public"
+          ? result.status === 429
+            ? "Thoda busy hoon abhi — kuch seconds baad phir try karein!"
+            : "Abhi main reply nahi kar pa raha — thodi der baad try karein ya contact.chetanprajapat@gmail.com par email karein."
+          : result.error ?? "Assistant could not reply right now.",
     });
     return;
   }
