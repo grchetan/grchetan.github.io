@@ -36,7 +36,7 @@ const HOVER_GREETINGS = [
 ];
 
 function ChatBuddy({
-  size = 38,
+  size = 44,
   eyeOffset = { x: 0, y: 0 },
   blinking = false,
   excited = false,
@@ -53,65 +53,88 @@ function ChatBuddy({
   const uid = useId();
   const visorId = `${uid}-visor`;
   const glowId = `${uid}-glow`;
-  // Eye socket glides toward cursor, pupil shifts even further for unmistakable live gaze
-  const leftEyeX = 20 + eyeOffset.x * 0.72;
-  const leftEyeY = 23 + eyeOffset.y * 0.72;
-  const rightEyeX = 36 + eyeOffset.x * 0.72;
-  const rightEyeY = 23 + eyeOffset.y * 0.72;
+  const irisId = `${uid}-iris`;
+
+  // Big clear eye & pupil parallax so cursor following is unmistakable from anywhere on screen
+  const headX = eyeOffset.x * 0.42;
+  const headY = eyeOffset.y * 0.34;
+  const headRotate = eyeOffset.x * 1.45;
+  const leftEyeX = 19.5 + eyeOffset.x * 0.85;
+  const leftEyeY = 25 + eyeOffset.y * 0.78;
+  const rightEyeX = 36.5 + eyeOffset.x * 0.85;
+  const rightEyeY = 25 + eyeOffset.y * 0.78;
   const pupilDx = eyeOffset.x * 0.62;
-  const pupilDy = eyeOffset.y * 0.62;
+  const pupilDy = eyeOffset.y * 0.52;
 
   return (
-    <svg
+    <motion.svg
       width={size}
       height={size}
       viewBox="0 0 56 56"
       fill="none"
       aria-hidden="true"
-      className="select-none"
+      className="select-none overflow-visible"
+      animate={
+        excited
+          ? { scale: [1, 1.14, 0.96, 1], rotate: [0, -8, 8, 0] }
+          : thinking
+            ? { y: [0, -1.5, 0], rotate: [-3, 3, -3] }
+            : { x: headX, y: headY, rotate: headRotate, scale: hovering ? 1.05 : 1 }
+      }
+      transition={
+        excited
+          ? { duration: 0.45, ease: [0.16, 1, 0.3, 1] }
+          : thinking
+            ? { duration: 1.4, repeat: Infinity, ease: "easeInOut" }
+            : { type: "spring", stiffness: 260, damping: 20, mass: 0.5 }
+      }
     >
       <defs>
-        <linearGradient id={visorId} x1="8" y1="8" x2="48" y2="48" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#1e1b36" />
-          <stop offset="100%" stopColor="#0f1222" />
+        <linearGradient id={visorId} x1="6" y1="6" x2="50" y2="50" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#1e1b38" />
+          <stop offset="100%" stopColor="#0b0f1f" />
         </linearGradient>
-        <linearGradient id={glowId} x1="12" y1="12" x2="44" y2="44" gradientUnits="userSpaceOnUse">
+        <linearGradient id={glowId} x1="8" y1="8" x2="48" y2="48" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#a78bfa" />
-          <stop offset="55%" stopColor="#60a5fa" />
+          <stop offset="50%" stopColor="#60a5fa" />
           <stop offset="100%" stopColor="#38bdf8" />
+        </linearGradient>
+        <linearGradient id={irisId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#7c3aed" />
+          <stop offset="100%" stopColor="#0284c7" />
         </linearGradient>
       </defs>
 
-      {/* Clean round visor face */}
+      {/* Wide rounded visor face for big expressive eyes */}
       <rect
-        x="7"
-        y="9"
-        width="42"
-        height="38"
-        rx="18"
+        x="4"
+        y="6"
+        width="48"
+        height="44"
+        rx="21"
         fill={`url(#${visorId})`}
         stroke={`url(#${glowId})`}
-        strokeWidth="1.5"
-        strokeOpacity={hovering || excited ? 0.95 : 0.45}
+        strokeWidth={hovering || excited ? "2" : "1.6"}
+        strokeOpacity={hovering || excited ? 0.98 : 0.55}
       />
 
       {/* Rosy cheeks on hover / click */}
       <ellipse
-        cx="14.5"
-        cy="31.5"
-        rx="3.4"
-        ry="2"
+        cx="12.5"
+        cy="34.5"
+        rx="3.8"
+        ry="2.2"
         fill="#f472b6"
-        opacity={hovering || excited ? 0.55 : 0.18}
+        opacity={hovering || excited ? 0.6 : 0.22}
         style={{ transition: "opacity 220ms ease" }}
       />
       <ellipse
-        cx="41.5"
-        cy="31.5"
-        rx="3.4"
-        ry="2"
+        cx="43.5"
+        cy="34.5"
+        rx="3.8"
+        ry="2.2"
         fill="#f472b6"
-        opacity={hovering || excited ? 0.55 : 0.18}
+        opacity={hovering || excited ? 0.6 : 0.22}
         style={{ transition: "opacity 220ms ease" }}
       />
 
@@ -120,16 +143,16 @@ function ChatBuddy({
         // Playful happy ^ ^ arcs on click/tap
         <>
           <path
-            d={`M${leftEyeX - 3.6} ${leftEyeY + 1.4} Q${leftEyeX} ${leftEyeY - 3.8} ${leftEyeX + 3.6} ${leftEyeY + 1.4}`}
+            d={`M${leftEyeX - 5} ${leftEyeY + 2} Q${leftEyeX} ${leftEyeY - 5.2} ${leftEyeX + 5} ${leftEyeY + 2}`}
             stroke="#e0f2fe"
-            strokeWidth="2.8"
+            strokeWidth="3.2"
             strokeLinecap="round"
             fill="none"
           />
           <path
-            d={`M${rightEyeX - 3.6} ${rightEyeY + 1.4} Q${rightEyeX} ${rightEyeY - 3.8} ${rightEyeX + 3.6} ${rightEyeY + 1.4}`}
+            d={`M${rightEyeX - 5} ${rightEyeY + 2} Q${rightEyeX} ${rightEyeY - 5.2} ${rightEyeX + 5} ${rightEyeY + 2}`}
             stroke="#e0f2fe"
-            strokeWidth="2.8"
+            strokeWidth="3.2"
             strokeLinecap="round"
             fill="none"
           />
@@ -138,103 +161,108 @@ function ChatBuddy({
         // Natural blink lines
         <>
           <line
-            x1={leftEyeX - 3.5}
+            x1={leftEyeX - 5}
             y1={leftEyeY}
-            x2={leftEyeX + 3.5}
+            x2={leftEyeX + 5}
             y2={leftEyeY}
-            stroke="#cbd5f5"
-            strokeWidth="2.4"
+            stroke="#e0f2fe"
+            strokeWidth="2.8"
             strokeLinecap="round"
           />
           <line
-            x1={rightEyeX - 3.5}
+            x1={rightEyeX - 5}
             y1={rightEyeY}
-            x2={rightEyeX + 3.5}
+            x2={rightEyeX + 5}
             y2={rightEyeY}
-            stroke="#cbd5f5"
-            strokeWidth="2.4"
+            stroke="#e0f2fe"
+            strokeWidth="2.8"
             strokeLinecap="round"
           />
         </>
       ) : (
-        // Tracked expressive eyes with unmistakable cursor-locking pupils
+        // Big high-contrast glossy eyes with violet-sky iris & live dark pupil
         <>
-          <g style={{ transform: "translateZ(0)" }}>
-            <ellipse
-              cx={leftEyeX}
-              cy={leftEyeY}
-              rx={hovering ? 4.4 : 4.0}
-              ry={thinking ? 3.5 : hovering ? 4.8 : 4.4}
-              fill="#f0f9ff"
-              style={{ transition: "cx 90ms ease-out, cy 90ms ease-out, rx 180ms ease, ry 180ms ease" }}
-            />
-            <circle
-              cx={leftEyeX + pupilDx}
-              cy={leftEyeY + pupilDy}
-              r="2.05"
-              fill="#1e1b4b"
-            />
-            <circle
-              cx={leftEyeX + pupilDx - 0.7}
-              cy={leftEyeY + pupilDy - 0.75}
-              r="0.75"
-              fill="#e0f2fe"
-            />
-          </g>
-          <g style={{ transform: "translateZ(0)" }}>
-            <ellipse
-              cx={rightEyeX}
-              cy={rightEyeY}
-              rx={hovering ? 4.4 : 4.0}
-              ry={thinking ? 3.5 : hovering ? 4.8 : 4.4}
-              fill="#f0f9ff"
-              style={{ transition: "cx 90ms ease-out, cy 90ms ease-out, rx 180ms ease, ry 180ms ease" }}
-            />
-            <circle
-              cx={rightEyeX + pupilDx}
-              cy={rightEyeY + pupilDy}
-              r="2.05"
-              fill="#1e1b4b"
-            />
-            <circle
-              cx={rightEyeX + pupilDx - 0.7}
-              cy={rightEyeY + pupilDy - 0.75}
-              r="0.75"
-              fill="#e0f2fe"
-            />
-          </g>
+          {[
+            { ex: leftEyeX, ey: leftEyeY },
+            { ex: rightEyeX, ey: rightEyeY },
+          ].map(({ ex, ey }, idx) => (
+            <motion.g
+              key={idx}
+              animate={
+                thinking
+                  ? { x: [-2.4, 2.4, -2.4], y: [0, -1, 0] }
+                  : { x: 0, y: 0 }
+              }
+              transition={
+                thinking
+                  ? { duration: 1.15, repeat: Infinity, ease: "easeInOut" }
+                  : { duration: 0.2 }
+              }
+            >
+              {/* Crisp bright sclera */}
+              <ellipse
+                cx={ex}
+                cy={ey}
+                rx={hovering ? 6.4 : 6.0}
+                ry={thinking ? 5.2 : hovering ? 6.9 : 6.4}
+                fill="#f8fafc"
+                style={{ transition: "rx 160ms ease, ry 160ms ease" }}
+              />
+              {/* Vivid iris ring */}
+              <circle
+                cx={ex + pupilDx * 0.85}
+                cy={ey + pupilDy * 0.85}
+                r="3.45"
+                fill={`url(#${irisId})`}
+              />
+              {/* Deep dark pupil */}
+              <circle
+                cx={ex + pupilDx}
+                cy={ey + pupilDy}
+                r="2.15"
+                fill="#090915"
+              />
+              {/* Specular catchlight sparkle */}
+              <circle
+                cx={ex + pupilDx - 1.1}
+                cy={ey + pupilDy - 1.2}
+                r="1.05"
+                fill="#ffffff"
+              />
+            </motion.g>
+          ))}
         </>
       )}
 
       {/* Expressive mouth */}
       {excited ? (
         <path
-          d="M23.5 32.5 Q28 38.5 32.5 32.5"
+          d="M22.5 36.2 Q28 43 33.5 36.2"
           stroke="#e0f2fe"
-          strokeWidth="2.3"
+          strokeWidth="2.6"
           strokeLinecap="round"
           fill="none"
         />
       ) : thinking ? (
-        <circle cx="28" cy="34" r="2.1" fill="#bae6fd" />
+        <circle cx="28" cy="38" r="2.4" fill="#bae6fd" />
       ) : hovering ? (
         <path
-          d="M24 33 Q28 37.2 32 33"
+          d="M23 36.8 Q28 41.6 33 36.8"
           stroke="#e0f2fe"
-          strokeWidth="2.2"
+          strokeWidth="2.4"
           strokeLinecap="round"
           fill="none"
         />
       ) : (
         <path
-          d="M24.8 33.4 Q28 35.8 31.2 33.4"
+          d="M24 37.2 Q28 40.2 32 37.2"
           stroke="#cbd5f5"
-          strokeWidth="2"
+          strokeWidth="2.2"
           strokeLinecap="round"
           fill="none"
         />
       )}
-    </svg>
+    </motion.svg>
   );
 }
 
@@ -555,10 +583,10 @@ export function ChetanChatWidget() {
           setEyeOffset({ x: 0, y: 0 });
           return;
         }
-        const strength = Math.min(1, dist / 85);
+        const strength = Math.min(1, dist / 65);
         setEyeOffset({
-          x: (dx / dist) * 3.4 * strength,
-          y: (dy / dist) * 2.5 * strength,
+          x: (dx / dist) * 4.5 * strength,
+          y: (dy / dist) * 3.3 * strength,
         });
       });
     };
@@ -629,7 +657,7 @@ export function ChetanChatWidget() {
             role: "assistant",
             content:
               data.error ||
-              "Abhi chat connect nahi ho pa raha — aap seedha contact.chetanprajapat@gmail.com par email kar sakte hain ya /contact page visit kar sakte hain.",
+              "Abhi main thoda break par hoon 😊 Thodi der baad try karein, ya seedha contact.chetanprajapat@gmail.com par Chetan ko message kar sakte hain!",
           },
         ]);
         return;
@@ -652,8 +680,8 @@ export function ChetanChatWidget() {
           id: `e-${Date.now()}`,
           role: "assistant",
           content: timedOut
-            ? "Reply thoda slow aa raha hai — ek baar phir try karein!"
-            : "Network issue aa gaya — thodi der baad try karein ya contact.chetanprajapat@gmail.com par message karein.",
+            ? "Abhi main thoda break par hoon 😊 Ek baar phir try karein!"
+            : "Abhi main thoda break par hoon 😊 Thodi der baad try karein, ya contact.chetanprajapat@gmail.com par message kar sakte hain!",
         },
       ]);
     } finally {
@@ -702,10 +730,10 @@ export function ChetanChatWidget() {
                   type="button"
                   onClick={triggerExcited}
                   aria-label="Chetan AI mascot"
-                  className="relative grid size-10 shrink-0 cursor-pointer place-items-center rounded-full border border-ink/10 bg-white shadow-xs transition-transform active:scale-95 dark:border-white/12 dark:bg-[#1a182d]"
+                  className="relative grid size-11 shrink-0 cursor-pointer place-items-center rounded-full border border-ink/10 bg-white shadow-xs transition-transform active:scale-95 dark:border-white/12 dark:bg-[#1a182d]"
                 >
                   <ChatBuddy
-                    size={34}
+                    size={40}
                     eyeOffset={eyeOffset}
                     blinking={blinking}
                     excited={excited}
@@ -851,9 +879,14 @@ export function ChetanChatWidget() {
         <motion.button
           ref={fabRef}
           type="button"
-          whileTap={{ scale: 0.9 }}
-          whileHover={{ scale: 1.06 }}
-          transition={{ type: "spring", stiffness: 420, damping: 24 }}
+          animate={open ? { y: 0 } : { y: [0, -3, 0] }}
+          transition={
+            open
+              ? { duration: 0.2 }
+              : { duration: 3.2, repeat: Infinity, ease: "easeInOut" }
+          }
+          whileTap={{ scale: 0.88 }}
+          whileHover={{ scale: 1.08 }}
           onClick={() => {
             triggerExcited();
             setOpen((v) => !v);
@@ -861,11 +894,29 @@ export function ChetanChatWidget() {
           }}
           aria-label={open ? "Close Chetan AI" : "Open Chetan AI"}
           className={cn(
-            "relative grid size-13 shrink-0 cursor-pointer place-items-center rounded-full border transition-shadow duration-200 sm:size-14",
-            "bg-white/95 text-ink border-ink/12 shadow-[0_12px_28px_-10px_rgba(15,23,42,0.22)] hover:border-violet-500/45 hover:shadow-[0_14px_34px_-10px_rgba(99,102,241,0.38)]",
-            "dark:bg-[#151326]/95 dark:text-white dark:border-white/14 dark:shadow-[0_14px_32px_-10px_rgba(0,0,0,0.75)] dark:hover:border-violet-400/55 dark:hover:shadow-[0_14px_36px_-10px_rgba(139,92,246,0.45)]"
+            "relative grid size-14 shrink-0 cursor-pointer place-items-center rounded-full border transition-shadow duration-200 sm:size-15",
+            "bg-white/95 text-ink border-ink/12 shadow-[0_12px_28px_-10px_rgba(15,23,42,0.22)] hover:border-violet-500/50 hover:shadow-[0_16px_38px_-10px_rgba(99,102,241,0.44)]",
+            "dark:bg-[#151326]/95 dark:text-white dark:border-white/14 dark:shadow-[0_14px_32px_-10px_rgba(0,0,0,0.75)] dark:hover:border-violet-400/55 dark:hover:shadow-[0_16px_40px_-10px_rgba(139,92,246,0.5)]"
           )}
         >
+          {/* Soft ambient pulse ring when idle & closed */}
+          {!open ? (
+            <motion.span
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-1 rounded-full border border-violet-500/35 dark:border-violet-400/35"
+              animate={
+                hovering
+                  ? { scale: [1, 1.24], opacity: [0.65, 0] }
+                  : { scale: [1, 1.16], opacity: [0.35, 0] }
+              }
+              transition={{
+                duration: hovering ? 1.1 : 2.6,
+                repeat: Infinity,
+                ease: "easeOut",
+              }}
+            />
+          ) : null}
+
           <AnimatePresence mode="wait" initial={false}>
             {open ? (
               <motion.span
@@ -888,7 +939,7 @@ export function ChetanChatWidget() {
                 className="grid place-items-center"
               >
                 <ChatBuddy
-                  size={40}
+                  size={48}
                   eyeOffset={eyeOffset}
                   blinking={blinking}
                   excited={excited}

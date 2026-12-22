@@ -371,10 +371,14 @@ async function generateWithModel(
         `[api/chat] ${model} failed (${resp.status}):`,
         errPayload.slice(0, 300)
       );
-      if (resp.status === 429) {
+      if (
+        resp.status === 429 ||
+        /RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(errPayload)
+      ) {
         return {
           status: 429,
-          error: "Thoda busy hoon abhi — kuch seconds baad phir try karein!",
+          error:
+            "Daily free-tier limit reached or rate limited — please wait a bit and retry.",
           fatal: true,
         };
       }
@@ -522,7 +526,8 @@ export default async function handler(req: VercelReq, res: VercelRes) {
   if (mode === "public") {
     if (!checkRateLimit(`pub:${clientIp}`, 20, 60_000)) {
       res.status(429).json({
-        error: "Thoda slow! Please wait a moment before sending another message.",
+        error:
+          "Abhi main thoda break par hoon 😊 Thodi der baad try karein, ya seedha contact.chetanprajapat@gmail.com par Chetan ko message kar sakte hain!",
       });
       return;
     }
@@ -581,9 +586,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     res.status(result.status >= 400 ? result.status : 500).json({
       error:
         mode === "public"
-          ? result.status === 429
-            ? "Thoda busy hoon abhi — kuch seconds baad phir try karein!"
-            : "Abhi main reply nahi kar pa raha — thodi der baad try karein ya contact.chetanprajapat@gmail.com par email karein."
+          ? "Abhi main thoda break par hoon 😊 Thodi der baad try karein, ya seedha contact.chetanprajapat@gmail.com par Chetan ko message kar sakte hain!"
           : result.error ?? "Assistant could not reply right now.",
     });
     return;
