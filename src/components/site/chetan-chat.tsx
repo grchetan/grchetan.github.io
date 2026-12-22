@@ -53,10 +53,13 @@ function ChatBuddy({
   const uid = useId();
   const visorId = `${uid}-visor`;
   const glowId = `${uid}-glow`;
-  const leftEyeY = 23 + eyeOffset.y;
-  const rightEyeY = 23 + eyeOffset.y;
-  const leftEyeX = 20 + eyeOffset.x;
-  const rightEyeX = 36 + eyeOffset.x;
+  // Eye socket glides toward cursor, pupil shifts even further for unmistakable live gaze
+  const leftEyeX = 20 + eyeOffset.x * 0.72;
+  const leftEyeY = 23 + eyeOffset.y * 0.72;
+  const rightEyeX = 36 + eyeOffset.x * 0.72;
+  const rightEyeY = 23 + eyeOffset.y * 0.72;
+  const pupilDx = eyeOffset.x * 0.62;
+  const pupilDy = eyeOffset.y * 0.62;
 
   return (
     <svg
@@ -154,40 +157,50 @@ function ChatBuddy({
           />
         </>
       ) : (
-        // Tracked expressive eyes with glossy catchlight
+        // Tracked expressive eyes with unmistakable cursor-locking pupils
         <>
-          <g style={{ transformOrigin: `${leftEyeX}px ${leftEyeY}px` }}>
+          <g style={{ transform: "translateZ(0)" }}>
             <ellipse
               cx={leftEyeX}
               cy={leftEyeY}
-              rx={hovering ? 4.1 : 3.7}
-              ry={thinking ? 3.2 : hovering ? 4.6 : 4.2}
+              rx={hovering ? 4.4 : 4.0}
+              ry={thinking ? 3.5 : hovering ? 4.8 : 4.4}
               fill="#f0f9ff"
-              style={{ transition: "rx 180ms ease, ry 180ms ease" }}
+              style={{ transition: "cx 90ms ease-out, cy 90ms ease-out, rx 180ms ease, ry 180ms ease" }}
             />
             <circle
-              cx={leftEyeX - 1.1}
-              cy={leftEyeY - 1.5}
-              r="1.2"
-              fill="#a78bfa"
-              opacity="0.7"
+              cx={leftEyeX + pupilDx}
+              cy={leftEyeY + pupilDy}
+              r="2.05"
+              fill="#1e1b4b"
+            />
+            <circle
+              cx={leftEyeX + pupilDx - 0.7}
+              cy={leftEyeY + pupilDy - 0.75}
+              r="0.75"
+              fill="#e0f2fe"
             />
           </g>
-          <g style={{ transformOrigin: `${rightEyeX}px ${rightEyeY}px` }}>
+          <g style={{ transform: "translateZ(0)" }}>
             <ellipse
               cx={rightEyeX}
               cy={rightEyeY}
-              rx={hovering ? 4.1 : 3.7}
-              ry={thinking ? 3.2 : hovering ? 4.6 : 4.2}
+              rx={hovering ? 4.4 : 4.0}
+              ry={thinking ? 3.5 : hovering ? 4.8 : 4.4}
               fill="#f0f9ff"
-              style={{ transition: "rx 180ms ease, ry 180ms ease" }}
+              style={{ transition: "cx 90ms ease-out, cy 90ms ease-out, rx 180ms ease, ry 180ms ease" }}
             />
             <circle
-              cx={rightEyeX - 1.1}
-              cy={rightEyeY - 1.5}
-              r="1.2"
-              fill="#38bdf8"
-              opacity="0.75"
+              cx={rightEyeX + pupilDx}
+              cy={rightEyeY + pupilDy}
+              r="2.05"
+              fill="#1e1b4b"
+            />
+            <circle
+              cx={rightEyeX + pupilDx - 0.7}
+              cy={rightEyeY + pupilDy - 0.75}
+              r="0.75"
+              fill="#e0f2fe"
             />
           </g>
         </>
@@ -225,6 +238,199 @@ function ChatBuddy({
   );
 }
 
+const INLINE_TOKEN_RE =
+  /(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|https?:\/\/[^\s)>,]+|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}|(?<![/\w])\/(?:contact|projects|apps|freelance|about|resume|arcade|race|blog)(?![\w/-]))/g;
+
+function renderInline(text: string, keyPrefix: string) {
+  const parts = text.split(INLINE_TOKEN_RE);
+  return parts.map((part, idx) => {
+    if (!part) return null;
+    const key = `${keyPrefix}-${idx}`;
+
+    if (
+      (part.startsWith("**") && part.endsWith("**")) ||
+      (part.startsWith("__") && part.endsWith("__"))
+    ) {
+      return (
+        <strong
+          key={key}
+          className="font-semibold text-ink dark:text-white"
+        >
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return (
+        <code
+          key={key}
+          className="rounded-md border border-violet-500/20 bg-violet-500/[0.08] px-1.5 py-0.5 font-mono text-[0.76rem] text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/12 dark:text-violet-200"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+
+    if (/^https?:\/\//i.test(part)) {
+      const cleanUrl = part.replace(/[.,;!?]+$/, "");
+      const trailing = part.slice(cleanUrl.length);
+      return (
+        <span key={key}>
+          <a
+            href={cleanUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-violet-600 underline decoration-violet-500/40 underline-offset-2 transition-colors hover:text-indigo-600 dark:text-sky-300 dark:decoration-sky-300/40"
+          >
+            {cleanUrl.replace(/^https?:\/\/(www\.)?/i, "")}
+          </a>
+          {trailing}
+        </span>
+      );
+    }
+
+    if (/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(part)) {
+      return (
+        <a
+          key={key}
+          href={`mailto:${part}`}
+          className="font-medium text-violet-600 underline decoration-violet-500/40 underline-offset-2 transition-colors hover:text-indigo-600 dark:text-sky-300 dark:decoration-sky-300/40"
+        >
+          {part}
+        </a>
+      );
+    }
+
+    if (/^\/(?:contact|projects|apps|freelance|about|resume|arcade|race|blog)$/i.test(part)) {
+      return (
+        <a
+          key={key}
+          href={part}
+          className="inline-flex items-center rounded-md border border-violet-500/20 bg-violet-500/[0.08] px-1.5 py-0.5 text-[0.76rem] font-medium text-violet-700 transition-colors hover:bg-violet-500/15 dark:border-violet-400/25 dark:bg-violet-400/12 dark:text-violet-200"
+        >
+          {part}
+        </a>
+      );
+    }
+
+    return <span key={key}>{part}</span>;
+  });
+}
+
+function RichMessage({ content }: { content: string }) {
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  const blocks: Array<
+    | { type: "p"; lines: string[] }
+    | { type: "ul"; items: string[] }
+    | { type: "ol"; items: string[] }
+    | { type: "h"; text: string }
+  > = [];
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    const headingMatch = line.match(/^#{1,3}\s+(.+)$/);
+    if (headingMatch?.[1]) {
+      blocks.push({ type: "h", text: headingMatch[1] });
+      continue;
+    }
+
+    const bulletMatch = line.match(/^(?:•|\*|-)\s+(.+)$/);
+    if (bulletMatch?.[1]) {
+      const prev = blocks[blocks.length - 1];
+      if (prev && prev.type === "ul") {
+        prev.items.push(bulletMatch[1]);
+      } else {
+        blocks.push({ type: "ul", items: [bulletMatch[1]] });
+      }
+      continue;
+    }
+
+    const numMatch = line.match(/^\d+[.)]\s+(.+)$/);
+    if (numMatch?.[1]) {
+      const prev = blocks[blocks.length - 1];
+      if (prev && prev.type === "ol") {
+        prev.items.push(numMatch[1]);
+      } else {
+        blocks.push({ type: "ol", items: [numMatch[1]] });
+      }
+      continue;
+    }
+
+    const prev = blocks[blocks.length - 1];
+    if (prev && prev.type === "p") {
+      prev.lines.push(line);
+    } else {
+      blocks.push({ type: "p", lines: [line] });
+    }
+  }
+
+  return (
+    <div className="space-y-2.5 text-[0.835rem] leading-[1.6] text-ink/90 dark:text-white/90">
+      {blocks.map((block, bIdx) => {
+        if (block.type === "h") {
+          return (
+            <p
+              key={`b-${bIdx}`}
+              className="pt-0.5 text-[0.8rem] font-semibold tracking-tight text-violet-700 dark:text-violet-300"
+            >
+              {renderInline(block.text, `h-${bIdx}`)}
+            </p>
+          );
+        }
+
+        if (block.type === "ul") {
+          return (
+            <ul key={`b-${bIdx}`} className="space-y-1.5 pl-0.5">
+              {block.items.map((item, iIdx) => (
+                <li key={`li-${bIdx}-${iIdx}`} className="flex items-start gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="mt-[0.5rem] size-1.5 shrink-0 rounded-full bg-gradient-to-br from-violet-500 to-sky-400"
+                  />
+                  <span className="min-w-0 flex-1">
+                    {renderInline(item, `ul-${bIdx}-${iIdx}`)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          );
+        }
+
+        if (block.type === "ol") {
+          return (
+            <ol key={`b-${bIdx}`} className="space-y-1.5 pl-0.5">
+              {block.items.map((item, iIdx) => (
+                <li key={`ol-${bIdx}-${iIdx}`} className="flex items-start gap-2">
+                  <span className="mt-0.5 grid size-4.5 shrink-0 place-items-center rounded-md bg-violet-500/12 font-mono text-[0.65rem] font-bold text-violet-700 dark:bg-violet-400/15 dark:text-violet-200">
+                    {iIdx + 1}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    {renderInline(item, `ol-${bIdx}-${iIdx}`)}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          );
+        }
+
+        return (
+          <p key={`b-${bIdx}`} className="break-words">
+            {block.lines.map((l, lIdx) => (
+              <span key={`p-${bIdx}-${lIdx}`}>
+                {lIdx > 0 ? <br /> : null}
+                {renderInline(l, `p-${bIdx}-${lIdx}`)}
+              </span>
+            ))}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
 function TypingDots() {
   return (
     <div className="flex items-center gap-1 px-1 py-1" aria-label="Typing">
@@ -255,6 +461,7 @@ export function ChetanChatWidget() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const fabRef = useRef<HTMLButtonElement>(null);
+  const headerBuddyRef = useRef<HTMLButtonElement>(null);
   const winkTimerRef = useRef<number | null>(null);
 
   const projectsQ = useEntries("project");
@@ -326,12 +533,8 @@ export function ChetanChatWidget() {
     };
   }, []);
 
-  // Gentle eye tracking toward pointer on desktop devices
+  // Live full-screen eye tracking toward pointer (both closed launcher & open header mascot)
   useEffect(() => {
-    if (open) {
-      setEyeOffset({ x: 0, y: 0 });
-      return;
-    }
     const finePointer = window.matchMedia?.("(pointer: fine)").matches ?? false;
     if (!finePointer) return;
 
@@ -340,7 +543,7 @@ export function ChetanChatWidget() {
       if (raf) return;
       raf = window.requestAnimationFrame(() => {
         raf = 0;
-        const el = fabRef.current;
+        const el = open ? headerBuddyRef.current : fabRef.current;
         if (!el) return;
         const rect = el.getBoundingClientRect();
         const cx = rect.left + rect.width / 2;
@@ -348,21 +551,25 @@ export function ChetanChatWidget() {
         const dx = e.clientX - cx;
         const dy = e.clientY - cy;
         const dist = Math.hypot(dx, dy);
-        if (dist < 1 || dist > 380) {
+        if (dist < 1) {
           setEyeOffset({ x: 0, y: 0 });
           return;
         }
-        const strength = Math.min(1, dist / 140);
+        const strength = Math.min(1, dist / 85);
         setEyeOffset({
-          x: (dx / dist) * 3.1 * strength,
-          y: (dy / dist) * 2.3 * strength,
+          x: (dx / dist) * 3.4 * strength,
+          y: (dy / dist) * 2.5 * strength,
         });
       });
     };
 
+    const onLeave = () => setEyeOffset({ x: 0, y: 0 });
+
     window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("pointerleave", onLeave);
     return () => {
       window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerleave", onLeave);
       if (raf) window.cancelAnimationFrame(raf);
     };
   }, [open]);
@@ -470,11 +677,16 @@ export function ChetanChatWidget() {
           <motion.section
             role="dialog"
             aria-label="Chetan AI Assistant"
+            data-lenis-prevent=""
+            data-lenis-prevent-wheel=""
+            data-lenis-prevent-touch=""
+            onWheel={(e) => e.stopPropagation()}
+            onTouchMove={(e) => e.stopPropagation()}
             initial={{ opacity: 0, y: 16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.96 }}
             transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed inset-x-3 bottom-20 z-[90] flex max-h-[72dvh] flex-col overflow-hidden rounded-[1.35rem] border border-violet-500/25 bg-white/95 shadow-[0_24px_60px_-18px_rgba(15,23,42,0.28)] backdrop-blur-xl sm:inset-x-auto sm:bottom-22 sm:left-6 sm:h-[31rem] sm:w-[23.5rem] dark:border-white/14 dark:bg-[#11101d]/95 dark:shadow-[0_28px_70px_-16px_rgba(0,0,0,0.82),0_0_32px_-12px_rgba(139,92,246,0.3)]"
+            className="fixed inset-x-3 bottom-20 z-[90] flex max-h-[72dvh] flex-col overflow-hidden overscroll-contain rounded-[1.35rem] border border-violet-500/25 bg-white/95 shadow-[0_24px_60px_-18px_rgba(15,23,42,0.28)] backdrop-blur-xl sm:inset-x-auto sm:bottom-22 sm:left-6 sm:h-[31rem] sm:w-[24rem] dark:border-white/14 dark:bg-[#11101d]/95 dark:shadow-[0_28px_70px_-16px_rgba(0,0,0,0.82),0_0_32px_-12px_rgba(139,92,246,0.3)]"
           >
             {/* Top twilight hairline */}
             <span
@@ -486,6 +698,7 @@ export function ChetanChatWidget() {
             <div className="flex items-center justify-between gap-2 border-b border-ink/10 px-4 py-3 dark:border-white/10">
               <div className="flex min-w-0 items-center gap-2.5">
                 <button
+                  ref={headerBuddyRef}
                   type="button"
                   onClick={triggerExcited}
                   aria-label="Chetan AI mascot"
@@ -493,6 +706,7 @@ export function ChetanChatWidget() {
                 >
                   <ChatBuddy
                     size={34}
+                    eyeOffset={eyeOffset}
                     blinking={blinking}
                     excited={excited}
                     thinking={busy}
@@ -532,10 +746,15 @@ export function ChetanChatWidget() {
               </div>
             </div>
 
-            {/* Messages */}
+            {/* Messages (isolated from page Lenis / scroll chaining + sleek thin scrollbar) */}
             <div
               ref={scrollRef}
-              className="flex-1 space-y-3 overflow-y-auto px-4 py-3.5"
+              data-lenis-prevent=""
+              data-lenis-prevent-wheel=""
+              data-lenis-prevent-touch=""
+              onWheel={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
+              className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3.5 [scrollbar-width:thin] [scrollbar-color:rgba(139,92,246,0.35)_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-violet-500/30 hover:[&::-webkit-scrollbar-thumb]:bg-violet-500/50"
             >
               {messages.map((m) => {
                 const isUser = m.role === "user";
@@ -549,13 +768,13 @@ export function ChetanChatWidget() {
                   >
                     <div
                       className={cn(
-                        "max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-[0.84rem] leading-relaxed",
+                        "break-words rounded-2xl px-3.5 py-2.5",
                         isUser
-                          ? "rounded-br-sm bg-gradient-to-br from-violet-600 to-indigo-600 text-white shadow-sm"
-                          : "rounded-bl-sm border border-ink/8 bg-paper-tint text-ink dark:border-white/10 dark:bg-white/[0.06]"
+                          ? "max-w-[82%] whitespace-pre-wrap rounded-br-sm bg-gradient-to-br from-violet-600 to-indigo-600 text-[0.84rem] leading-relaxed text-white shadow-sm"
+                          : "max-w-[92%] rounded-bl-sm border border-ink/8 bg-paper-tint/90 text-ink shadow-[0_2px_10px_-6px_rgba(15,23,42,0.12)] dark:border-white/10 dark:bg-white/[0.06]"
                       )}
                     >
-                      {m.content}
+                      {isUser ? m.content : <RichMessage content={m.content} />}
                     </div>
                   </div>
                 );
