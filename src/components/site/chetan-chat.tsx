@@ -14,6 +14,9 @@ const CHAT_ENDPOINT =
   (import.meta.env["VITE_CHAT_API_URL"] as string | undefined)?.trim() ||
   "/api/chat";
 
+const BREAK_MESSAGE =
+  "Abhi main thoda break par hoon ☕ Thodi der baad milte hain!";
+
 const STARTER_PROMPTS = [
   "Chetan ke projects batao",
   "Tech stack kya hai?",
@@ -655,9 +658,7 @@ export function ChetanChatWidget() {
           {
             id: `e-${Date.now()}`,
             role: "assistant",
-            content:
-              data.error ||
-              "Abhi main thoda break par hoon 😊 Thodi der baad try karein, ya seedha contact.chetanprajapat@gmail.com par Chetan ko message kar sakte hain!",
+            content: data.error || BREAK_MESSAGE,
           },
         ]);
         return;
@@ -671,17 +672,13 @@ export function ChetanChatWidget() {
           content: replyText,
         },
       ]);
-    } catch (err) {
-      const timedOut =
-        err instanceof DOMException && err.name === "AbortError";
+    } catch {
       setMessages((prev) => [
         ...prev,
         {
           id: `e-${Date.now()}`,
           role: "assistant",
-          content: timedOut
-            ? "Abhi main thoda break par hoon 😊 Ek baar phir try karein!"
-            : "Abhi main thoda break par hoon 😊 Thodi der baad try karein, ya contact.chetanprajapat@gmail.com par message kar sakte hain!",
+          content: BREAK_MESSAGE,
         },
       ]);
     } finally {
