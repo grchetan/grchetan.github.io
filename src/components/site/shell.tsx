@@ -6,6 +6,7 @@ import { Footer } from "@/components/site/contact";
 import { AuroraBackground, CustomCursor, DotGrid } from "@/components/site/effects";
 import { CommandMenu, Navbar } from "@/components/site/nav";
 import { VersionWatcher } from "@/components/site/version-watcher";
+import { ChetanChatWidget } from "@/components/site/chetan-chat";
 import { trackVisit } from "@/lib/content";
 import { MotionPreferenceProvider, useMotionPreference } from "@/hooks/use-motion-preference";
 
@@ -30,6 +31,7 @@ function SiteShellInner({ children }: { children: ReactNode }) {
       <Navbar onOpenCommand={() => setCmdOpen(true)} />
       <CommandMenu open={cmdOpen} setOpen={setCmdOpen} />
       <FloatingActions />
+      {!path.startsWith("/admin") ? <ChetanChatWidget /> : null}
 
       <motion.main
         key={path}

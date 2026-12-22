@@ -50,6 +50,7 @@ import { CredentialsManager } from "@/components/site/credentials-editor";
 import { BlogManager } from "@/components/site/blog-editor";
 import { ArcadeControlManager } from "@/components/site/arcade-control";
 import { RaceControlManager } from "@/components/site/race-control";
+import { AdminCopilot } from "@/components/site/admin-copilot";
 import { useTheme } from "@/components/site/chrome";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { allEntries, type Entry } from "@/data/catalog";
@@ -98,7 +99,8 @@ type Tab =
   | "credentials"
   | "resume"
   | "inbox"
-  | "traffic";
+  | "traffic"
+  | "copilot";
 
 function formatBytes(bytes?: number) {
   if (!bytes) return "0 B";
@@ -3241,6 +3243,12 @@ const NAV_GROUPS: NavGroup[] = [
       { id: "traffic", label: "Traffic", hint: "Visitors", icon: BarChart3 },
     ],
   },
+  {
+    group: "Assistant",
+    items: [
+      { id: "copilot", label: "AI Copilot", hint: "Insights & drafts", icon: Sparkles },
+    ],
+  },
 ];
 
 const ALL_TABS = NAV_GROUPS.flatMap((g) => g.items);
@@ -3785,6 +3793,15 @@ function AdminPage() {
             {tab === "traffic" ? (
               <ErrorBoundary>
                 <TrafficPanel onViewsLoaded={setTotalViews} />
+              </ErrorBoundary>
+            ) : null}
+            {tab === "copilot" ? (
+              <ErrorBoundary>
+                <AdminCopilot
+                  entrySummary={entrySummary}
+                  unreadMessages={unreadMessages}
+                  totalViews={totalViews}
+                />
               </ErrorBoundary>
             ) : null}
           </div>
