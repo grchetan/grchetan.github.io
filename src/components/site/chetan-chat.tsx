@@ -34,9 +34,19 @@ const BUDGET_OPTIONS = [
   "Discuss on call",
 ] as const;
 
-const CHAT_ENDPOINT =
-  (import.meta.env["VITE_CHAT_API_URL"] as string | undefined)?.trim() ||
-  "/api/chat";
+function resolveChatEndpoint(): string {
+  const env = (import.meta.env["VITE_CHAT_API_URL"] as string | undefined)?.trim();
+  if (env) return env;
+  if (
+    typeof window !== "undefined" &&
+    /\.github\.io$/i.test(window.location.hostname)
+  ) {
+    return "https://chetanprajapat.in/api/chat";
+  }
+  return "/api/chat";
+}
+
+const CHAT_ENDPOINT = resolveChatEndpoint();
 
 const BREAK_MESSAGE =
   "Abhi main thoda break par hoon ☕ Thodi der baad milte hain!";
