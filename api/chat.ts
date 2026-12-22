@@ -37,16 +37,21 @@ interface VercelRes {
 }
 
 const ADMIN_EMAILS = ["chetanprajapat340@gmail.com"];
+// Fastest low-latency free-tier models first (Flash-Lite skips heavy reasoning delay)
 const PREFERRED_MODELS = [
+  "gemini-flash-lite-latest",
+  "gemini-3.5-flash-lite",
   "gemini-flash-latest",
   "gemini-3.8-flash",
-  "gemini-3.5-flash-lite",
-  "gemini-flash-lite-latest",
   "gemini-2.5-flash",
 ] as const;
 
-// Caches the last working model on a warm serverless instance to avoid extra lookups
+const TOTAL_BUDGET_MS = 8500;
+const PER_MODEL_TIMEOUT_MS = 4200;
+
+// Caches on warm serverless instance to avoid repeat discovery/404 latency
 let cachedWorkingModel: string | null = null;
+let cachedDiscoveredModels: string[] | null = null;
 
 const ALLOWED_ORIGIN_PATTERNS = [
   /^https:\/\/(www\.)?chetanprajapat\.in$/i,
@@ -212,14 +217,33 @@ async function verifyAdminIdToken(idToken: string): Promise<string | null> {
   }
 }
 
-async function discoverActiveFlashModels(apiKey: string): Promise<string[]> {
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(500, timeoutMs));
   try {
-    const resp = await fetch(
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function discoverActiveFlashModels(
+  apiKey: string,
+  timeoutMs: number
+): Promise<string[]> {
+  if (cachedDiscoveredModels) return cachedDiscoveredModels;
+  try {
+    const resp = await fetchWithTimeout(
       "https://generativelanguage.googleapis.com/v1beta/models",
       {
         method: "GET",
         headers: { "x-goog-api-key": apiKey },
-      }
+      },
+      timeoutMs
     );
     if (!resp.ok) return [];
     const data = (await resp.json()) as {
@@ -241,10 +265,14 @@ async function discoverActiveFlashModels(apiKey: string): Promise<string[]> {
       )
       .map((m) => (m.name ?? "").replace(/^models\//, ""));
 
-    // Prefer flash text models first, then anything else usable
-    const flashFirst = candidates.filter((n) => /flash/i.test(n));
+    // Fastest first: flash-lite -> flash -> others
+    const liteFirst = candidates.filter((n) => /flash-lite/i.test(n));
+    const flashNext = candidates.filter(
+      (n) => /flash/i.test(n) && !/flash-lite/i.test(n)
+    );
     const others = candidates.filter((n) => !/flash/i.test(n));
-    return [...flashFirst, ...others].slice(0, 6);
+    cachedDiscoveredModels = [...liteFirst, ...flashNext, ...others].slice(0, 5);
+    return cachedDiscoveredModels;
   } catch (err) {
     console.error("[api/chat] model discovery failed:", err);
     return [];
@@ -256,10 +284,21 @@ async function generateWithModel(
   model: string,
   systemInstruction: string,
   contents: Array<{ role: string; parts: Array<{ text: string }> }>,
-  temperature: number
+  temperature: number,
+  maxOutputTokens: number,
+  disableThinking: boolean,
+  timeoutMs: number
 ): Promise<{ text?: string; status: number; error?: string; fatal?: boolean }> {
-  try {
-    const resp = await fetch(
+  const send = async (useZeroThinking: boolean) => {
+    const generationConfig: Record<string, unknown> = {
+      temperature,
+      maxOutputTokens,
+      topP: 0.9,
+    };
+    if (useZeroThinking && !/flash-lite/i.test(model)) {
+      generationConfig["thinkingConfig"] = { thinkingBudget: 0 };
+    }
+    return fetchWithTimeout(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       {
         method: "POST",
@@ -272,14 +311,36 @@ async function generateWithModel(
             parts: [{ text: systemInstruction }],
           },
           contents,
-          generationConfig: {
-            temperature,
-            maxOutputTokens: 700,
-            topP: 0.9,
-          },
+          generationConfig,
         }),
-      }
+      },
+      timeoutMs
     );
+  };
+
+  try {
+    let resp = await send(disableThinking);
+
+    // Some models reject thinkingConfig with HTTP 400 — retry cleanly without it once
+    if (resp.status === 400 && disableThinking && !/flash-lite/i.test(model)) {
+      const checkPayload = await resp.text().catch(() => "");
+      if (/thinking/i.test(checkPayload)) {
+        resp = await send(false);
+      } else {
+        console.error(
+          `[api/chat] ${model} failed (400):`,
+          checkPayload.slice(0, 300)
+        );
+        if (/API_KEY_INVALID|invalid/i.test(checkPayload)) {
+          return {
+            status: 401,
+            error: "Assistant authentication failed.",
+            fatal: true,
+          };
+        }
+        return { status: 400, error: "Assistant is temporarily unavailable." };
+      }
+    }
 
     if (resp.status === 404 || resp.status === 403 || resp.status === 400) {
       const errPayload = await resp.text().catch(() => "");
@@ -287,7 +348,6 @@ async function generateWithModel(
         `[api/chat] ${model} failed (${resp.status}):`,
         errPayload.slice(0, 300)
       );
-      // Auth/billing/key errors are fatal; 404/unsupported model should fall back
       if (resp.status === 400 && /API_KEY_INVALID|invalid/i.test(errPayload)) {
         return {
           status: 401,
@@ -323,20 +383,22 @@ async function generateWithModel(
 
     const data = (await resp.json()) as {
       candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
+        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
       }>;
     };
+    // Skip any internal thought parts if present
     const text =
       data.candidates?.[0]?.content?.parts
-        ?.map((p) => p.text ?? "")
+        ?.filter((p) => !p.thought)
+        .map((p) => p.text ?? "")
         .join("")
         .trim() ?? "";
 
     if (text) return { text, status: 200 };
     return { status: 502, error: "Assistant returned an empty reply." };
   } catch (err) {
-    console.error(`[api/chat] network error (${model}):`, err);
-    return { status: 503, error: "Network error while contacting assistant." };
+    console.error(`[api/chat] timeout/network error (${model}):`, err);
+    return { status: 504, error: "Assistant took too long to respond." };
   }
 }
 
@@ -344,13 +406,16 @@ async function callGemini(
   apiKey: string,
   systemInstruction: string,
   messages: IncomingMessage[],
-  temperature: number
+  temperature: number,
+  isPublic: boolean
 ): Promise<{ text?: string; status: number; error?: string }> {
   const contents = messages.map((m) => ({
     role: m.role === "assistant" ? "model" : "user",
     parts: [{ text: m.content.slice(0, 2000) }],
   }));
 
+  const deadline = Date.now() + TOTAL_BUDGET_MS;
+  const maxOutputTokens = isPublic ? 320 : 700;
   const envModel = process.env["GEMINI_MODEL"]?.trim();
   const initialQueue = Array.from(
     new Set(
@@ -364,12 +429,17 @@ async function callGemini(
   let lastError = "Assistant is temporarily unavailable.";
 
   for (const model of initialQueue) {
+    const remaining = deadline - Date.now();
+    if (remaining < 900) break;
     const attempt = await generateWithModel(
       apiKey,
       model,
       systemInstruction,
       contents,
-      temperature
+      temperature,
+      maxOutputTokens,
+      isPublic,
+      Math.min(PER_MODEL_TIMEOUT_MS, remaining)
     );
     if (attempt.text) {
       cachedWorkingModel = model;
@@ -380,25 +450,33 @@ async function callGemini(
     if (attempt.fatal) return attempt;
   }
 
-  // Fallback: dynamically list active models available to this API key
-  const discovered = (await discoverActiveFlashModels(apiKey)).filter(
-    (m) => !initialQueue.includes(m)
-  );
-  for (const model of discovered) {
-    const attempt = await generateWithModel(
-      apiKey,
-      model,
-      systemInstruction,
-      contents,
-      temperature
-    );
-    if (attempt.text) {
-      cachedWorkingModel = model;
-      return attempt;
+  // Fallback: dynamically list active models if budget remains
+  const discoveryRemaining = deadline - Date.now();
+  if (discoveryRemaining > 1800) {
+    const discovered = (
+      await discoverActiveFlashModels(apiKey, Math.min(2500, discoveryRemaining - 900))
+    ).filter((m) => !initialQueue.includes(m));
+    for (const model of discovered) {
+      const remaining = deadline - Date.now();
+      if (remaining < 900) break;
+      const attempt = await generateWithModel(
+        apiKey,
+        model,
+        systemInstruction,
+        contents,
+        temperature,
+        maxOutputTokens,
+        isPublic,
+        Math.min(PER_MODEL_TIMEOUT_MS, remaining)
+      );
+      if (attempt.text) {
+        cachedWorkingModel = model;
+        return attempt;
+      }
+      lastStatus = attempt.status;
+      lastError = attempt.error ?? lastError;
+      if (attempt.fatal) return attempt;
     }
-    lastStatus = attempt.status;
-    lastError = attempt.error ?? lastError;
-    if (attempt.fatal) return attempt;
   }
 
   return { status: lastStatus, error: lastError };
@@ -495,7 +573,8 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     apiKey,
     systemInstruction,
     messages,
-    mode === "admin" ? 0.5 : 0.65
+    mode === "admin" ? 0.5 : 0.65,
+    mode === "public"
   );
 
   if (!result.text) {
