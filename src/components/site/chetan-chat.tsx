@@ -1,14 +1,38 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { RotateCcw, Send, X } from "lucide-react";
-import { useEntries } from "@/lib/content";
+import { CheckCircle2, Loader2, RotateCcw, Send, X } from "lucide-react";
+import { submitMessage, useEntries } from "@/lib/content";
+import { isFirebaseConfigured } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 
 type ChatMsg = {
   id: string;
   role: "user" | "assistant";
   content: string;
+  showLeadForm?: boolean;
 };
+
+const LEAD_INTENT_RE =
+  /\b(website\s*(?:banw|bana|build|chahiye|need|want|develop)|web\s*app\s*(?:banw|bana|build|chahiye|need)|app\s*(?:banw|bana|build|chahiye|need)|landing\s*page|ecommerce|e-commerce|dashboard\s*(?:banw|bana|chahiye)|hire|freelance|quote|pricing|price|cost|budget|project\s*(?:discuss|start|karna|chahiye)|collab|contact\s*form|book\s*call|get\s*in\s*touch|reach\s*out|work\s*with\s*chetan)\b/i;
+
+const PROJECT_TYPES = [
+  "Website Development",
+  "Full Stack Web App",
+  "Landing Page",
+  "Business Website",
+  "Admin Dashboard",
+  "Website Redesign",
+  "Hiring / Full-Time Role",
+  "Other",
+] as const;
+
+const BUDGET_OPTIONS = [
+  "Under ₹15k",
+  "₹15k – ₹35k",
+  "₹35k – ₹75k",
+  "₹75k+",
+  "Discuss on call",
+] as const;
 
 const CHAT_ENDPOINT =
   (import.meta.env["VITE_CHAT_API_URL"] as string | undefined)?.trim() ||
@@ -18,17 +42,17 @@ const BREAK_MESSAGE =
   "Abhi main thoda break par hoon ☕ Thodi der baad milte hain!";
 
 const STARTER_PROMPTS = [
+  "Website banwani hai",
   "Chetan ke projects batao",
   "Tech stack kya hai?",
-  "Freelance hire karna hai",
-  "Contact kaise karu?",
+  "Hire / Contact info",
 ];
 
 const WELCOME_MESSAGE: ChatMsg = {
   id: "welcome",
   role: "assistant",
   content:
-    "Hi! Main Chetan AI hoon 👋 Aap mujhse Chetan Prajapat ke projects, apps, skills, freelance services ya hiring ke baare me kuch bhi pooch sakte hain.",
+    "Hello! Main **Chetan AI** hoon, **Chetan Prajapat** ka portfolio assistant. Aap mujhse unke **projects**, **skills**, **freelance services**, ya **hiring** ke baare me poochh sakte hain.",
 };
 
 const HOVER_GREETINGS = [
@@ -462,6 +486,216 @@ function RichMessage({ content }: { content: string }) {
   );
 }
 
+function LeadCaptureCard({
+  onSubmitted,
+  onDismiss,
+}: {
+  onSubmitted: (name: string) => void;
+  onDismiss: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [projectType, setProjectType] = useState<string>(PROJECT_TYPES[0]);
+  const [budget, setBudget] = useState("");
+  const [details, setDetails] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [doneName, setDoneName] = useState<string | null>(null);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    const cleanName = name.trim();
+    const cleanEmail = email.trim();
+    const cleanPhone = phone.trim();
+    const cleanDetails = details.trim();
+
+    if (!cleanName || cleanName.length < 2) {
+      setErrMsg("Please enter your name.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErrMsg("Please enter a valid email address.");
+      return;
+    }
+    if (!cleanDetails || cleanDetails.length < 5) {
+      setErrMsg("Please share a brief idea about your project.");
+      return;
+    }
+
+    setErrMsg(null);
+    setSubmitting(true);
+    try {
+      if (!isFirebaseConfigured) {
+        setErrMsg("Form offline hai — please email contact.chetanprajapat@gmail.com.");
+        return;
+      }
+
+      const payload: {
+        name: string;
+        email: string;
+        phone?: string;
+        purpose: string;
+        budget?: string;
+        message: string;
+      } = {
+        name: cleanName,
+        email: cleanEmail,
+        purpose: `${projectType} (via Chetan AI)`,
+        message: cleanDetails,
+      };
+      if (cleanPhone) payload.phone = cleanPhone;
+      if (budget) payload.budget = budget;
+
+      const ok = await submitMessage(payload);
+      if (!ok) {
+        setErrMsg("Submit nahi ho paaya — please use /contact or email directly.");
+        return;
+      }
+      setDoneName(cleanName);
+      onSubmitted(cleanName);
+    } catch {
+      setErrMsg("Submit failed — please try /contact or contact.chetanprajapat@gmail.com.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (doneName) {
+    return (
+      <div className="mt-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.08] p-3.5 text-[0.8rem] text-ink dark:border-emerald-400/30 dark:bg-emerald-500/10 dark:text-white">
+        <div className="flex items-start gap-2.5">
+          <CheckCircle2 className="mt-0.5 size-4.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <div className="min-w-0 space-y-1">
+            <p className="font-semibold">Inquiry received, {doneName}!</p>
+            <p className="text-[0.75rem] leading-relaxed text-ink-soft dark:text-white/75">
+              Aapki details directly Chetan ke admin inbox me save ho gayi hain. Wo jald hi aapse email/phone par contact karenge.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const fieldCls =
+    "w-full rounded-lg border border-ink/12 bg-white px-2.5 py-2 text-[0.82rem] sm:text-[0.76rem] text-ink outline-none transition-colors placeholder:text-ink-soft/55 focus:border-violet-500/70 dark:border-white/12 dark:bg-[#0e0c1a] dark:text-white dark:focus:border-violet-400/70";
+
+  return (
+    <form
+      onSubmit={(e) => void handleSubmit(e)}
+      className="mt-2 space-y-2 rounded-2xl border border-violet-500/25 bg-white/95 p-3 shadow-[0_8px_24px_-12px_rgba(99,102,241,0.22)] dark:border-violet-400/25 dark:bg-[#171528]/95"
+    >
+      <div className="flex items-center justify-between gap-2 pb-0.5">
+        <p className="text-[0.74rem] font-semibold tracking-tight text-violet-700 dark:text-violet-300">
+          Quick Project Inquiry
+        </p>
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="cursor-pointer rounded px-1.5 py-0.5 text-[0.68rem] text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink dark:hover:bg-white/10"
+        >
+          Hide
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <input
+          type="text"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Your name *"
+          maxLength={80}
+          className={fieldCls}
+        />
+        <input
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="Email address *"
+          maxLength={120}
+          className={fieldCls}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <input
+          type="tel"
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          placeholder="Phone / WhatsApp (opt.)"
+          maxLength={24}
+          className={fieldCls}
+        />
+        <select
+          value={projectType}
+          onChange={(e) => setProjectType(e.target.value)}
+          aria-label="Project type"
+          className={fieldCls}
+        >
+          {PROJECT_TYPES.map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <select
+        value={budget}
+        onChange={(e) => setBudget(e.target.value)}
+        aria-label="Estimated budget"
+        className={fieldCls}
+      >
+        <option value="">Budget range (optional)</option>
+        {BUDGET_OPTIONS.map((b) => (
+          <option key={b} value={b}>
+            {b}
+          </option>
+        ))}
+      </select>
+
+      <textarea
+        value={details}
+        onChange={(e) => setDetails(e.target.value)}
+        placeholder="Briefly describe your website, app, or role requirement… *"
+        rows={2}
+        maxLength={600}
+        className={cn(fieldCls, "resize-none")}
+      />
+
+      {errMsg ? (
+        <p className="text-[0.71rem] font-medium text-rose-600 dark:text-rose-400">
+          {errMsg}
+        </p>
+      ) : null}
+
+      <div className="flex items-center justify-between gap-2 pt-0.5">
+        <a
+          href="/contact"
+          className="text-[0.7rem] font-medium text-ink-soft underline decoration-ink/25 underline-offset-2 transition-colors hover:text-ink dark:text-white/65 dark:hover:text-white"
+        >
+          Full /contact form
+        </a>
+        <button
+          type="submit"
+          disabled={submitting}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-600 via-indigo-600 to-sky-500 px-3 py-1.5 text-[0.74rem] font-semibold text-white shadow-xs transition-all hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {submitting ? (
+            <>
+              <Loader2 className="size-3.5 animate-spin" /> Sending…
+            </>
+          ) : (
+            <>
+              <Send className="size-3" /> Send Inquiry
+            </>
+          )}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function TypingDots() {
   return (
     <div className="flex items-center gap-1 px-1 py-1" aria-label="Typing">
@@ -648,9 +882,11 @@ export function ChetanChatWidget() {
 
       const data = (await resp.json().catch(() => ({}))) as {
         reply?: string;
+        openLeadForm?: boolean;
         error?: string;
       };
 
+      const wantLeadForm = Boolean(data.openLeadForm) || LEAD_INTENT_RE.test(text);
       const replyText = data.reply;
       if (!resp.ok || !replyText) {
         setMessages((prev) => [
@@ -659,6 +895,7 @@ export function ChetanChatWidget() {
             id: `e-${Date.now()}`,
             role: "assistant",
             content: data.error || BREAK_MESSAGE,
+            ...(wantLeadForm ? { showLeadForm: true } : {}),
           },
         ]);
         return;
@@ -670,15 +907,20 @@ export function ChetanChatWidget() {
           id: `a-${Date.now()}`,
           role: "assistant",
           content: replyText,
+          ...(wantLeadForm ? { showLeadForm: true } : {}),
         },
       ]);
     } catch {
+      const wantLeadForm = LEAD_INTENT_RE.test(text);
       setMessages((prev) => [
         ...prev,
         {
           id: `e-${Date.now()}`,
           role: "assistant",
-          content: BREAK_MESSAGE,
+          content: wantLeadForm
+            ? "Aap neeche diya gaya **Quick Project Inquiry** form fill kar dijiye — aapki details seedha Chetan ke inbox me save ho jayengi, ya email karein: contact.chetanprajapat@gmail.com"
+            : BREAK_MESSAGE,
+          ...(wantLeadForm ? { showLeadForm: true } : {}),
         },
       ]);
     } finally {
@@ -787,8 +1029,8 @@ export function ChetanChatWidget() {
                   <div
                     key={m.id}
                     className={cn(
-                      "flex",
-                      isUser ? "justify-end" : "justify-start"
+                      "flex flex-col",
+                      isUser ? "items-end" : "items-start"
                     )}
                   >
                     <div
@@ -801,6 +1043,35 @@ export function ChetanChatWidget() {
                     >
                       {isUser ? m.content : <RichMessage content={m.content} />}
                     </div>
+                    {!isUser && m.showLeadForm ? (
+                      <div className="w-full max-w-[96%]">
+                        <LeadCaptureCard
+                          onDismiss={() =>
+                            setMessages((prev) =>
+                              prev.map((item) =>
+                                item.id === m.id
+                                  ? {
+                                      id: item.id,
+                                      role: item.role,
+                                      content: item.content,
+                                    }
+                                  : item
+                              )
+                            )
+                          }
+                          onSubmitted={(leadName) =>
+                            setMessages((prev) => [
+                              ...prev,
+                              {
+                                id: `lead-ok-${Date.now()}`,
+                                role: "assistant",
+                                content: `Thank you **${leadName}**! Aapki project inquiry Chetan ke inbox me pahunch gayi hai. Agar koi urgent update ho to direct email karein: contact.chetanprajapat@gmail.com`,
+                              },
+                            ])
+                          }
+                        />
+                      </div>
+                    ) : null}
                   </div>
                 );
               })}
