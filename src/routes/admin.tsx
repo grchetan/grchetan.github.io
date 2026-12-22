@@ -628,6 +628,10 @@ function ContentManager({
   const [uploadProgress, setUploadProgress] = useState<UploadProgressInfo | null>(
     null
   );
+  const [uploadBatch, setUploadBatch] = useState<{
+    index: number;
+    total: number;
+  } | null>(null);
   const [imageMetadata, setImageMetadata] = useState<
     Record<string, { originalSize: number; compressedSize: number }>
   >({});
@@ -728,8 +732,10 @@ function ContentManager({
     uploadCancelledRef.current = false;
     try {
       const urls: string[] = [];
-      for (const file of list) {
+      for (let idx = 0; idx < list.length; idx++) {
+        const file = list[idx]!;
         if (uploadCancelledRef.current) break;
+        setUploadBatch({ index: idx + 1, total: list.length });
         let lastInfo: UploadProgressInfo | null = null;
         const url = await uploadImageWithProgress(file, form.kind, (info) => {
           if (uploadCancelledRef.current) return;
@@ -768,6 +774,7 @@ function ContentManager({
     } finally {
       setUploading(false);
       setUploadProgress(null);
+      setUploadBatch(null);
     }
   }
 
@@ -1359,108 +1366,255 @@ function ContentManager({
             hint="Drag & drop files, browse computer, or paste an image URL. First image acts as cover."
             done={form.images.length > 0}
           >
-            {/* Working Drag-and-Drop Zone */}
-            <label
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragOver(true);
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragOver(false);
-                if (!uploading) void addImages(e.dataTransfer.files);
-              }}
-              className={cn(
-                "grid cursor-pointer place-items-center rounded-xl border-2 border-dashed px-5 py-6 text-center transition-all",
-                dragOver
-                  ? "border-chrome-2 bg-chrome-2/10 scale-[1.01]"
-                  : "border-ink/20 bg-paper hover:border-chrome-2/60"
-              )}
-            >
-              {uploading ? (
-                <div className="w-full max-w-xs space-y-2 py-1">
-                  <div className="flex items-center justify-center gap-2 text-ink">
-                    <RefreshCw className="size-4 animate-spin text-chrome-2" />
-                    <span className="text-[0.9rem] font-medium">
-                      {uploadProgress?.stage === "compressing"
-                        ? "Compressing to WebP…"
-                        : `Uploading ${uploadProgress?.progress || 0}%`}
-                    </span>
-                  </div>
+            {/* Working Drag-and-Drop Zone & Responsive Animated Uploader */}
+            {uploading ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="relative overflow-hidden rounded-2xl border border-chrome-2/35 bg-gradient-to-br from-chrome-2/[0.06] via-paper to-chrome-3/[0.06] p-4 shadow-sm sm:p-5 dark:from-chrome-2/[0.12] dark:via-[#141222] dark:to-chrome-3/[0.08]"
+              >
+                {/* Top animated status accent line */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-violet-500 via-fuchsia-400 to-sky-400"
+                />
 
-                  {uploadProgress ? (
-                    <div className="space-y-1">
-                      <div className="flex justify-between font-mono text-[0.7rem] text-ink-soft">
-                        <span>
-                          {uploadProgress.originalSize
-                            ? `${formatBytes(uploadProgress.originalSize)} → ${formatBytes(
-                                uploadProgress.compressedSize ||
-                                  uploadProgress.totalBytes
-                              )}`
-                            : uploadProgress.fileName}
-                        </span>
-                        <span>
-                          {formatBytes(uploadProgress.bytesTransferred)} /{" "}
-                          {formatBytes(uploadProgress.totalBytes)}
+                {(() => {
+                  const stage = uploadProgress?.stage ?? "compressing";
+                  const pct = Math.max(
+                    0,
+                    Math.min(100, Math.round(uploadProgress?.progress ?? 8))
+                  );
+                  const isConnecting =
+                    stage === "uploading" &&
+                    (uploadProgress?.bytesTransferred ?? 0) === 0;
+                  const orig = uploadProgress?.originalSize ?? 0;
+                  const comp =
+                    uploadProgress?.compressedSize ||
+                    uploadProgress?.totalBytes ||
+                    0;
+                  const savedPct =
+                    orig > 0 && comp > 0 && comp < orig
+                      ? Math.round(((orig - comp) / orig) * 100)
+                      : 0;
+                  const stageLabel =
+                    stage === "compressing"
+                      ? "Optimizing to WebP…"
+                      : stage === "done"
+                        ? "Upload complete"
+                        : isConnecting
+                          ? "Preparing upload…"
+                          : "Uploading image…";
+
+                  const steps = [
+                    {
+                      label: "Optimize",
+                      active: stage === "compressing",
+                      done: stage === "uploading" || stage === "done",
+                    },
+                    {
+                      label: "Upload",
+                      active: stage === "uploading",
+                      done: stage === "done",
+                    },
+                    {
+                      label: "Ready",
+                      active: false,
+                      done: stage === "done",
+                    },
+                  ];
+
+                  return (
+                    <div className="space-y-3.5">
+                      {/* Header row: animated icon + stage text + live percentage */}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="relative grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-violet-500/18 to-sky-500/18 text-chrome-2 ring-1 ring-chrome-2/30">
+                            {stage === "done" ? (
+                              <Check className="size-4.5 text-emerald-500" strokeWidth={2.4} />
+                            ) : (
+                              <RefreshCw className="size-4 animate-spin" strokeWidth={2.2} />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <p className="text-[0.9rem] font-semibold leading-tight text-ink">
+                                {stageLabel}
+                              </p>
+                              {uploadBatch && uploadBatch.total > 1 ? (
+                                <span className="rounded-md bg-ink/[0.06] px-1.5 py-0.5 font-mono text-[0.62rem] font-semibold text-ink-soft">
+                                  {uploadBatch.index}/{uploadBatch.total}
+                                </span>
+                              ) : null}
+                            </div>
+                            <p className="mt-0.5 truncate font-mono text-[0.7rem] text-ink-soft">
+                              {uploadProgress?.fileName || "Processing selected image"}
+                            </p>
+                          </div>
+                        </div>
+
+                        <span className="shrink-0 font-mono text-[1rem] font-bold tabular-nums text-ink">
+                          {pct}%
                         </span>
                       </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-ink/10">
-                        <div
-                          className="h-full bg-gradient-to-r from-chrome-2 via-chrome-1 to-chrome-3 transition-all duration-300 ease-out"
-                          style={{ width: `${uploadProgress.progress}%` }}
-                        />
+
+                      {/* 3-Step Visual Progress Pills */}
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {steps.map((st) => (
+                          <div
+                            key={st.label}
+                            className={cn(
+                              "flex items-center justify-center gap-1 rounded-lg border px-2 py-1 text-[0.66rem] font-semibold transition-colors",
+                              st.done
+                                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                                : st.active
+                                  ? "border-chrome-2/40 bg-chrome-2/12 text-chrome-2"
+                                  : "border-ink/10 bg-ink/[0.02] text-ink-soft/70"
+                            )}
+                          >
+                            {st.done ? (
+                              <Check className="size-3 shrink-0" strokeWidth={2.4} />
+                            ) : (
+                              <span
+                                className={cn(
+                                  "size-1.5 shrink-0 rounded-full",
+                                  st.active
+                                    ? "bg-chrome-2 animate-pulse"
+                                    : "bg-ink-soft/35"
+                                )}
+                              />
+                            )}
+                            <span className="truncate">{st.label}</span>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* GPU-Smooth Shimmer Progress Bar */}
+                      <div className="space-y-1.5">
+                        <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-ink/10">
+                          <div
+                            className="relative h-full overflow-hidden rounded-full bg-gradient-to-r from-violet-600 via-indigo-500 to-sky-400 transition-[width] duration-300 ease-out"
+                            style={{ width: `${Math.max(6, pct)}%` }}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/45 to-transparent animate-[shimmer_1.4s_ease-in-out_infinite]"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Responsive size & transfer stats */}
+                        {uploadProgress ? (
+                          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[0.68rem] text-ink-soft">
+                            <span className="inline-flex flex-wrap items-center gap-1.5">
+                              {orig > 0 && comp > 0 ? (
+                                <>
+                                  <span>
+                                    {formatBytes(orig)} →{" "}
+                                    <strong className="font-semibold text-ink">
+                                      {formatBytes(comp)}
+                                    </strong>
+                                  </span>
+                                  {savedPct > 0 ? (
+                                    <span className="rounded bg-emerald-500/12 px-1.5 py-0.2 text-[0.62rem] font-bold text-emerald-700 dark:text-emerald-300">
+                                      -{savedPct}%
+                                    </span>
+                                  ) : null}
+                                </>
+                              ) : (
+                                <span>{formatBytes(uploadProgress.totalBytes)}</span>
+                              )}
+                            </span>
+
+                            <span className="tabular-nums">
+                              {isConnecting
+                                ? "Connecting…"
+                                : `${formatBytes(uploadProgress.bytesTransferred)} / ${formatBytes(uploadProgress.totalBytes)}`}
+                            </span>
+                          </div>
+                        ) : null}
+                      </div>
+
+                      {/* Footer Cancel Action */}
+                      <div className="flex items-center justify-end border-t border-ink/8 pt-2.5 dark:border-white/8">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            uploadCancelledRef.current = true;
+                            setUploading(false);
+                            setUploadProgress(null);
+                            setUploadBatch(null);
+                          }}
+                          className="inline-flex min-h-[34px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-destructive/35 bg-destructive/10 px-3.5 py-1.5 text-[0.72rem] font-semibold text-destructive transition-colors hover:bg-destructive/18 sm:w-auto"
+                        >
+                          <X className="size-3.5" strokeWidth={2} /> Cancel upload
+                        </button>
                       </div>
                     </div>
-                  ) : null}
-
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      e.preventDefault();
-                      uploadCancelledRef.current = true;
-                      setUploading(false);
-                      setUploadProgress(null);
-                    }}
-                    className="mt-2 inline-flex items-center gap-1 rounded-full border border-destructive/40 bg-destructive/10 px-3 py-1 text-[0.7rem] font-semibold uppercase tracking-wider text-destructive hover:bg-destructive/20"
-                  >
-                    <X className="size-3" /> Cancel
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <ImagePlus
-                    className="size-6 text-chrome-2"
-                    strokeWidth={1.6}
-                  />
-                  <span className="mt-2.5 text-[0.92rem] font-medium text-ink">
-                    {dragOver
-                      ? "Drop images here to upload"
-                      : "Drop images here or click to browse"}
-                  </span>
-                  <span className="caption mt-1">
-                    Auto-converts PNG/JPG to optimized WebP
-                  </span>
-                </>
-              )}
-              <input
-                type="file"
-                accept="image/*"
-                multiple
-                disabled={uploading}
-                onChange={(e) => {
-                  void addImages(e.target.files);
-                  e.target.value = "";
+                  );
+                })()}
+              </div>
+            ) : (
+              <label
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOver(true);
                 }}
-                className="hidden"
-              />
-            </label>
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOver(false);
+                  void addImages(e.dataTransfer.files);
+                }}
+                className={cn(
+                  "group grid cursor-pointer place-items-center rounded-2xl border-2 border-dashed px-4 py-6 text-center transition-all duration-200 sm:px-6 sm:py-7",
+                  dragOver
+                    ? "border-chrome-2 bg-chrome-2/10 ring-4 ring-chrome-2/15"
+                    : "border-ink/18 bg-paper hover:border-chrome-2/60 hover:bg-chrome-2/[0.03]"
+                )}
+              >
+                <span className="grid size-11 place-items-center rounded-xl bg-chrome-2/10 text-chrome-2 ring-1 ring-chrome-2/20 transition-transform duration-200 group-hover:scale-105">
+                  <ImagePlus className="size-5" strokeWidth={1.7} />
+                </span>
+                <span className="mt-3 text-[0.92rem] font-semibold text-ink">
+                  {dragOver
+                    ? "Drop images here to upload"
+                    : "Drop images here or click to browse"}
+                </span>
+                <span className="mt-1 text-[0.76rem] text-ink-soft">
+                  Auto-optimizes images to fast WebP before saving
+                </span>
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+                  {["PNG", "JPG", "WebP", "Multi-upload"].map((badge) => (
+                    <span
+                      key={badge}
+                      className="rounded-md border border-ink/10 bg-paper-tint px-2 py-0.5 font-mono text-[0.62rem] font-semibold uppercase tracking-wider text-ink-soft"
+                    >
+                      {badge}
+                    </span>
+                  ))}
+                </div>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={(e) => {
+                    void addImages(e.target.files);
+                    e.target.value = "";
+                  }}
+                  className="hidden"
+                />
+              </label>
+            )}
 
-            {/* Quick External Image URL Bar */}
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <Link2 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-ink-soft" />
+            {/* Responsive External Image URL Bar (fixed icon overlap via !pl-10) */}
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="relative min-w-0 flex-1">
+                <Link2
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-ink-soft/75"
+                  strokeWidth={1.8}
+                />
                 <input
                   type="url"
                   value={urlInput}
@@ -1472,15 +1626,15 @@ function ContentManager({
                     }
                   }}
                   placeholder="Or paste an image URL (https://…)"
-                  className={cn(input, "!mt-0 pl-9 text-[0.82rem]")}
+                  className={cn(input, "!mt-0 !pl-10 !pr-3 text-[0.84rem]")}
                 />
               </div>
               <button
                 type="button"
                 onClick={addImageUrl}
-                className="press-btn-outline shrink-0 !py-2.5 !px-3.5"
+                className="press-btn-outline min-h-[44px] w-full shrink-0 justify-center !px-4 sm:min-h-[42px] sm:w-auto cursor-pointer"
               >
-                <Plus className="size-3.5" /> Add URL
+                <Plus className="size-3.5" strokeWidth={2} /> Add URL
               </button>
             </div>
 
