@@ -34,19 +34,47 @@ const BUDGET_OPTIONS = [
   "Discuss on call",
 ] as const;
 
-function resolveChatEndpoint(): string {
+function resolveChatEndpoints(): string[] {
   const env = (import.meta.env["VITE_CHAT_API_URL"] as string | undefined)?.trim();
-  if (env) return env;
+  if (env) return [env];
   if (
     typeof window !== "undefined" &&
     /\.github\.io$/i.test(window.location.hostname)
   ) {
-    return "https://chetanprajapat.in/api/chat";
+    // Canonical www host first to avoid 308 CORS preflight redirects on POST
+    return [
+      "https://www.chetanprajapat.in/api/chat",
+      "https://chetanprajapat.in/api/chat",
+    ];
   }
-  return "/api/chat";
+  return ["/api/chat"];
 }
 
-const CHAT_ENDPOINT = resolveChatEndpoint();
+const CHAT_ENDPOINTS = resolveChatEndpoints();
+
+function buildLocalFallback(raw: string): string | null {
+  const q = raw.trim().toLowerCase();
+  if (!q) return null;
+  if (/\b(api|gemini|openai|gpt|claude|llm|vercel|kisne\s*banaya|kaise\s*banaya|who\s*made\s*you|how\s*were\s*you\s*built)\b/i.test(q)) {
+    return "Mujhe **Chetan Prajapat** ne apne **custom portfolio data par trained model** ke roop me design aur integrate kiya hai. Aap unke **projects**, **skills**, ya **hiring** ke baare me poochh sakte hain!";
+  }
+  if (/\b(nobda|noob|bakwas|bakwaas|bekaar|bekar|stupid|useless|faltu)\b/i.test(q)) {
+    return "Confident banter pasand aaya — par yahan **40+ projects** aur **1200+ GitHub contributions** ka track record bolta hai. Kabhi `/arcade` me high score try kijiye, ya **Chetan ke work** par koi question poochhiye!";
+  }
+  if (/^(hi+|hlo+|hello+|hey+|yo+|sup|namaste|hola|bro|bhai)\b|\b(kya+\s*haal|kaise\s*ho|how\s*are\s*you)\b/i.test(q)) {
+    return "Hello! Main **Chetan AI** hoon, **Chetan Prajapat** ka portfolio assistant. Aap mujhse unke **projects**, **technical skills**, **freelance services**, ya **hiring** ke baare me poochh sakte hain!";
+  }
+  if (/\b(tech|stack|skill|skills|react|node|firebase|supabase|mongodb)\b/i.test(q)) {
+    return "**Chetan Prajapat** modern full-stack web engineering par kaam karte hain:\n- **Frontend:** React, Next.js, TypeScript, Tailwind CSS\n- **Backend:** Node.js, Express.js, Java, REST APIs, JWT\n- **Database & Cloud:** MongoDB, MySQL, Firebase, Supabase, Vercel";
+  }
+  if (/\b(project|projects|app|apps|work|sitereadypro|virar|shree|eduprime)\b/i.test(q)) {
+    return "**Chetan Prajapat** ne **40+ projects** aur **14+ freelance builds** deliver kiye hain:\n- **SiteReadyPro** — web agency platform (founded 2025)\n- **Virar Special** — ordering app (**+22% AOV**)\n- **Shree Interiors** — SEO website (**2 → 18 leads/mo**)\nMore: `/projects`, `/apps`, `/freelance`.";
+  }
+  if (/\b(contact|email|mail|resume|cv|hire|linkedin|github)\b/i.test(q)) {
+    return "**Chetan Prajapat** se directly connect karein:\n- **Email:** contact.chetanprajapat@gmail.com\n- **Quick Form:** `/contact` page\n- **Resume:** `/resume`";
+  }
+  return null;
+}
 
 const BREAK_MESSAGE =
   "Abhi main thoda break par hoon ☕ Thodi der baad milte hain!";
@@ -879,16 +907,29 @@ export function ChetanChatWidget() {
         .slice(-8)
         .map(({ role, content }) => ({ role, content }));
 
-      const resp = await fetch(CHAT_ENDPOINT, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          mode: "public",
-          messages: payloadMessages,
-          portfolioContext: portfolioContext.slice(0, 2600),
-        }),
-      });
+      let resp: Response | null = null;
+      for (const endpoint of CHAT_ENDPOINTS) {
+        try {
+          const attempt = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
+            body: JSON.stringify({
+              mode: "public",
+              messages: payloadMessages,
+              portfolioContext: portfolioContext.slice(0, 2600),
+            }),
+          });
+          resp = attempt;
+          break;
+        } catch {
+          // Try next canonical endpoint (e.g., www vs apex on GitHub Pages)
+        }
+      }
+
+      if (!resp) {
+        throw new Error("All chat endpoints unreachable");
+      }
 
       const data = (await resp.json().catch(() => ({}))) as {
         reply?: string;
@@ -899,12 +940,13 @@ export function ChetanChatWidget() {
       const wantLeadForm = Boolean(data.openLeadForm) || LEAD_INTENT_RE.test(text);
       const replyText = data.reply;
       if (!resp.ok || !replyText) {
+        const local = buildLocalFallback(text);
         setMessages((prev) => [
           ...prev,
           {
             id: `e-${Date.now()}`,
             role: "assistant",
-            content: data.error || BREAK_MESSAGE,
+            content: local ?? data.error ?? BREAK_MESSAGE,
             ...(wantLeadForm ? { showLeadForm: true } : {}),
           },
         ]);
@@ -922,6 +964,7 @@ export function ChetanChatWidget() {
       ]);
     } catch {
       const wantLeadForm = LEAD_INTENT_RE.test(text);
+      const local = buildLocalFallback(text);
       setMessages((prev) => [
         ...prev,
         {
@@ -929,7 +972,7 @@ export function ChetanChatWidget() {
           role: "assistant",
           content: wantLeadForm
             ? "Aap neeche diya gaya **Quick Project Inquiry** form fill kar dijiye — aapki details seedha Chetan ke inbox me save ho jayengi, ya email karein: contact.chetanprajapat@gmail.com"
-            : BREAK_MESSAGE,
+            : (local ?? BREAK_MESSAGE),
           ...(wantLeadForm ? { showLeadForm: true } : {}),
         },
       ]);

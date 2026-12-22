@@ -37,7 +37,8 @@ function resolveChatEndpoint(): string {
     typeof window !== "undefined" &&
     /\.github\.io$/i.test(window.location.hostname)
   ) {
-    return "https://chetanprajapat.in/api/chat";
+    // Canonical www host avoids 308 CORS preflight redirects on POST
+    return "https://www.chetanprajapat.in/api/chat";
   }
   return "/api/chat";
 }
