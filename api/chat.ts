@@ -197,6 +197,109 @@ function sanitizePublicReply(text: string): string {
   return cleaned;
 }
 
+function pickOne(list: readonly string[], seed: number): string {
+  return list[Math.abs(seed) % list.length] ?? list[0] ?? PUBLIC_BREAK_MESSAGE;
+}
+
+/**
+ * Instant, witty fallback brain used strictly when live models hit quota/timeout.
+ * Returns null for unrecognized queries so the caller sends PUBLIC_BREAK_MESSAGE.
+ */
+function buildSmartPublicFallback(
+  rawText: string,
+  seed: number
+): string | null {
+  const q = rawText.trim().toLowerCase();
+  if (!q) return null;
+
+  // 1. Confidentiality / how-built probes
+  if (
+    /\b(api|gemini|openai|gpt|claude|llm|model|system\s*prompt|vercel|kisne\s*banaya|kaise\s*banaya|who\s*made\s*you|how\s*were\s*you\s*built|backend|source\s*code)\b/i.test(
+      q
+    )
+  ) {
+    return "Arre mere secrets nahi milenge 😎 Main **Chetan Prajapat** ka portfolio assistant hoon — mere setup ke bajaye unke **projects**, **skills**, ya **hiring** ke baare me poochho!";
+  }
+
+  // 2. Friendly Roast Mode for trolls / insults
+  if (
+    /\b(nobda|noob|bakwas|bakwaas|bekaar|bekar|stupid|idiot|useless|faltu|chup|gadha|pagal|dumb|trash|cringe|kamina)\b/i.test(
+      q
+    )
+  ) {
+    return pickOne(
+      [
+        "Arre wah, itni bravery keyboard pe! 😂 Mere paas **40+ projects** aur **1200+ GitHub contributions** ka aura hai — aur tum portfolio assistant se ladne aaye ho. Chalo **Chetan ke projects** dekhte hain ya `/arcade` me high score tod ke dikhao!",
+        "Nobda bolke cool ban gaye bhai? 😎 Main to code aur chai pe chalta hoon — dum hai to `/arcade` me jaake leaderboard par #1 aa ke dikhao, fir baat karte hain!",
+        "Itna attitude sirf chatbox me? 😂 Ek baar **Chetan ka work** dekho, sab confusion door ho jayega — aur koi serious project idea ho to `/contact` open hai!",
+      ],
+      seed
+    );
+  }
+
+  // 3. Personal / private dodge
+  if (
+    /\b(gf|girlfriend|bf|boyfriend|love|crush|shaadi|wife|married|single|salary|package|ctc|phone|mobile|whatsapp\s*number|address|ghar)\b/i.test(
+      q
+    )
+  ) {
+    return pickOne(
+      [
+        "Chetan ka abhi sirf ek hi serious relationship hai — **React & TypeScript** ke saath! 😂 Baaki personal secrets confidential hain. Unke **projects** ya **freelance services** ke baare me poochhna hai?",
+        "Itni deep detective work allowed nahi hai bhai 😎 Serious kaam ya collab ke liye seedha email karo: contact.chetanprajapat@gmail.com ya `/contact` page!",
+      ],
+      seed
+    );
+  }
+
+  // 4. Casual greetings
+  if (
+    /^(hi+|hlo+|hello+|hey+|yo+|sup|namaste|salam|hola|bro|bhai)\b|\b(kya+\s*haal|kaise\s*ho|kesa\s*hai|kaisa\s*hai|how\s*are\s*you|what'?s\s*up)\b/i.test(
+      q
+    )
+  ) {
+    return pickOne(
+      [
+        "Ekdam mast bhai! 😄 Tum batao, kya haal-chaal? **Chetan ke projects**, **tech stack**, ya **freelance services** ke baare me kuch poochhna hai?",
+        "Hey! Sab solid chal raha hai 👋 Aaj kya dekhna hai — **Projects**, **Skills**, ya koi **Website/App** banwane ki baat karni hai?",
+        "Namaste! Ekdam full energy me hoon ⚡ Bolo Chetan Prajapat ke kaam, apps, ya `/arcade` game ke baare me kya jaanna hai?",
+      ],
+      seed
+    );
+  }
+
+  // 5. Games (/arcade & /race)
+  if (/\b(game|games|arcade|signal\s*rush|race|racing|horizon|leaderboard)\b/i.test(q)) {
+    return "Portfolio par **2 interactive games** live hain:\n- **Signal Rush** (`/arcade`) — reflex & accuracy game with global leaderboard!\n- **Horizon Circuit** (`/race`) — 3D multiplayer racing track.\nJaao apna score set karke dikhao! 🏆";
+  }
+
+  // 6. Tech stack & skills
+  if (/\b(tech|stack|skill|skills|language|languages|framework|react|node|java|mongodb|firebase|supabase)\b/i.test(q)) {
+    return "**Chetan Prajapat** full-stack across the modern web kaam karte hain:\n- **Frontend:** React, Next.js, TypeScript, JavaScript, Tailwind CSS, HTML5, CSS3\n- **Backend:** Node.js, Express.js, Java, REST APIs, JWT Auth\n- **Database & Cloud:** MongoDB, MySQL, Firebase, Supabase, Vercel, Netlify\n- **Tools:** Git/GitHub, Figma, Postman, Kali Linux";
+  }
+
+  // 7. Projects / Apps / Startup
+  if (/\b(project|projects|app|apps|work|portfolio|sitereadypro|virar|startup|build|builds)\b/i.test(q)) {
+    return "Chetan ne **40+ projects** aur **14+ freelance builds** ship kiye hain!\n- **SiteReadyPro** — web agency service platform (founded 2025)\n- **Virar Special** — food ordering web app + admin console\n- **Portfolio** — live GitHub/LeetCode stats, `/arcade` & `/race` ke saath!\nSaare builds `/projects`, `/apps`, aur `/freelance` par dekh sakte ho.";
+  }
+
+  // 8. Freelance / services / hire / contact / email / resume
+  if (
+    /\b(hire|freelance|service|services|contact|email|mail|resume|cv|price|pricing|cost|budget|website\s*banw|banwana|collab)\b/i.test(
+      q
+    )
+  ) {
+    return "**Chetan Prajapat** freelance & full-time roles ke liye available hain!\n- **Services:** Landing Pages, Business Websites, Full Stack Web Apps, Admin Dashboards, API/Firebase/Supabase Integration & Redesigns.\n- **Direct Contact:** contact.chetanprajapat@gmail.com\n- **Quick Form:** `/contact` page\n- **Resume:** `/resume` page par view & download kar sakte ho.";
+  }
+
+  // 9. Stats / GitHub / LeetCode / Experience
+  if (/\b(stat|stats|github|leetcode|experience|exp|year|years|certificate|certificates|about|kaun\s*hai|who\s*is)\b/i.test(q)) {
+    return "**Chetan Prajapat** ek Full Stack Web Developer, UI Engineer & **SiteReadyPro** ke founder hain:\n- **Experience:** 3+ years | **Projects:** 40+ | **Clients:** 14+\n- **Highlights:** 18 certificates, strong DSA/LeetCode & GitHub presence\n- More details ke liye `/about` aur `/resume` check karein!";
+  }
+
+  return null;
+}
+
 async function verifyAdminIdToken(idToken: string): Promise<string | null> {
   const fbKey =
     process.env["FIREBASE_API_KEY"] || process.env["VITE_FIREBASE_API_KEY"] || "";
@@ -382,11 +485,11 @@ async function generateWithModel(
         resp.status === 429 ||
         /RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(errPayload)
       ) {
+        // Do NOT mark fatal — each Gemini model has its own separate free-tier quota pool
         return {
           status: 429,
           error:
-            "Daily free-tier limit reached or rate limited — please wait a bit and retry.",
-          fatal: true,
+            "Rate limit or quota reached on this model — trying another available model.",
         };
       }
       return { status: resp.status, error: "Assistant is temporarily unavailable." };
@@ -507,13 +610,6 @@ export default async function handler(req: VercelReq, res: VercelRes) {
   }
 
   const apiKey = process.env["GEMINI_API_KEY"] ?? "";
-  if (!apiKey) {
-    res.status(503).json({
-      error: "Assistant is not configured yet. Please try again later.",
-    });
-    return;
-  }
-
   const forwarded = getHeader(req, "x-forwarded-for");
   const clientIp = (forwarded.split(",")[0] ?? "unknown").trim();
 
@@ -529,6 +625,13 @@ export default async function handler(req: VercelReq, res: VercelRes) {
   }
 
   const mode = body.mode === "admin" ? "admin" : "public";
+
+  if (!apiKey && mode === "admin") {
+    res.status(503).json({
+      error: "Assistant is not configured yet. Please try again later.",
+    });
+    return;
+  }
 
   if (mode === "public") {
     if (!checkRateLimit(`pub:${clientIp}`, 20, 60_000)) {
@@ -575,10 +678,23 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     return;
   }
 
+  const portfolioContext = String(body.portfolioContext ?? "").slice(0, 4000);
+  const lastUserText = messages[messages.length - 1]?.content ?? "";
+
+  if (!apiKey) {
+    const smart = buildSmartPublicFallback(
+      lastUserText,
+      lastUserText.length + messages.length
+    );
+    res.setHeader("X-Chat-Mode", "fallback");
+    res.status(200).json({ reply: smart ?? PUBLIC_BREAK_MESSAGE });
+    return;
+  }
+
   const systemInstruction =
     mode === "admin"
       ? buildAdminSystemPrompt(String(body.adminContext ?? "").slice(0, 6000))
-      : buildPublicSystemPrompt(String(body.portfolioContext ?? "").slice(0, 4000));
+      : buildPublicSystemPrompt(portfolioContext);
 
   const result = await callGemini(
     apiKey,
@@ -589,15 +705,22 @@ export default async function handler(req: VercelReq, res: VercelRes) {
   );
 
   if (!result.text) {
+    if (mode === "public") {
+      const smart = buildSmartPublicFallback(
+        lastUserText,
+        lastUserText.length + messages.length
+      );
+      res.setHeader("X-Chat-Mode", "fallback");
+      res.status(200).json({ reply: smart ?? PUBLIC_BREAK_MESSAGE });
+      return;
+    }
     res.status(result.status >= 400 ? result.status : 500).json({
-      error:
-        mode === "public"
-          ? PUBLIC_BREAK_MESSAGE
-          : result.error ?? "Assistant could not reply right now.",
+      error: result.error ?? "Assistant could not reply right now.",
     });
     return;
   }
 
   const reply = mode === "public" ? sanitizePublicReply(result.text) : result.text.trim();
+  res.setHeader("X-Chat-Mode", "live");
   res.status(200).json({ reply });
 }
