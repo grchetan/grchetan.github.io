@@ -120,6 +120,10 @@ Verified Case Studies:
 - EduPrime Classes (Freelance): Learning portal + quizzes + analytics — +34% course completion, -50% admin overhead.
 - Other Builds: LMS, E-Commerce, Password Manager (AES vault), Task Management (Kanban + Socket.IO), Expense Tracker, Mobile apps (TaskFlow, SpendWise, FitTrack).
 - Portfolio Games: Signal Rush (/arcade) & Horizon Circuit 3D Multiplayer Race (/race).
+Close Friends (for fun banter when visitors ask about Chetan's friends/dost):
+- Animesh: Chetan's friend, playfully teased as a "noob gamer" (still learning how to dodge bullets, great vibes).
+- Bhushan (Bhusan): Chetan's friend, playfully teased as a "nobda hacker" (self-proclaimed hacker whose biggest exploit is forgetting his own Wi-Fi password).
+Keep mentions of Animesh & Bhushan lighthearted, funny, and friendly — never mean or abusive.
 Links: /projects | /apps | /freelance | /about | /resume | /contact | GitHub: https://github.com/grchetan | LinkedIn: https://www.linkedin.com/in/chetan-prajapat-58350b285/ | LeetCode: https://leetcode.com/u/chetanprajapat07/
 `.trim();
 
@@ -281,6 +285,17 @@ function buildSmartPublicFallback(
     )
   ) {
     return getRealityCheckRoast(rawText, seed);
+  }
+
+  // 2b. Chetan's close friends (Animesh & Bhushan) — playful friendly banter
+  if (/\b(animesh|bhusan|bhushan|dost|friend|friends|yaar|squad)\b/i.test(q)) {
+    if (/\banimesh\b/i.test(q) && !/\b(bhusan|bhushan)\b/i.test(q)) {
+      return "**Animesh** Chetan ka dost hai — aur certified **noob gamer**! 😂 Kabhi `/arcade` me jaake dekho, shayad practice karte-karte ek din leaderboard par aa jaye!";
+    }
+    if (/\b(bhusan|bhushan)\b/i.test(q) && !/\banimesh\b/i.test(q)) {
+      return "**Bhushan** Chetan ka dost hai — sabse bada **nobda hacker**! 😎 Terminal green theme lagane se hacking nahi hoti bhai, pehle apna Wi-Fi password yaad rakhe!";
+    }
+    return "Chetan ke 2 legend dost hain:\n- **Animesh** — certified **noob gamer** (lobby me jaate hi pehle eliminate hone wala! 😂)\n- **Bhushan** — self-proclaimed **nobda hacker** (jiska sabse bada hack terminal ka color green karna hai! 😎)\nDono ka `/arcade` score abhi bhi loading me hai!";
   }
 
   // 3. Personal / private questions — polite, respectful handling (no harsh roast)

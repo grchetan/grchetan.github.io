@@ -95,6 +95,15 @@ function buildLocalFallback(raw: string): string | null {
           "Talk is cheap, skills pay the bills — ek baar `/projects` dekh ke aa, shayad kuch naya seekhne ko mil jaye!",
         ]);
   }
+  if (/\b(animesh|bhusan|bhushan|dost|friend|friends|yaar|squad)\b/i.test(q)) {
+    if (/\banimesh\b/i.test(q) && !/\b(bhusan|bhushan)\b/i.test(q)) {
+      return "**Animesh** Chetan ka dost hai — aur certified **noob gamer**! 😂 Kabhi `/arcade` me practice karke dikhaye!";
+    }
+    if (/\b(bhusan|bhushan)\b/i.test(q) && !/\banimesh\b/i.test(q)) {
+      return "**Bhushan** Chetan ka dost hai — sabse bada **nobda hacker**! 😎 Terminal green lagane se hacking nahi hoti bhai!";
+    }
+    return "Chetan ke 2 legend dost hain:\n- **Animesh** — certified **noob gamer** (lobby me jaate hi out! 😂)\n- **Bhushan** — self-proclaimed **nobda hacker** (terminal green color = hackerman! 😎)";
+  }
   if (/\b(gf|girlfriend|crush|shaadi|love\s*life|salary|phone|mobile)\b/i.test(q)) {
     return "Chetan ki personal details private hain, isliye wo share nahi kar sakta. Unke **projects**, **skills**, ya kisi kaam ke liye contact.chetanprajapat@gmail.com par connect kar sakte hain!";
   }
