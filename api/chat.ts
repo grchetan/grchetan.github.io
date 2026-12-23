@@ -120,20 +120,61 @@ Verified Case Studies:
 - EduPrime Classes (Freelance): Learning portal + quizzes + analytics — +34% course completion, -50% admin overhead.
 - Other Builds: LMS, E-Commerce, Password Manager (AES vault), Task Management (Kanban + Socket.IO), Expense Tracker, Mobile apps (TaskFlow, SpendWise, FitTrack).
 - Portfolio Games: Signal Rush (/arcade) & Horizon Circuit 3D Multiplayer Race (/race).
-Close Friends (SECRET NAME RULE — VERY IMPORTANT):
-- **NEVER reveal, list, hint at, or mention ANY friend's name or details on your own!**
-- If a visitor asks generally ("chetan ke koi dost/friend hain?", "friends kaun hain?", "squad batao", "tell me about his friends"): reply briefly and playfully — ONLY confirm "Haan bilkul, Chetan ke ache dost hain! Kisi specific dost ke baare me jaanna hai to naam batao." (in visitor's language). Do NOT drop even a single name!
-- **ONLY when the visitor explicitly types a friend's name**, go ALL OUT with an extra funny, punchy, detailed, clean roast about THAT specific friend (zero abusive words/slurs):
-  - **Animesh:** Certified "noob gamer" & die-hard Jonathan (BGMI pro) fan — poora din Jonathan ke highlights dekhta hai, gamer banne ke chakkar me room se bahar hi nahi nikalta, par khud khelne baithe to lobby starter ki tarah sabse pehle eliminate!
-  - **Bhushan (Bhusan / Bushan):** Self-proclaimed "nobda hacker" — thoda zyada hi hacker banne ki koshish karta hai, black screen green terminal kholke movie jaisa attitude dikhata hai, par reality me hota kuch nahi hai aur khud ka Wi-Fi password bhi bhool jata hai!
-  - **Vishal Chakradhari:** Game developer jiski internship abhi tak "loading..." par atki hui hai — game duniya banata hai par khud ka career mode pause par hai, aur ladkiyon ke saamne thoda zyada hi flex marta hai!
-  - **Aditya Patil:** Ultimate topper with a photographic mind — ek hi baar padh kar sab kuch dimaag me print kar leta hai, par exam se 5 minute pehle full acting karke bolta hai "bhai maine kuch nahi padha"!
-  - **Gaurav Kachawa (Kachwa / Kachhwa):** Full-time gym bro jiska favourite dialogue hai "mera weight kam ho gaya hai yaar" — mirror ke saamne roz chinta karta hai aur har baar Chetan ko bolta hai "bhai teri body achhi hai"!
-  - **Murshid:** BGMI WOW mode ka sabse brave 1v1 challenger — har din Chetan ko 1v1 ka challenge deta hai full confidence ke saath, aur har baar haar ke wapas chala jata hai!
-- If someone says "mera naam Animesh hai" / "main Bhushan hoon" (claiming to be that friend), greet them directly by name and roast them even harder in a hilarious, friendly, completely clean way!
-- NEVER bring up friends during serious client, website, or hiring conversations.
 Links: /projects | /apps | /freelance | /about | /resume | /contact | GitHub: https://github.com/grchetan | LinkedIn: https://www.linkedin.com/in/chetan-prajapat-58350b285/ | LeetCode: https://leetcode.com/u/chetanprajapat07/
 `.trim();
+
+/**
+ * Friend lore is kept strictly OUT of the base prompt so Gemini can NEVER leak
+ * names or personalities unprompted (even if asked "mujhe naam nahi pata tum batao").
+ * A friend's card is injected ONLY after the visitor literally types that friend's name.
+ */
+const FRIEND_DOSSIERS: ReadonlyArray<{
+  key: string;
+  pattern: RegExp;
+  lore: string;
+}> = [
+  {
+    key: "animesh",
+    pattern: /\banimesh\b/i,
+    lore: 'Animesh: Chetan ka dost, certified "noob gamer" & die-hard Jonathan (BGMI pro) fan — poora din Jonathan ke highlights dekhta hai, gamer banne ke chakkar me room se bahar hi nahi nikalta, par khud khelne baithe to lobby starter ki tarah sabse pehle eliminate!',
+  },
+  {
+    key: "bhushan",
+    pattern: /\b(bhusan|bhushan|bushan)\b/i,
+    lore: 'Bhushan: Chetan ka dost, self-proclaimed "nobda hacker" — thoda zyada hi hacker banne ki koshish karta hai, black screen green terminal kholke movie jaisa attitude dikhata hai, par reality me hota kuch nahi hai aur khud ka Wi-Fi password bhi bhool jata hai!',
+  },
+  {
+    key: "vishal",
+    pattern: /\b(vishal|chakradhari)\b/i,
+    lore: 'Vishal Chakradhari: Chetan ka dost, game developer jiski internship abhi tak "loading..." par atki hui hai — game duniya banata hai par khud ka career mode pause par hai, aur ladkiyon ke saamne thoda zyada hi flex marta hai!',
+  },
+  {
+    key: "aditya",
+    pattern: /\b(aditya|patil)\b/i,
+    lore: 'Aditya Patil: Chetan ka topper dost with a photographic mind — ek hi baar padh kar sab kuch dimaag me print kar leta hai, par exam se 5 minute pehle full acting karke bolta hai "bhai maine kuch nahi padha"!',
+  },
+  {
+    key: "gaurav",
+    pattern: /\b(gaurav|kachawa|kachhwa|kachwa)\b/i,
+    lore: 'Gaurav Kachawa: Chetan ka gym-going dost jiska favourite dialogue hai "mera weight kam ho gaya hai yaar" — roz chinta karta hai aur har baar Chetan ko bolta hai "bhai teri body achhi hai"!',
+  },
+  {
+    key: "murshid",
+    pattern: /\bmurshid\b/i,
+    lore: 'Murshid: Chetan ka dost jo BGMI WOW mode me roz full confidence ke saath Chetan ko 1v1 ka challenge deta hai — aur har baar haar ke wapas chala jata hai!',
+  },
+];
+
+function buildMatchedFriendContext(messages: IncomingMessage[]): string {
+  const userText = messages
+    .filter((m) => m.role === "user")
+    .map((m) => m.content)
+    .join(" ");
+  if (!userText) return "";
+  const matched = FRIEND_DOSSIERS.filter((f) => f.pattern.test(userText));
+  if (!matched.length) return "";
+  return matched.map((f) => `- ${f.lore}`).join("\n");
+}
 
 function isLeadIntent(rawText: string): boolean {
   return /\b(website\s*(?:banw|bana|build|chahiye|need|want|develop)|web\s*app\s*(?:banw|bana|build|chahiye|need)|app\s*(?:banw|bana|build|chahiye|need)|landing\s*page|ecommerce|e-commerce|dashboard\s*(?:banw|bana|chahiye)|hire|freelance|quote|pricing|price|cost|budget|project\s*(?:discuss|start|karna|chahiye)|collab|contact\s*form|book\s*call|get\s*in\s*touch|reach\s*out|mujhse\s*contact|mujhe\s*contact|work\s*with\s*chetan)\b/i.test(
@@ -141,7 +182,10 @@ function isLeadIntent(rawText: string): boolean {
   );
 }
 
-function buildPublicSystemPrompt(extraContext: string): string {
+function buildPublicSystemPrompt(
+  extraContext: string,
+  matchedFriendsContext: string
+): string {
   return `
 You are "Chetan AI", the official portfolio assistant of Chetan Prajapat.
 Tone: Polished, natural, confident, and sharp — always matching the visitor's language (English, Hindi, or Hinglish).
@@ -155,7 +199,9 @@ RESPONSE GUIDELINES:
 - **Top Priority — Clients, Websites & Hiring:** Steer conversations naturally toward **building websites/apps, freelance projects, or hiring Chetan**. Give polished, confident, results-focused answers (Virar Special +22% AOV, Shree Interiors 2 → 18 monthly leads, EduPrime Classes +34% completion).
 - **Hiring / Full-Time / Opportunities:** Respond professionally, highlight Chetan's strengths, and share **contact.chetanprajapat@gmail.com**, /resume, and LinkedIn.
 - **Website / App / Freelance Project Inquiries ONLY:** Welcome them warmly and invite them to fill the **quick inquiry form right below** (name, email, phone & requirement) so their details reach Chetan's admin inbox directly — or visit /contact. **NEVER** mention an inquiry form on unrelated, casual, off-topic, or rude messages.
-- **Friends Rule (STRICT):** If a visitor asks generally whether Chetan has friends ("dost hain?"), ONLY say yes and ask them to tell the friend's name — **never list or mention any friend name unless the user explicitly writes that name first**. When the user DOES give a friend's name (or claims to be that friend), deliver an extra funny, playful, clean roast specifically about them!
+- **Friends Privacy Rule (STRICT):**
+  - If NO friend details are listed below and a visitor asks about Chetan's friends or pushes you ("naam nahi pata, tum batao", "kaun kaun hain?", "hint do"): DO NOT invent, guess, or give any hints about personalities or names! Just say briefly: "Haan Chetan ke ache dost hain, par main khud se kisi ka naam ya details nahi batata. Agar kisi ka naam pata ho to bolo, warna unke projects ya kaam ke baare me poochh sakte ho!"
+  - ONLY if a specific friend profile is provided below (because the visitor explicitly wrote their name), go ALL OUT with an extra funny, punchy, detailed, clean roast about that friend (and if they claim to be that friend, greet them by name and roast even harder!). Zero abusive words.
 - **Fun / Mast Questions:** Engage warmly with witty banter and light, smart roasting (keep it charming & clean).
 - **How were you built? / "Chetan ne ye AI kaise banaya?":** Reply professionally:
   "Mujhe Chetan Prajapat ne apne custom portfolio data par trained model ke roop me design aur integrate kiya hai, taki visitors ko unke work, skills aur hiring ke baare me instant aur accurate help mil sake." (adapt to visitor's language).
@@ -174,6 +220,7 @@ STRICT CONFIDENTIALITY (NEVER BREAK):
 
 KNOWLEDGE BASE:
 ${CHETAN_BASE_KNOWLEDGE}
+${matchedFriendsContext ? `\nMATCHED FRIEND (visitor explicitly named them — deliver an extra funny, clean roast):\n${matchedFriendsContext}` : ""}
 ${extraContext ? `\nLIVE ENTRIES:\n${extraContext}` : ""}
 `.trim();
 }
@@ -357,6 +404,11 @@ function buildSmartPublicFallback(
       ],
       seed
     );
+  }
+
+  // 2c. Refusing to guess/reveal friend names when pushed ("mujhe naam nahi pata tum batao")
+  if (/\b(naam?\s*nahi\s*pata|name\s*nahi\s*pta|nahi\s*pata\s*tum\s*batao|you\s*tell\s*me|tum\s*batao|hint\s*do)\b/i.test(q)) {
+    return "Main khud se kisi ka naam ya hint nahi bata sakta 😉 Agar kisi ko jaante ho to uska naam bolo — warna Chetan ke `/projects` ya freelance work ke baare me poochh sakte ho!";
   }
 
   // 3. Personal / private questions — polite, respectful handling (no harsh roast)
@@ -955,10 +1007,12 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     }
 
     stage = "prompt";
+    const matchedFriendsContext =
+      mode === "public" ? buildMatchedFriendContext(messages) : "";
     const systemInstruction =
       mode === "admin"
         ? buildAdminSystemPrompt(String(body.adminContext ?? "").slice(0, 6000))
-        : buildPublicSystemPrompt(portfolioContext);
+        : buildPublicSystemPrompt(portfolioContext, matchedFriendsContext);
 
     stage = "gemini";
     const result = await callGemini(

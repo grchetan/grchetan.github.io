@@ -148,6 +148,9 @@ function buildLocalFallback(raw: string): string | null {
       "Haan hai na! Khud se naam nahi bataunga — **naam bolo** kiske baare me poochhna hai! 😄",
     ]);
   }
+  if (/\b(naam?\s*nahi\s*pata|name\s*nahi\s*pta|nahi\s*pata\s*tum\s*batao|you\s*tell\s*me|tum\s*batao)\b/i.test(q)) {
+    return "Main khud se kisi ka naam ya hint nahi bata sakta 😉 Agar kisi ko jaante ho to uska naam bolo — warna Chetan ke `/projects` ya freelance work ke baare me poochh sakte ho!";
+  }
   if (/\b(gf|girlfriend|crush|shaadi|love\s*life|salary|phone|mobile)\b/i.test(q)) {
     return "Chetan ki personal details private hain, isliye wo share nahi kar sakta. Unke **projects**, **skills**, ya kisi kaam ke liye contact.chetanprajapat@gmail.com par connect kar sakte hain!";
   }
