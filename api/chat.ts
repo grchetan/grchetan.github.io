@@ -48,9 +48,9 @@ const PREFERRED_MODELS = [
   "gemini-2.5-flash",
 ] as const;
 
-// Leaves ~2.5s safety margin under Vercel Hobby's 10s timeout so fallback always runs
-const TOTAL_BUDGET_MS = 7500;
-const PER_MODEL_TIMEOUT_MS = 4500;
+// Leaves ~3.5s safety margin under Vercel Hobby's 10s limit so fallback always completes
+const TOTAL_BUDGET_MS = 6500;
+const PER_MODEL_TIMEOUT_MS = 3800;
 
 // Caches on warm serverless instance to avoid repeat discovery/404 latency
 let cachedWorkingModel: string | null = null;
@@ -658,131 +658,144 @@ async function callGemini(
 }
 
 export default async function handler(req: VercelReq, res: VercelRes) {
-  applyCors(req, res);
-
-  if (req.method === "OPTIONS") {
-    res.status(204).end();
-    return;
-  }
-
-  if (req.method !== "POST") {
-    res.status(405).json({ error: "Method not allowed." });
-    return;
-  }
-
-  const apiKey = process.env["GEMINI_API_KEY"] ?? "";
-  const forwarded = getHeader(req, "x-forwarded-for");
-  const clientIp = (forwarded.split(",")[0] ?? "unknown").trim();
-
-  let body: ChatRequestBody = {};
   try {
-    body =
-      typeof req.body === "string"
-        ? (JSON.parse(req.body) as ChatRequestBody)
-        : ((req.body ?? {}) as ChatRequestBody);
-  } catch {
-    res.status(400).json({ error: "Invalid JSON body." });
-    return;
-  }
+    applyCors(req, res);
 
-  const mode = body.mode === "admin" ? "admin" : "public";
+    if (req.method === "OPTIONS") {
+      res.status(204).end();
+      return;
+    }
 
-  if (!apiKey && mode === "admin") {
-    res.status(503).json({
-      error: "Assistant is not configured yet. Please try again later.",
-    });
-    return;
-  }
+    if (req.method !== "POST") {
+      res.status(405).json({ error: "Method not allowed." });
+      return;
+    }
 
-  if (mode === "public") {
-    if (!checkRateLimit(`pub:${clientIp}`, 20, 60_000)) {
-      res.status(429).json({
-        error: PUBLIC_BREAK_MESSAGE,
+    const apiKey = process.env["GEMINI_API_KEY"] ?? "";
+    const forwarded = getHeader(req, "x-forwarded-for");
+    const clientIp = (forwarded.split(",")[0] ?? "unknown").trim();
+
+    let body: ChatRequestBody = {};
+    try {
+      body =
+        typeof req.body === "string"
+          ? (JSON.parse(req.body) as ChatRequestBody)
+          : ((req.body ?? {}) as ChatRequestBody);
+    } catch {
+      res.status(400).json({ error: "Invalid JSON body." });
+      return;
+    }
+
+    const mode = body.mode === "admin" ? "admin" : "public";
+
+    if (!apiKey && mode === "admin") {
+      res.status(503).json({
+        error: "Assistant is not configured yet. Please try again later.",
       });
       return;
     }
-  } else {
-    const authHeader = getHeader(req, "authorization");
-    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-    const adminEmail = await verifyAdminIdToken(token);
-    if (!adminEmail) {
-      res.status(401).json({
-        error: "Admin authentication required. Please sign in again.",
-      });
+
+    const rawMessages = Array.isArray(body.messages) ? body.messages : [];
+    const messages: IncomingMessage[] = rawMessages
+      .filter(
+        (m): m is IncomingMessage =>
+          Boolean(m) &&
+          (m.role === "user" || m.role === "assistant") &&
+          typeof m.content === "string" &&
+          m.content.trim().length > 0
+      )
+      .slice(-18)
+      .map((m) => ({
+        role: m.role,
+        content: m.content.trim().slice(0, 1500),
+      }));
+
+    if (!messages.length || messages[messages.length - 1]?.role !== "user") {
+      res.status(400).json({ error: "Please send a valid message." });
       return;
     }
-    if (!checkRateLimit(`adm:${adminEmail}`, 40, 60_000)) {
-      res.status(429).json({
-        error: "Rate limit reached — please wait a few seconds.",
-      });
-      return;
-    }
-  }
 
-  const rawMessages = Array.isArray(body.messages) ? body.messages : [];
-  const messages: IncomingMessage[] = rawMessages
-    .filter(
-      (m): m is IncomingMessage =>
-        Boolean(m) &&
-        (m.role === "user" || m.role === "assistant") &&
-        typeof m.content === "string" &&
-        m.content.trim().length > 0
-    )
-    .slice(-18)
-    .map((m) => ({
-      role: m.role,
-      content: m.content.trim().slice(0, 1500),
-    }));
+    const portfolioContext = String(body.portfolioContext ?? "").slice(0, 2200);
+    const lastUserText = messages[messages.length - 1]?.content ?? "";
+    const openLeadForm = mode === "public" && isLeadIntent(lastUserText);
 
-  if (!messages.length || messages[messages.length - 1]?.role !== "user") {
-    res.status(400).json({ error: "Please send a valid message." });
-    return;
-  }
-
-  const portfolioContext = String(body.portfolioContext ?? "").slice(0, 2200);
-  const lastUserText = messages[messages.length - 1]?.content ?? "";
-  const openLeadForm = mode === "public" && isLeadIntent(lastUserText);
-
-  if (!apiKey) {
-    const smart = buildSmartPublicFallback(
-      lastUserText,
-      lastUserText.length + messages.length
-    );
-    res.setHeader("X-Chat-Mode", "fallback");
-    res.status(200).json({ reply: smart ?? PUBLIC_BREAK_MESSAGE, openLeadForm });
-    return;
-  }
-
-  const systemInstruction =
-    mode === "admin"
-      ? buildAdminSystemPrompt(String(body.adminContext ?? "").slice(0, 6000))
-      : buildPublicSystemPrompt(portfolioContext);
-
-  const result = await callGemini(
-    apiKey,
-    systemInstruction,
-    messages,
-    mode === "admin" ? 0.5 : 0.65,
-    mode === "public"
-  );
-
-  if (!result.text) {
     if (mode === "public") {
+      if (!checkRateLimit(`pub:${clientIp}`, 30, 60_000)) {
+        const smart = buildSmartPublicFallback(
+          lastUserText,
+          lastUserText.length + messages.length
+        );
+        res.setHeader("X-Chat-Mode", "fallback");
+        res.setHeader("X-Chat-Err", "ip-ratelimit");
+        res.status(200).json({ reply: smart ?? PUBLIC_BREAK_MESSAGE, openLeadForm });
+        return;
+      }
+    } else {
+      const authHeader = getHeader(req, "authorization");
+      const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      const adminEmail = await verifyAdminIdToken(token);
+      if (!adminEmail) {
+        res.status(401).json({
+          error: "Admin authentication required. Please sign in again.",
+        });
+        return;
+      }
+      if (!checkRateLimit(`adm:${adminEmail}`, 40, 60_000)) {
+        res.status(429).json({
+          error: "Rate limit reached — please wait a few seconds.",
+        });
+        return;
+      }
+    }
+
+    if (!apiKey) {
       const smart = buildSmartPublicFallback(
         lastUserText,
         lastUserText.length + messages.length
       );
       res.setHeader("X-Chat-Mode", "fallback");
+      res.setHeader("X-Chat-Err", "missing-key");
       res.status(200).json({ reply: smart ?? PUBLIC_BREAK_MESSAGE, openLeadForm });
       return;
     }
-    res.status(result.status >= 400 ? result.status : 500).json({
-      error: result.error ?? "Assistant could not reply right now.",
-    });
-    return;
-  }
 
-  const reply = mode === "public" ? sanitizePublicReply(result.text) : result.text.trim();
-  res.setHeader("X-Chat-Mode", "live");
-  res.status(200).json({ reply, ...(openLeadForm ? { openLeadForm: true } : {}) });
+    const systemInstruction =
+      mode === "admin"
+        ? buildAdminSystemPrompt(String(body.adminContext ?? "").slice(0, 6000))
+        : buildPublicSystemPrompt(portfolioContext);
+
+    const result = await callGemini(
+      apiKey,
+      systemInstruction,
+      messages,
+      mode === "admin" ? 0.5 : 0.65,
+      mode === "public"
+    );
+
+    if (!result.text) {
+      if (mode === "public") {
+        const smart = buildSmartPublicFallback(
+          lastUserText,
+          lastUserText.length + messages.length
+        );
+        res.setHeader("X-Chat-Mode", "fallback");
+        res.setHeader("X-Chat-Err", `upstream-${result.status}`);
+        res.status(200).json({ reply: smart ?? PUBLIC_BREAK_MESSAGE, openLeadForm });
+        return;
+      }
+      res.status(result.status >= 400 ? result.status : 500).json({
+        error: result.error ?? "Assistant could not reply right now.",
+      });
+      return;
+    }
+
+    const reply = mode === "public" ? sanitizePublicReply(result.text) : result.text.trim();
+    res.setHeader("X-Chat-Mode", "live");
+    res.status(200).json({ reply, ...(openLeadForm ? { openLeadForm: true } : {}) });
+  } catch (err) {
+    console.error("[api/chat] unhandled error:", err);
+    res.setHeader("X-Chat-Mode", "fallback");
+    res.setHeader("X-Chat-Err", "unhandled-exception");
+    res.status(200).json({ reply: PUBLIC_BREAK_MESSAGE });
+  }
 }
