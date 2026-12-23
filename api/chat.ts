@@ -276,7 +276,7 @@ function buildSmartPublicFallback(
 
   // 2. Profanity / abusive language / insults / trolling — language-matched reality-check roast
   if (
-    /\b(fuck|fucking|shit|bitch|asshole|motherfucker|mc|bc|madarchod|behenchod|bhosdike|chutiya|nobda|noob|noobde|noobda|bakwas|bakwaas|bekaar|bekar|stupid|idiot|useless|faltu|chup|gadha|pagal|dumb|trash|cringe|kamina)\b/i.test(
+    /\b(fuck+|fucking|shit+|bitch|asshole|motherfucker|mc|bc|madarchod|behenchod|bhosdike|chutiya|no+b+[a-z]*|bakw+a+s+|bek+a+r+|stupid|idiot|useless|faltu|chup|gadha|pagal|dumb|trash|cringe|kamina)\b/i.test(
       q
     )
   ) {
@@ -325,16 +325,17 @@ function buildSmartPublicFallback(
     );
   }
 
-  // 4. Greetings
+  // 4. Greetings (handles typos like helo, helloi, hlo, hy, hii, hiii)
   if (
-    /^(hi+|hlo+|hello+|hey+|yo+|sup|namaste|salam|hola|bro|bhai|good\s*(?:morning|afternoon|evening))\b|\b(kya+\s*haal|kaise\s*ho|kesa\s*hai|kaisa\s*hai|how\s*are\s*you|what'?s\s*up)\b/i.test(
+    /^(h+i+|h+y+|h+l+o+|h+e+l+o+i*|h+e+y+|yo+|sup|namaste|namaskar|salam|hola|bro|bhai|good\s*(?:morning|afternoon|evening))\b|\b(kya+\s*haal|kaise\s*ho|kesa\s*hai|kaisa\s*hai|how\s*are\s*you|what'?s\s*up)\b/i.test(
       q
     )
   ) {
     return pickOne(
       [
         "Hello! Main **Chetan AI** hoon, **Chetan Prajapat** ka portfolio assistant. Aap mujhse unke **projects**, **technical skills**, **freelance services**, ya **hiring** ke baare me poochh sakte hain.",
-        "Namaste! Swagat hai. Aaj main aapki kaise help kar sakta hoon — **Projects & Case Studies**, **Tech Stack**, ya **New Website/App Inquiry**?",
+        "Hey! Swagat hai. Aaj main aapki kaise help kar sakta hoon — **Projects & Case Studies**, **Tech Stack**, ya **New Website/App Inquiry**?",
+        "Namaste! Bataiye, Chetan ke kaam, `/projects`, ya `/arcade` ke baare me kya jaanna hai?",
       ],
       seed
     );
@@ -895,13 +896,22 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     if (!result.text) {
       if (mode === "public") {
         stage = "upstream-fallback";
-        const smart = buildSmartPublicFallback(
-          lastUserText,
-          lastUserText.length + messages.length
+        const seed = lastUserText.length + messages.length;
+        const smart = buildSmartPublicFallback(lastUserText, seed);
+        const transientFallback = pickOne(
+          [
+            "Haan bolo, main yahin hoon! Chetan ke `/projects`, **tech stack**, ya kisi website/app ke baare me kya jaanna hai?",
+            "Ek baar thoda clear poochhoge? Main Chetan ke work, skills, `/arcade`, aur hiring ke liye help karne ko ready hoon!",
+            "Samjha — waise aap Chetan ke `/projects`, **services**, ya `/resume` bhi explore kar sakte ho. Koi specific sawal hai?",
+          ],
+          seed
         );
+        // Reserve PUBLIC_BREAK_MESSAGE strictly for genuine quota exhaustion (429)
+        const reply =
+          smart ?? (result.status === 429 ? PUBLIC_BREAK_MESSAGE : transientFallback);
         res.setHeader("X-Chat-Mode", "fallback");
         res.setHeader("X-Chat-Err", `upstream-${result.status}`);
-        res.status(200).json({ reply: smart ?? PUBLIC_BREAK_MESSAGE, openLeadForm });
+        res.status(200).json({ reply, openLeadForm });
         return;
       }
       res.status(result.status >= 400 ? result.status : 500).json({

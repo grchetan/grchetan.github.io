@@ -71,7 +71,7 @@ function buildLocalFallback(raw: string): string | null {
     ]);
   }
   if (
-    /\b(fuck|fucking|shit|bitch|asshole|motherfucker|mc|bc|madarchod|behenchod|bhosdike|chutiya|nobda|noob|noobde|noobda|bakwas|bakwaas|bekaar|bekar|stupid|useless|faltu)\b/i.test(
+    /\b(fuck+|fucking|shit+|bitch|asshole|motherfucker|mc|bc|madarchod|behenchod|bhosdike|chutiya|no+b+[a-z]*|bakw+a+s+|bek+a+r+|stupid|useless|faltu)\b/i.test(
       q
     )
   ) {
@@ -110,7 +110,7 @@ function buildLocalFallback(raw: string): string | null {
       "I'm **Chetan AI**, the portfolio assistant for **Chetan Prajapat** (`chetanprajapat.in`). Ask me about his projects, skills, or hiring!",
     ]);
   }
-  if (/^(hi+|hlo+|hello+|hey+|yo+|sup|namaste|hola|bro|bhai)\b|\b(kya+\s*haal|kaise\s*ho|how\s*are\s*you)\b/i.test(q)) {
+  if (/^(h+i+|h+y+|h+l+o+|h+e+l+o+i*|h+e+y+|yo+|sup|namaste|namaskar|hola|bro|bhai)\b|\b(kya+\s*haal|kaise\s*ho|how\s*are\s*you)\b/i.test(q)) {
     return pickVaried([
       "Hello! Main **Chetan AI** hoon. Aap **Chetan ke projects**, **tech stack**, ya **freelance services** ke baare me poochh sakte hain!",
       "Hey! Swagat hai 👋 Kya dekhna hai aaj — `/projects`, skills, ya website inquiry?",
