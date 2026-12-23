@@ -53,11 +53,22 @@ function resolveChatEndpoints(): string[] {
 
 const CHAT_ENDPOINTS = resolveChatEndpoints();
 
+let localFallbackCursor = 0;
+
+function pickVaried(list: readonly string[]): string {
+  const chosen = list[localFallbackCursor % list.length] ?? list[0] ?? "";
+  localFallbackCursor += 1;
+  return chosen;
+}
+
 function buildLocalFallback(raw: string): string | null {
   const q = raw.trim().toLowerCase();
   if (!q) return null;
-  if (/\b(api|gemini|openai|gpt|claude|llm|vercel|kisne\s*banaya|kaise\s*banaya|who\s*made\s*you|how\s*were\s*you\s*built)\b/i.test(q)) {
-    return "Mujhe **Chetan Prajapat** ne apne **custom portfolio data par trained model** ke roop me design aur integrate kiya hai. Aap unke **projects**, **skills**, ya **hiring** ke baare me poochh sakte hain!";
+  if (/\b(api|gemini|openai|gpt|claude|llm|vercel|kisne\s*banaya|kaise\s*banaya|kese\s*bnaya|who\s*made\s*you|how\s*were\s*you\s*built)\b/i.test(q)) {
+    return pickVaried([
+      "Mujhe **Chetan Prajapat** ne apne **custom portfolio data par trained model** ke roop me design aur integrate kiya hai. Aap unke **projects**, **skills**, ya **hiring** ke baare me poochh sakte hain!",
+      "Main **Chetan Prajapat** ke custom portfolio data par trained assistant hoon — unke kaam, stack ya freelance inquiries ke baare me kuch bhi poochho!",
+    ]);
   }
   if (
     /\b(fuck|fucking|shit|bitch|asshole|motherfucker|mc|bc|madarchod|behenchod|bhosdike|chutiya|nobda|noob|noobde|noobda|bakwas|bakwaas|bekaar|bekar|stupid|useless|faltu)\b/i.test(
@@ -71,8 +82,18 @@ function buildLocalFallback(raw: string): string | null {
       /\b(who|what|why|how|is|are|your|you|fuck|shit|stupid|useless|noob)\b/i.test(q) &&
       !/\b(kya|hai|bhai|tera|teri|uski|uska|nahi|kar|nobda|noobde|bakwas|faltu|koi)\b/i.test(q);
     return isEnglish
-      ? "Spending your energy judging others won't get you far — learn something useful instead. Check `/projects` or `/arcade` when you're ready."
-      : "Doosron ko judge karne mein time lagayega to wahin atak jayega bhai. Isse achha kuch naya seekh le ya `/projects` aur `/arcade` dekh le!";
+      ? pickVaried([
+          "Spending your energy judging others won't get you far — learn something useful instead. Check `/projects` or `/arcade` when you're ready.",
+          "Focus on sharpening your own skills rather than tossing insults around. Whenever you want to talk tech, I'm here.",
+          "Sharp words don't build anything — real skills do. Browse `/projects` if you want to see actual work.",
+          "Better to level up your own craft than camp in a chatbox throwing shade. Try beating the `/arcade` board instead!",
+        ])
+      : pickVaried([
+          "Doosron ko judge karne mein time lagayega to wahin atak jayega bhai. Isse achha kuch naya seekh le ya `/projects` aur `/arcade` dekh le!",
+          "Itni energy khud ko improve karne me lagayega to zyada kaam aayega — ye sab bolne se ghar nahi chalta!",
+          "Same line dobara maar ke kya milega bhai? Kuch real poochh ya `/arcade` me high score try kar!",
+          "Talk is cheap, skills pay the bills — ek baar `/projects` dekh ke aa, shayad kuch naya seekhne ko mil jaye!",
+        ]);
   }
   if (/\b(gf|girlfriend|crush|shaadi|love\s*life|salary|phone|mobile)\b/i.test(q)) {
     return "Chetan ki personal details private hain, isliye wo share nahi kar sakta. Unke **projects**, **skills**, ya kisi kaam ke liye contact.chetanprajapat@gmail.com par connect kar sakte hain!";
@@ -83,8 +104,30 @@ function buildLocalFallback(raw: string): string | null {
   if (/\b(kya+\s*ho\s*gya|kya+\s*hua|what\s*happened|are\s*you\s*ok|theek\s*ho|thik\s*ho)\b/i.test(q)) {
     return "Sab bilkul theek hai! Bas thoda network delay tha — batao, main kaise help kar sakta hoon?";
   }
+  if (/\b(name|naam|who\s*are\s*you|kaun\s*ho|tum\s*kaun)\b/i.test(q)) {
+    return pickVaried([
+      "Mera naam **Chetan AI** hai, aur is portfolio ke creator hain **Chetan Prajapat** — Full Stack Web Developer & UI Engineer (Indore). Batao unke kaam me kya jaanna hai?",
+      "I'm **Chetan AI**, the portfolio assistant for **Chetan Prajapat** (`chetanprajapat.in`). Ask me about his projects, skills, or hiring!",
+    ]);
+  }
   if (/^(hi+|hlo+|hello+|hey+|yo+|sup|namaste|hola|bro|bhai)\b|\b(kya+\s*haal|kaise\s*ho|how\s*are\s*you)\b/i.test(q)) {
-    return "Hello! Main **Chetan AI** hoon, **Chetan Prajapat** ka portfolio assistant. Aap mujhse unke **projects**, **technical skills**, **freelance services**, ya **hiring** ke baare me poochh sakte hain!";
+    return pickVaried([
+      "Hello! Main **Chetan AI** hoon. Aap **Chetan ke projects**, **tech stack**, ya **freelance services** ke baare me poochh sakte hain!",
+      "Hey! Swagat hai 👋 Kya dekhna hai aaj — `/projects`, skills, ya website inquiry?",
+    ]);
+  }
+  if (/^(ok+|okay|k|hmm+|acha|achha|accha|cool|nice|alright|got\s*it|kya+|what\??)$/i.test(q)) {
+    return pickVaried([
+      "Haan bolo! **Chetan ke projects**, **tech stack**, ya koi **website/app** inquiry discuss karni hai?",
+      "Cool! Kuch aur jaanna ho to poochho — ya `/projects`, `/arcade`, aur `/resume` explore kar sakte ho.",
+      "Ji bataiye — kisi project, skill, ya hiring ke baare me help chahiye?",
+    ]);
+  }
+  if (/\b(thanks|thank\s*you|thx|shukriya|dhanyawad|bye|tata|see\s*ya)\b/i.test(q)) {
+    return pickVaried([
+      "Most welcome! Kabhi bhi zarurat ho to yahan poochh lena, ya email karein: contact.chetanprajapat@gmail.com",
+      "Glad to help! Take care — aur kabhi website ya project banwana ho to `/contact` open hai!",
+    ]);
   }
   if (/\b(tech|stack|skill|skills|react|node|firebase|supabase|mongodb)\b/i.test(q)) {
     return "**Chetan Prajapat** modern full-stack web engineering par kaam karte hain:\n- **Frontend:** React, Next.js, TypeScript, Tailwind CSS\n- **Backend:** Node.js, Express.js, Java, REST APIs, JWT\n- **Database & Cloud:** MongoDB, MySQL, Firebase, Supabase, Vercel";
