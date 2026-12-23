@@ -123,6 +123,12 @@ function buildLocalFallback(raw: string): string | null {
       "Ji bataiye — kisi project, skill, ya hiring ke baare me help chahiye?",
     ]);
   }
+  if (/\b(timepass|time\s*pass|bored|bor\s*ho|kuch\s*nahi|kuch\s*nhi|nothing|bas\s*aise|kya+\s*bol\s*rha|kya+\s*bol\s*raha)\b/i.test(q)) {
+    return pickVaried([
+      "Timepass ke liye bhi sahi jagah aaye ho — `/arcade` me high score tod ke dikhao ya `/race` me ek lap maar lo!",
+      "Bore ho rahe ho? `/arcade` try karo — warna batao Chetan ke `/projects` ya tech stack me kya dekhna hai!",
+    ]);
+  }
   if (/\b(thanks|thank\s*you|thx|shukriya|dhanyawad|bye|tata|see\s*ya)\b/i.test(q)) {
     return pickVaried([
       "Most welcome! Kabhi bhi zarurat ho to yahan poochh lena, ya email karein: contact.chetanprajapat@gmail.com",
@@ -1061,7 +1067,7 @@ export function ChetanChatWidget() {
     setBusy(true);
     setWaitPhase("typing");
 
-    const slowTimer = window.setTimeout(() => setWaitPhase("slow"), 3500);
+    const slowTimer = window.setTimeout(() => setWaitPhase("slow"), 6000);
 
     // Strip welcome & error/break bubbles so the model never mimics failed replies
     const payloadMessages = nextHistory
@@ -1077,7 +1083,7 @@ export function ChetanChatWidget() {
     const requestBody = JSON.stringify({
       mode: "public",
       messages: payloadMessages,
-      portfolioContext: portfolioContext.slice(0, 2000),
+      portfolioContext: portfolioContext.slice(0, 1400),
     });
 
     const postOnce = async (endpoint: string, timeoutMs: number) => {

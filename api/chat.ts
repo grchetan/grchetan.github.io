@@ -48,9 +48,10 @@ const PREFERRED_MODELS = [
   "gemini-2.5-flash",
 ] as const;
 
-// Leaves ~3.5s safety margin under Vercel Hobby's 10s limit so fallback always completes
-const TOTAL_BUDGET_MS = 6500;
-const PER_MODEL_TIMEOUT_MS = 3800;
+// Hedged parallel requests keep normal latency ~1s & stay safely inside Vercel's 10s limit
+const TOTAL_BUDGET_MS = 8200;
+const PER_MODEL_TIMEOUT_MS = 5200;
+const HEDGE_DELAY_MS = 1800;
 
 // Caches on warm serverless instance to avoid repeat discovery/404 latency
 let cachedWorkingModel: string | null = null;
@@ -311,6 +312,17 @@ function buildSmartPublicFallback(
   // 3c. "What happened?" / quick check-in
   if (/\b(kya+\s*ho\s*gya|kya+\s*hua|what\s*happened|are\s*you\s*ok|theek\s*ho|thik\s*ho)\b/i.test(q)) {
     return "Sab bilkul theek hai! Bas thoda delay ho gaya tha — batao, kya jaanna hai?";
+  }
+
+  // 3d. Casual timepass / boredom / "kya bol rha hai"
+  if (/\b(timepass|time\s*pass|bored|bor\s*ho|kuch\s*nahi|kuch\s*nhi|nothing|bas\s*aise|just\s*looking|kya+\s*bol\s*rha|kya+\s*bol\s*raha|samajh\s*nahi|samajh\s*nhi)\b/i.test(q)) {
+    return pickOne(
+      [
+        "Timepass ke liye bhi sahi jagah aaye ho — `/arcade` me high score tod ke dikhao ya `/race` me ek lap maar lo! Kuch kaam ki baat ho to poochh sakte ho.",
+        "Bore ho rahe ho? `/arcade` try karo — warna batao Chetan ke `/projects` ya tech stack me kya dekhna hai!",
+      ],
+      seed
+    );
   }
 
   // 4. Greetings
@@ -577,6 +589,86 @@ async function generateWithModel(
   }
 }
 
+async function raceModelPair(
+  apiKey: string,
+  primary: string,
+  backup: string | undefined,
+  systemInstruction: string,
+  contents: Array<{ role: string; parts: Array<{ text: string }> }>,
+  temperature: number,
+  maxOutputTokens: number,
+  isPublic: boolean,
+  timeoutMs: number
+): Promise<{ model?: string; text?: string; status: number; error?: string; fatal?: boolean }> {
+  const runOne = (model: string) =>
+    generateWithModel(
+      apiKey,
+      model,
+      systemInstruction,
+      contents,
+      temperature,
+      maxOutputTokens,
+      isPublic,
+      timeoutMs
+    ).then((res) => ({ ...res, model }));
+
+  if (!backup) {
+    return runOne(primary);
+  }
+
+  // Tail-at-Scale Hedged Request:
+  // - Fast primary (<1.8s) uses only 1 API call (saves free-tier quota!)
+  // - Slow or failing primary triggers backup immediately so 503/lag never stalls chat
+  return new Promise((resolve) => {
+    let settled = false;
+    let backupStarted = false;
+    let failures = 0;
+    let lastRes: { model?: string; text?: string; status: number; error?: string; fatal?: boolean } = {
+      status: 503,
+      error: "Assistant is temporarily unavailable.",
+    };
+    let hedgeTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const finish = (res: typeof lastRes) => {
+      if (settled) return;
+      settled = true;
+      if (hedgeTimer) clearTimeout(hedgeTimer);
+      resolve(res);
+    };
+
+    const handleResult = (res: typeof lastRes, isPrimary: boolean) => {
+      if (settled) return;
+      if (res.text) {
+        finish(res);
+        return;
+      }
+      if (res.fatal) {
+        finish(res);
+        return;
+      }
+      lastRes = res;
+      failures += 1;
+      if (isPrimary && !backupStarted) {
+        if (hedgeTimer) clearTimeout(hedgeTimer);
+        startBackup();
+        return;
+      }
+      if (failures >= 2) {
+        finish(lastRes);
+      }
+    };
+
+    const startBackup = () => {
+      if (settled || backupStarted) return;
+      backupStarted = true;
+      void runOne(backup).then((r) => handleResult(r, false));
+    };
+
+    hedgeTimer = setTimeout(startBackup, HEDGE_DELAY_MS);
+    void runOne(primary).then((r) => handleResult(r, true));
+  });
+}
+
 async function callGemini(
   apiKey: string,
   systemInstruction: string,
@@ -612,12 +704,18 @@ async function callGemini(
   let lastStatus = 503;
   let lastError = "Assistant is temporarily unavailable.";
 
-  for (const model of initialQueue) {
+  // Wave-based hedged racing across preferred models
+  for (let idx = 0; idx < initialQueue.length; idx += 2) {
     const remaining = deadline - Date.now();
-    if (remaining < 900) break;
-    const attempt = await generateWithModel(
+    if (remaining < 1000) break;
+    const primary = initialQueue[idx];
+    if (!primary) break;
+    const backup = initialQueue[idx + 1];
+
+    const attempt = await raceModelPair(
       apiKey,
-      model,
+      primary,
+      backup,
       systemInstruction,
       contents,
       temperature,
@@ -626,7 +724,7 @@ async function callGemini(
       Math.min(PER_MODEL_TIMEOUT_MS, remaining)
     );
     if (attempt.text) {
-      cachedWorkingModel = model;
+      if (attempt.model) cachedWorkingModel = attempt.model;
       return attempt;
     }
     lastStatus = attempt.status;
@@ -638,28 +736,29 @@ async function callGemini(
   const discoveryRemaining = deadline - Date.now();
   if (discoveryRemaining > 1800) {
     const discovered = (
-      await discoverActiveFlashModels(apiKey, Math.min(2500, discoveryRemaining - 900))
+      await discoverActiveFlashModels(apiKey, Math.min(2000, discoveryRemaining - 900))
     ).filter((m) => !initialQueue.includes(m));
-    for (const model of discovered) {
+    if (discovered[0]) {
       const remaining = deadline - Date.now();
-      if (remaining < 900) break;
-      const attempt = await generateWithModel(
-        apiKey,
-        model,
-        systemInstruction,
-        contents,
-        temperature,
-        maxOutputTokens,
-        isPublic,
-        Math.min(PER_MODEL_TIMEOUT_MS, remaining)
-      );
-      if (attempt.text) {
-        cachedWorkingModel = model;
-        return attempt;
+      if (remaining >= 1000) {
+        const attempt = await raceModelPair(
+          apiKey,
+          discovered[0],
+          discovered[1],
+          systemInstruction,
+          contents,
+          temperature,
+          maxOutputTokens,
+          isPublic,
+          Math.min(PER_MODEL_TIMEOUT_MS, remaining)
+        );
+        if (attempt.text) {
+          if (attempt.model) cachedWorkingModel = attempt.model;
+          return attempt;
+        }
+        lastStatus = attempt.status;
+        lastError = attempt.error ?? lastError;
       }
-      lastStatus = attempt.status;
-      lastError = attempt.error ?? lastError;
-      if (attempt.fatal) return attempt;
     }
   }
 
