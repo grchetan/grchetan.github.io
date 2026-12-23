@@ -667,7 +667,12 @@ async function callGemini(
 }
 
 export default async function handler(req: VercelReq, res: VercelRes) {
+  let stage = "init";
+  let lastUserText = "";
+  let messagesCount = 0;
+
   try {
+    stage = "cors";
     applyCors(req, res);
 
     if (req.method === "OPTIONS") {
@@ -680,6 +685,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       return;
     }
 
+    stage = "parse";
     const apiKey = process.env["GEMINI_API_KEY"] ?? "";
     const forwarded = getHeader(req, "x-forwarded-for");
     const clientIp = (forwarded.split(",")[0] ?? "unknown").trim();
@@ -704,6 +710,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       return;
     }
 
+    stage = "validate";
     const rawMessages = Array.isArray(body.messages) ? body.messages : [];
     const messages: IncomingMessage[] = rawMessages
       .filter(
@@ -725,9 +732,11 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     }
 
     const portfolioContext = String(body.portfolioContext ?? "").slice(0, 2200);
-    const lastUserText = messages[messages.length - 1]?.content ?? "";
+    lastUserText = messages[messages.length - 1]?.content ?? "";
+    messagesCount = messages.length;
     const openLeadForm = mode === "public" && isLeadIntent(lastUserText);
 
+    stage = "ratelimit";
     if (mode === "public") {
       if (!checkRateLimit(`pub:${clientIp}`, 30, 60_000)) {
         const smart = buildSmartPublicFallback(
@@ -758,6 +767,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     }
 
     if (!apiKey) {
+      stage = "missing-key-fallback";
       const smart = buildSmartPublicFallback(
         lastUserText,
         lastUserText.length + messages.length
@@ -768,11 +778,13 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       return;
     }
 
+    stage = "prompt";
     const systemInstruction =
       mode === "admin"
         ? buildAdminSystemPrompt(String(body.adminContext ?? "").slice(0, 6000))
         : buildPublicSystemPrompt(portfolioContext);
 
+    stage = "gemini";
     const result = await callGemini(
       apiKey,
       systemInstruction,
@@ -783,6 +795,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
 
     if (!result.text) {
       if (mode === "public") {
+        stage = "upstream-fallback";
         const smart = buildSmartPublicFallback(
           lastUserText,
           lastUserText.length + messages.length
@@ -798,13 +811,31 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       return;
     }
 
+    stage = "sanitize";
     const reply = mode === "public" ? sanitizePublicReply(result.text) : result.text.trim();
+    stage = "respond";
     res.setHeader("X-Chat-Mode", "live");
     res.status(200).json({ reply, ...(openLeadForm ? { openLeadForm: true } : {}) });
   } catch (err) {
-    console.error("[api/chat] unhandled error:", err);
+    console.error(`[api/chat] unhandled error at ${stage}:`, err);
+    const rawMsg = err instanceof Error ? `${err.name}:${err.message}` : "unknown";
+    const safeMsg = rawMsg
+      .replace(/AQ\.[A-Za-z0-9._-]+/g, "[key]")
+      .replace(/AIza[A-Za-z0-9_-]+/g, "[key]")
+      .replace(/[^a-zA-Z0-9:_ .-]/g, "")
+      .slice(0, 80);
+    let safeReply = PUBLIC_BREAK_MESSAGE;
+    try {
+      const smart = buildSmartPublicFallback(
+        lastUserText,
+        lastUserText.length + messagesCount
+      );
+      if (smart) safeReply = smart;
+    } catch {
+      // keep PUBLIC_BREAK_MESSAGE
+    }
     res.setHeader("X-Chat-Mode", "fallback");
-    res.setHeader("X-Chat-Err", err instanceof Error ? err.name : "unhandled-exception");
-    res.status(200).json({ reply: PUBLIC_BREAK_MESSAGE });
+    res.setHeader("X-Chat-Err", `${stage}|${safeMsg}`);
+    res.status(200).json({ reply: safeReply });
   }
 }
