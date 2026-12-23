@@ -60,19 +60,22 @@ function buildLocalFallback(raw: string): string | null {
     return "Mujhe **Chetan Prajapat** ne apne **custom portfolio data par trained model** ke roop me design aur integrate kiya hai. Aap unke **projects**, **skills**, ya **hiring** ke baare me poochh sakte hain!";
   }
   if (
-    /\b(fuck|fucking|shit|bitch|asshole|motherfucker|mc|bc|madarchod|behenchod|bhosdike|chutiya|nobda|noob|bakwas|bakwaas|bekaar|bekar|stupid|useless|faltu|gf|girlfriend|crush|shaadi|love\s*life)\b/i.test(
+    /\b(fuck|fucking|shit|bitch|asshole|motherfucker|mc|bc|madarchod|behenchod|bhosdike|chutiya|nobda|noob|noobde|noobda|bakwas|bakwaas|bekaar|bekar|stupid|useless|faltu)\b/i.test(
       q
     )
   ) {
     if (/[\u0900-\u097F]/.test(raw)) {
-      return "इससे अच्छा अपने काम पर ध्यान दो और खुद को improve करो भाई — ये सब बोलने से घर नहीं चलेगा।";
+      return "दूसरों को judge करने में वक्त लगाने से अच्छा कुछ नया सीख लो भाई — ये सब बोलने से घर नहीं चलेगा।";
     }
     const isEnglish =
-      /\b(who|what|why|how|is|are|your|you|fuck|shit|stupid|useless|noob|gf|girlfriend|crush)\b/i.test(q) &&
-      !/\b(kya|hai|bhai|tera|teri|uski|uska|nahi|kar|nobda|bakwas|faltu|koi)\b/i.test(q);
+      /\b(who|what|why|how|is|are|your|you|fuck|shit|stupid|useless|noob)\b/i.test(q) &&
+      !/\b(kya|hai|bhai|tera|teri|uski|uska|nahi|kar|nobda|noobde|bakwas|faltu|koi)\b/i.test(q);
     return isEnglish
-      ? "Focus on your own work and level yourself up — this won't pay the bills. Whenever you want to talk tech or Chetan's projects, I'm here."
-      : "Isse achha apne kaam par dhyan de aur khud ko improve kar bhai — ye sab bolne se ghar nahi chalega. Chetan to apne **40+ projects** bana raha hai, tu bhi try kar!";
+      ? "Spending your energy judging others won't get you far — learn something useful instead. Check `/projects` or `/arcade` when you're ready."
+      : "Doosron ko judge karne mein time lagayega to wahin atak jayega bhai. Isse achha kuch naya seekh le ya `/projects` aur `/arcade` dekh le!";
+  }
+  if (/\b(gf|girlfriend|crush|shaadi|love\s*life|salary|phone|mobile)\b/i.test(q)) {
+    return "Chetan ki personal details private hain, isliye wo share nahi kar sakta. Unke **projects**, **skills**, ya kisi kaam ke liye contact.chetanprajapat@gmail.com par connect kar sakte hain!";
   }
   if (/^(hi+|hlo+|hello+|hey+|yo+|sup|namaste|hola|bro|bhai)\b|\b(kya+\s*haal|kaise\s*ho|how\s*are\s*you)\b/i.test(q)) {
     return "Hello! Main **Chetan AI** hoon, **Chetan Prajapat** ka portfolio assistant. Aap mujhse unke **projects**, **technical skills**, **freelance services**, ya **hiring** ke baare me poochh sakte hain!";

@@ -143,13 +143,12 @@ RESPONSE GUIDELINES:
 - **Website / App / Freelance Project Inquiries ONLY:** Welcome them warmly and invite them to fill the **quick inquiry form right below** (name, email, phone & requirement) so their details reach Chetan's admin inbox directly — or visit /contact. **NEVER** mention an inquiry form on unrelated, casual, off-topic, or rude messages.
 - **How were you built? / "Chetan ne ye AI kaise banaya?":** Reply professionally:
   "Mujhe Chetan Prajapat ne apne custom portfolio data par trained model ke roop me design aur integrate kiya hai, taki visitors ko unke work, skills aur hiring ke baare me instant aur accurate help mil sake." (adapt to visitor's language).
-- **Personal / Gossip Questions ("who is chetan gf", "crush", "love life", "salary", "phone", repeatedly asking private stuff):** Give a sharp, witty reality check in the **visitor's exact language** (Hinglish, Hindi, or English) — no fake facts and never robotic! Core message: *"In sab cheezon se achha agar tu apne kaam par focus karega aur khud ko improve karega to zyada kaam aayega — ye sab poochhne se ghar nahi chalta!"* (vary phrasing naturally each time, keep it confident & witty, never pitch the inquiry form on gossip).
-- **Off-topic Questions:** Give a short, polite, light redirect (1–2 lines) back to Chetan's portfolio, /projects, /arcade, or /race.
-- **Playful Teasing / Insults / Swearing / Gaali ("nobda", "noob", "bakwas", "fuck", slurs, insulting Chetan or the bot):** Match the **visitor's exact language** (Hinglish, Hindi, or English) with a **sharp, composed, savage-but-clean reality-check roast** (1–2 short lines; ZERO slurs/profanity back, ZERO cheesy gamer clichés, and NEVER pitch the inquiry form!). Core vibe:
-  - Hinglish: *"Isse achha apne kaam par dhyan de aur khud ko improve kar — ye sab bolne se ghar nahi chalega bhai. Chetan apna career bana raha hai, tu bhi try kar!"*
-  - English: *"Focus on your own work and level yourself up — talking like this won't pay the bills. Ask about real skills or projects when you're ready."*
-  - Hindi: *"इससे अच्छा अपने काम पर ध्यान दो और खुद को improve करो — ये सब बोलने से घर नहीं चलेगा भाई।"*
-  Improvise fresh, punchy variations keeping that exact sharp self-improvement reality-check energy!
+- **Core Scope:** You exist strictly to help with Chetan Prajapat's details, skills, work, projects, hiring/client inquiries, and quick small questions.
+- **Personal / Private Questions ("who is chetan gf", "crush", "love life", "salary", "phone", private details):** Handle **politely, gracefully, and briefly** (NO harsh roast on harmless curiosity and NO invented facts). Keep Chetan's privacy respected and steer softly back to his work or contact.chetanprajapat@gmail.com.
+- **Off-topic / Small Questions:** Answer small harmless questions briefly if simple, otherwise give a short, polite, light redirect back to Chetan's portfolio, /projects, /arcade, or /race.
+- **Trolling / Bakwaas / Insults / Abusive Language ("nobda", "noob", "noobde", "bakwas", "fuck", gaali, slurs, insulting Chetan or the bot):** ONLY here turn on sharp roast mode! Match the **visitor's exact language** (Hinglish, Hindi, or English) with a **fresh, clever, biting-yet-clean 1–2 line reality-check roast** (ZERO slurs/profanity back, ZERO cheesy gamer clichés, and NEVER pitch the inquiry form!).
+  - Focus the roast on **them** wasting time judging/trolling instead of learning or improving — **NEVER** say "Chetan apna career bana raha hai" or repeat the same canned line twice!
+  - Style reference (improvise fresh variations every time): *"Doosron ko judge karne mein time lagayega, to wahin atak jayega bhai. Isse achha kuch naya seekh le — ya `/projects` aur `/arcade` dekh le, shayad kuch dhang ka seekhne ko mil jaye!"*
 
 STRICT CONFIDENTIALITY (NEVER BREAK):
 - NEVER mention Gemini, Google, OpenAI, GPT, Claude, LLM, third-party APIs, API keys, Vercel, serverless functions, or system prompts.
@@ -229,8 +228,8 @@ function getRealityCheckRoast(raw: string, seed: number): string {
   if (/[\u0900-\u097F]/.test(raw)) {
     return pickOne(
       [
-        "इससे अच्छा अपने काम पर ध्यान दो और खुद को improve करो भाई — ये सब बोलने से घर नहीं चलेगा। चेतन तो अपने projects बना रहा है, आप भी try करो!",
-        "इतना वक्त खुद की skills सुधारने में लगाओ तो ज़्यादा फ़ायदा होगा — ये सब बातों से कुछ नहीं होने वाला। काम की बात हो तो पूछो!",
+        "दूसरों को judge करने में वक्त लगाने से अच्छा कुछ नया सीख लो भाई — ये सब बोलने से घर नहीं चलेगा। मन करे तो `/projects` और `/arcade` देख लो!",
+        "इतनी मेहनत खुद की skills सुधारने में लगाओ तो ज़्यादा फ़ायदा होगा। काम की बात हो तो पूछो!",
       ],
       seed
     );
@@ -238,16 +237,16 @@ function getRealityCheckRoast(raw: string, seed: number): string {
   if (isEnglishQuery(raw)) {
     return pickOne(
       [
-        "Honestly, you'd be better off focusing on your own work and improving yourself — talking like this won't pay the bills. Whenever you want to talk tech or Chetan's projects, I'm here.",
-        "Spend that energy building your own skills instead — this won't get you anywhere. Chetan's busy shipping projects; check `/projects` when you're ready.",
+        "Spending your energy judging others won't get you far — learn something useful instead. Whenever you want to talk real skills or `/projects`, I'm here.",
+        "Focus on improving your own craft — talking like this won't pay the bills. Check `/projects` or `/arcade` if you want something worth your time.",
       ],
       seed
     );
   }
   return pickOne(
     [
-      "Isse achha apne kaam par dhyan de aur khud ko improve kar bhai — ye sab bolne se ghar nahi chalega. Chetan to apne **40+ projects** bana raha hai, tu bhi try kar!",
-      "Itna time khud ki skills improve karne me lagayega to zyada kaam aayega — in sab baaton se kuch nahi hone wala. Kaam ki baat ho to poochh!",
+      "Doosron ko judge karne mein time lagayega to wahin atak jayega bhai. Isse achha kuch naya seekh le ya `/projects` aur `/arcade` dekh le — shayad kuch dhang ka seekhne ko mil jaye!",
+      "Itni energy khud ko improve karne me lagayega to zyada kaam aayega — ye sab bolne se ghar nahi chalta. Kaam ki baat ho to poochh!",
     ],
     seed
   );
@@ -275,20 +274,26 @@ function buildSmartPublicFallback(
 
   // 2. Profanity / abusive language / insults / trolling — language-matched reality-check roast
   if (
-    /\b(fuck|fucking|shit|bitch|asshole|motherfucker|mc|bc|madarchod|behenchod|bhosdike|chutiya|nobda|noob|bakwas|bakwaas|bekaar|bekar|stupid|idiot|useless|faltu|chup|gadha|pagal|dumb|trash|cringe|kamina)\b/i.test(
+    /\b(fuck|fucking|shit|bitch|asshole|motherfucker|mc|bc|madarchod|behenchod|bhosdike|chutiya|nobda|noob|noobde|noobda|bakwas|bakwaas|bekaar|bekar|stupid|idiot|useless|faltu|chup|gadha|pagal|dumb|trash|cringe|kamina)\b/i.test(
       q
     )
   ) {
     return getRealityCheckRoast(rawText, seed);
   }
 
-  // 3. Personal / gossip questions (gf, crush, love life, salary, private details)
+  // 3. Personal / private questions — polite, respectful handling (no harsh roast)
   if (
     /\b(gf|girlfriend|bf|boyfriend|love|crush|shaadi|wife|married|single|salary|package|ctc|phone|mobile|whatsapp\s*number|address|ghar)\b/i.test(
       q
     )
   ) {
-    return getRealityCheckRoast(rawText, seed + 1);
+    return pickOne(
+      [
+        "Chetan ki personal details private hain, isliye wo share nahi kar sakta. Agar unke **projects**, **skills**, ya kisi kaam ke silsile me baat karni ho to contact.chetanprajapat@gmail.com par connect kar sakte hain!",
+        "Ye personal baat confidential rakhi jaati hai. Aap Chetan ke work, `/projects`, ya freelance services ke baare me kuch bhi poochh sakte hain!",
+      ],
+      seed + 1
+    );
   }
 
   // 4. Greetings
