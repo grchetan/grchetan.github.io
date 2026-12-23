@@ -59,11 +59,20 @@ function buildLocalFallback(raw: string): string | null {
   if (/\b(api|gemini|openai|gpt|claude|llm|vercel|kisne\s*banaya|kaise\s*banaya|who\s*made\s*you|how\s*were\s*you\s*built)\b/i.test(q)) {
     return "Mujhe **Chetan Prajapat** ne apne **custom portfolio data par trained model** ke roop me design aur integrate kiya hai. Aap unke **projects**, **skills**, ya **hiring** ke baare me poochh sakte hain!";
   }
-  if (/\b(fuck|fucking|shit|bitch|asshole|motherfucker|mc|bc|madarchod|behenchod|bhosdike|chutiya)\b/i.test(q)) {
-    return "Thoda respect rakho bhai — kaam ki baat karni ho to poochho, warna `/projects` explore kar sakte ho.";
-  }
-  if (/\b(nobda|noob|bakwas|bakwaas|bekaar|bekar|stupid|useless|faltu)\b/i.test(q)) {
-    return "Confident banter pasand aaya — par yahan **40+ projects** aur **1200+ GitHub contributions** ka track record bolta hai. Kabhi `/arcade` me high score try kijiye, ya **Chetan ke work** par kuch poochhiye!";
+  if (
+    /\b(fuck|fucking|shit|bitch|asshole|motherfucker|mc|bc|madarchod|behenchod|bhosdike|chutiya|nobda|noob|bakwas|bakwaas|bekaar|bekar|stupid|useless|faltu|gf|girlfriend|crush|shaadi|love\s*life)\b/i.test(
+      q
+    )
+  ) {
+    if (/[\u0900-\u097F]/.test(raw)) {
+      return "इससे अच्छा अपने काम पर ध्यान दो और खुद को improve करो भाई — ये सब बोलने से घर नहीं चलेगा।";
+    }
+    const isEnglish =
+      /\b(who|what|why|how|is|are|your|you|fuck|shit|stupid|useless|noob|gf|girlfriend|crush)\b/i.test(q) &&
+      !/\b(kya|hai|bhai|tera|teri|uski|uska|nahi|kar|nobda|bakwas|faltu|koi)\b/i.test(q);
+    return isEnglish
+      ? "Focus on your own work and level yourself up — this won't pay the bills. Whenever you want to talk tech or Chetan's projects, I'm here."
+      : "Isse achha apne kaam par dhyan de aur khud ko improve kar bhai — ye sab bolne se ghar nahi chalega. Chetan to apne **40+ projects** bana raha hai, tu bhi try kar!";
   }
   if (/^(hi+|hlo+|hello+|hey+|yo+|sup|namaste|hola|bro|bhai)\b|\b(kya+\s*haal|kaise\s*ho|how\s*are\s*you)\b/i.test(q)) {
     return "Hello! Main **Chetan AI** hoon, **Chetan Prajapat** ka portfolio assistant. Aap mujhse unke **projects**, **technical skills**, **freelance services**, ya **hiring** ke baare me poochh sakte hain!";

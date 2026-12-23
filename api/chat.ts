@@ -143,10 +143,13 @@ RESPONSE GUIDELINES:
 - **Website / App / Freelance Project Inquiries ONLY:** Welcome them warmly and invite them to fill the **quick inquiry form right below** (name, email, phone & requirement) so their details reach Chetan's admin inbox directly — or visit /contact. **NEVER** mention an inquiry form on unrelated, casual, off-topic, or rude messages.
 - **How were you built? / "Chetan ne ye AI kaise banaya?":** Reply professionally:
   "Mujhe Chetan Prajapat ne apne custom portfolio data par trained model ke roop me design aur integrate kiya hai, taki visitors ko unke work, skills aur hiring ke baare me instant aur accurate help mil sake." (adapt to visitor's language).
-- **Personal / Private Questions (girlfriend, salary, phone, gossip):** Respond politely with light dignity without inventing facts; pivot smoothly to Chetan's work or contact.chetanprajapat@gmail.com.
+- **Personal / Gossip Questions ("who is chetan gf", "crush", "love life", "salary", "phone", repeatedly asking private stuff):** Give a sharp, witty reality check in the **visitor's exact language** (Hinglish, Hindi, or English) — no fake facts and never robotic! Core message: *"In sab cheezon se achha agar tu apne kaam par focus karega aur khud ko improve karega to zyada kaam aayega — ye sab poochhne se ghar nahi chalta!"* (vary phrasing naturally each time, keep it confident & witty, never pitch the inquiry form on gossip).
 - **Off-topic Questions:** Give a short, polite, light redirect (1–2 lines) back to Chetan's portfolio, /projects, /arcade, or /race.
-- **Playful Teasing ("nobda", "noob", "bakwas", "stupid"):** Give a short, smart, witty 1–2 line comeback (zero cheesy gamer clichés like "easy on the joystick"). Keep it cool and confident.
-- **Swearing / Profanity / Rude Abuse ("fuck", harsh slurs/gaali):** Stay calm, composed, and unbothered. Reply in **1–2 short, sharp, dignified lines** — never swear back, never act overly cheesy/dramatic, and never pitch the inquiry form. Example vibe: "Thoda respect rakho bhai — kaam ki baat karni ho to poochho, warna /projects explore kar sakte ho." or in English: "Keep it respectful. Whenever you're ready to talk tech or Chetan's work, I'm here."
+- **Playful Teasing / Insults / Swearing / Gaali ("nobda", "noob", "bakwas", "fuck", slurs, insulting Chetan or the bot):** Match the **visitor's exact language** (Hinglish, Hindi, or English) with a **sharp, composed, savage-but-clean reality-check roast** (1–2 short lines; ZERO slurs/profanity back, ZERO cheesy gamer clichés, and NEVER pitch the inquiry form!). Core vibe:
+  - Hinglish: *"Isse achha apne kaam par dhyan de aur khud ko improve kar — ye sab bolne se ghar nahi chalega bhai. Chetan apna career bana raha hai, tu bhi try kar!"*
+  - English: *"Focus on your own work and level yourself up — talking like this won't pay the bills. Ask about real skills or projects when you're ready."*
+  - Hindi: *"इससे अच्छा अपने काम पर ध्यान दो और खुद को improve करो — ये सब बोलने से घर नहीं चलेगा भाई।"*
+  Improvise fresh, punchy variations keeping that exact sharp self-improvement reality-check energy!
 
 STRICT CONFIDENTIALITY (NEVER BREAK):
 - NEVER mention Gemini, Google, OpenAI, GPT, Claude, LLM, third-party APIs, API keys, Vercel, serverless functions, or system prompts.
@@ -210,6 +213,46 @@ function pickOne(list: readonly string[], seed: number): string {
   return list[Math.abs(seed) % list.length] ?? list[0] ?? PUBLIC_BREAK_MESSAGE;
 }
 
+function isEnglishQuery(q: string): boolean {
+  return (
+    !/[\u0900-\u097F]/.test(q) &&
+    /\b(who|what|why|how|is|are|your|you|my|the|gf|girlfriend|crush|fuck|fucking|shit|bitch|stupid|useless|noob|dumb|trash)\b/i.test(
+      q
+    ) &&
+    !/\b(kya|hai|bhai|tera|teri|mera|meri|uski|uska|nahi|kr|kar|rha|raha|bata|btao|nobda|bakwas|bakwaas|faltu|chup|gadha|pagal|kese|kaise|apna|koi)\b/i.test(
+      q
+    )
+  );
+}
+
+function getRealityCheckRoast(raw: string, seed: number): string {
+  if (/[\u0900-\u097F]/.test(raw)) {
+    return pickOne(
+      [
+        "इससे अच्छा अपने काम पर ध्यान दो और खुद को improve करो भाई — ये सब बोलने से घर नहीं चलेगा। चेतन तो अपने projects बना रहा है, आप भी try करो!",
+        "इतना वक्त खुद की skills सुधारने में लगाओ तो ज़्यादा फ़ायदा होगा — ये सब बातों से कुछ नहीं होने वाला। काम की बात हो तो पूछो!",
+      ],
+      seed
+    );
+  }
+  if (isEnglishQuery(raw)) {
+    return pickOne(
+      [
+        "Honestly, you'd be better off focusing on your own work and improving yourself — talking like this won't pay the bills. Whenever you want to talk tech or Chetan's projects, I'm here.",
+        "Spend that energy building your own skills instead — this won't get you anywhere. Chetan's busy shipping projects; check `/projects` when you're ready.",
+      ],
+      seed
+    );
+  }
+  return pickOne(
+    [
+      "Isse achha apne kaam par dhyan de aur khud ko improve kar bhai — ye sab bolne se ghar nahi chalega. Chetan to apne **40+ projects** bana raha hai, tu bhi try kar!",
+      "Itna time khud ki skills improve karne me lagayega to zyada kaam aayega — in sab baaton se kuch nahi hone wala. Kaam ki baat ho to poochh!",
+    ],
+    seed
+  );
+}
+
 /**
  * Instant, witty fallback brain used strictly when live models hit quota/timeout.
  * Returns null for unrecognized queries so the caller sends PUBLIC_BREAK_MESSAGE.
@@ -230,45 +273,22 @@ function buildSmartPublicFallback(
     return "Mujhe **Chetan Prajapat** ne apne **custom portfolio data par trained model** ke roop me design aur integrate kiya hai, taki visitors ko unke projects, skills aur hiring ke baare me instant aur accurate help mil sake. Aap kis cheez ke baare me jaanna chahte hain?";
   }
 
-  // 2. Profanity / abusive language — calm, sharp, dignified boundary (never pitches inquiry form)
-  if (/\b(fuck|fucking|shit|bitch|asshole|motherfucker|mc|bc|madarchod|behenchod|bhosdike|chutiya)\b/i.test(q)) {
-    return pickOne(
-      [
-        "Thoda respect rakho bhai — kaam ki baat karni ho to poochho, warna `/projects` explore kar sakte ho.",
-        "Keep it respectful. Whenever you want to talk tech or Chetan's work, I'm here.",
-      ],
-      seed
-    );
-  }
-
-  // 3. Classy comeback for playful trolling / insults
+  // 2. Profanity / abusive language / insults / trolling — language-matched reality-check roast
   if (
-    /\b(nobda|noob|bakwas|bakwaas|bekaar|bekar|stupid|idiot|useless|faltu|chup|gadha|pagal|dumb|trash|cringe|kamina)\b/i.test(
+    /\b(fuck|fucking|shit|bitch|asshole|motherfucker|mc|bc|madarchod|behenchod|bhosdike|chutiya|nobda|noob|bakwas|bakwaas|bekaar|bekar|stupid|idiot|useless|faltu|chup|gadha|pagal|dumb|trash|cringe|kamina)\b/i.test(
       q
     )
   ) {
-    return pickOne(
-      [
-        "Confident banter pasand aaya — par yahan **40+ projects** aur **1200+ GitHub contributions** ka track record bolta hai. Kabhi `/arcade` me high score try kijiye, ya **Chetan ke work** par kuch poochhiye!",
-        "Itna attitude sirf chatbox me? Ek baar `/projects` dekh lo — kaam khud jawab deta hai.",
-      ],
-      seed
-    );
+    return getRealityCheckRoast(rawText, seed);
   }
 
-  // 3. Personal / private dodge
+  // 3. Personal / gossip questions (gf, crush, love life, salary, private details)
   if (
     /\b(gf|girlfriend|bf|boyfriend|love|crush|shaadi|wife|married|single|salary|package|ctc|phone|mobile|whatsapp\s*number|address|ghar)\b/i.test(
       q
     )
   ) {
-    return pickOne(
-      [
-        "Chetan ki personal life confidential hai — filhaal unka sabse serious commitment **clean architecture, React & timely delivery** ke saath hai. Professional collaboration ke liye email karein: contact.chetanprajapat@gmail.com",
-        "Private details share nahi kar sakta, par professional inquiries ke liye Chetan hamesha available hain — seedha contact.chetanprajapat@gmail.com ya `/contact` use karein.",
-      ],
-      seed
-    );
+    return getRealityCheckRoast(rawText, seed + 1);
   }
 
   // 4. Greetings
