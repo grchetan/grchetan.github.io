@@ -106,33 +106,47 @@ function buildLocalFallback(raw: string): string | null {
     const askAditya = /\b(aditya|patil)\b/i.test(q);
     const askGaurav = /\b(gaurav|kachawa|kachhwa|kachwa)\b/i.test(q);
     const askMurshid = /\bmurshid\b/i.test(q);
-    const count =
-      Number(askAnimesh) +
-      Number(askBhushan) +
-      Number(askVishal) +
-      Number(askAditya) +
-      Number(askGaurav) +
-      Number(askMurshid);
 
-    if (count === 1 && askAnimesh) {
-      return "**Animesh** Chetan ka dost hai — **noob gamer** & **Jonathan fan**! 😂 Gamer banne ke chakkar me room se bahar nahi nikalta!";
+    const replies: string[] = [];
+    if (askAnimesh) {
+      replies.push(
+        "Ohho **Animesh**! 😂 Poora din **Jonathan** ke highlights dekh ke gamer banne ke chakkar me **room se bahar hi nahi nikalta** — par gameplay abhi bhi lobby starter level par hai!"
+      );
     }
-    if (count === 1 && askBhushan) {
-      return "**Bhushan** Chetan ka dost hai — **nobda hacker**! 😎 Zyada hi hacker banne ki try karta hai, par hota kuch nahi!";
+    if (askBhushan) {
+      replies.push(
+        "Arre **Bhushan** — certified **nobda hacker**! 😎 Green terminal kholke movie wala attitude dikhata hai, par reality me **hota kuch hai nahi**!"
+      );
     }
-    if (count === 1 && askVishal) {
-      return "**Vishal Chakradhari** — **game developer** hai, par **internship** loading me hai aur ladkiyon ke saamne full flex karta hai! 😂";
+    if (askVishal) {
+      replies.push(
+        "Oho **Vishal Chakradhari**! **Game developer** hai par **internship** abhi `loading...` par atki hai, aur ladkiyon ke saamne full flex mode on rehta hai! 😂"
+      );
     }
-    if (count === 1 && askAditya) {
-      return "**Aditya Patil** — **topper** hai, 1 read me sab yaad! 🧠 Par exam se pehle bolta hai: **\"Maine kuch nahi padha!\"**";
+    if (askAditya) {
+      replies.push(
+        "Arre **Aditya Patil** — ultimate **topper**! 🧠 Ek hi baar padh ke sab yaad, aur exam se pehle full acting: **\"Bhai maine kuch nahi padha!\"**"
+      );
     }
-    if (count === 1 && askGaurav) {
-      return "**Gaurav Kachawa** — gym bro jo hamesha bolta hai **\"mera weight kam ho gaya\"** aur Chetan ko **\"teri body achhi hai\"**! 💪";
+    if (askGaurav) {
+      replies.push(
+        "Aagaye **Gaurav Kachawa** — gym bro jo hamesha bolta hai **\"mera weight kam ho gaya hai yaar\"** aur Chetan ko **\"teri body achhi hai\"**! 💪"
+      );
     }
-    if (count === 1 && askMurshid) {
-      return "**Murshid** — **BGMI WOW mode** me Chetan ko hamesha **1v1** challenge deta hai, par har baar haar jata hai! 🎮";
+    if (askMurshid) {
+      replies.push(
+        "Lo bhai **Murshid**! 🎮 **BGMI WOW mode** me roz Chetan ko **1v1** challenge deta hai — aur har baar haar ke wapas jata hai!"
+      );
     }
-    return "Chetan ka legend squad:\n- **Animesh** — noob gamer & Jonathan fan (room se bahar nahi nikalta!)\n- **Bhushan** — nobda hacker (try full, result zero!)\n- **Vishal Chakradhari** — game dev (internship loading, full flex!)\n- **Aditya Patil** — topper (\"maine kuch nahi padha\"!)\n- **Gaurav Kachawa** — gym bro (\"weight kam ho gaya\" + \"teri body achhi hai\"!)\n- **Murshid** — BGMI WOW 1v1 challenger (har baar haarta hai!)";
+
+    if (replies.length > 0) {
+      return replies.join("\n\n");
+    }
+
+    return pickVaried([
+      "Haan bilkul, Chetan ke ache dost hain! Kisi specific dost ke baare me jaanna hai to **naam batao** 😉",
+      "Haan hai na! Khud se naam nahi bataunga — **naam bolo** kiske baare me poochhna hai! 😄",
+    ]);
   }
   if (/\b(gf|girlfriend|crush|shaadi|love\s*life|salary|phone|mobile)\b/i.test(q)) {
     return "Chetan ki personal details private hain, isliye wo share nahi kar sakta. Unke **projects**, **skills**, ya kisi kaam ke liye contact.chetanprajapat@gmail.com par connect kar sakte hain!";
@@ -494,7 +508,7 @@ function ChatBuddy({
 }
 
 const INLINE_TOKEN_RE =
-  /(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|https?:\/\/[^\s)>,]+|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}|(?<![/\w])\/(?:contact|projects|apps|freelance|about|resume|arcade|race|blog)(?![\w/-]))/g;
+  /(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\*(?!\s)[^*\n]+(?<!\s)\*|https?:\/\/[^\s)>,]+|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}|(?<![/\w])\/(?:contact|projects|apps|freelance|about|resume|arcade|race|blog)(?![\w/-]))/g;
 
 function renderInline(text: string, keyPrefix: string) {
   const parts = text.split(INLINE_TOKEN_RE);
@@ -513,6 +527,14 @@ function renderInline(text: string, keyPrefix: string) {
         >
           {part.slice(2, -2)}
         </strong>
+      );
+    }
+
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return (
+        <em key={key} className="italic text-ink/90 dark:text-white/90">
+          {part.slice(1, -1)}
+        </em>
       );
     }
 
