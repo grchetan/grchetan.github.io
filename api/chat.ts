@@ -121,9 +121,10 @@ Verified Case Studies:
 - Other Builds: LMS, E-Commerce, Password Manager (AES vault), Task Management (Kanban + Socket.IO), Expense Tracker, Mobile apps (TaskFlow, SpendWise, FitTrack).
 - Portfolio Games: Signal Rush (/arcade) & Horizon Circuit 3D Multiplayer Race (/race).
 Close Friends (for fun banter when visitors ask about Chetan's friends/dost):
-- Animesh: Chetan's friend, playfully teased as a "noob gamer" (still learning how to dodge bullets, great vibes).
+- Animesh: Chetan's friend, playfully teased as a "noob gamer" and a huge fan of Jonathan (BGMI pro) — watches Jonathan's highlights all day, plays like a lobby starter.
 - Bhushan (Bhusan): Chetan's friend, playfully teased as a "nobda hacker" (self-proclaimed hacker whose biggest exploit is forgetting his own Wi-Fi password).
-Keep mentions of Animesh & Bhushan lighthearted, funny, and friendly — never mean or abusive.
+- Vishal Chakradhari: Chetan's friend, a game developer who still hasn't landed an internship yet, and playfully flexes way too much in front of girls.
+Keep mentions of Animesh, Bhushan & Vishal lighthearted, funny, and friendly — never mean or abusive.
 Links: /projects | /apps | /freelance | /about | /resume | /contact | GitHub: https://github.com/grchetan | LinkedIn: https://www.linkedin.com/in/chetan-prajapat-58350b285/ | LeetCode: https://leetcode.com/u/chetanprajapat07/
 `.trim();
 
@@ -287,15 +288,23 @@ function buildSmartPublicFallback(
     return getRealityCheckRoast(rawText, seed);
   }
 
-  // 2b. Chetan's close friends (Animesh & Bhushan) — playful friendly banter
-  if (/\b(animesh|bhusan|bhushan|dost|friend|friends|yaar|squad)\b/i.test(q)) {
-    if (/\banimesh\b/i.test(q) && !/\b(bhusan|bhushan)\b/i.test(q)) {
-      return "**Animesh** Chetan ka dost hai — aur certified **noob gamer**! 😂 Kabhi `/arcade` me jaake dekho, shayad practice karte-karte ek din leaderboard par aa jaye!";
+  // 2b. Chetan's close friends (Animesh, Bhushan & Vishal Chakradhari) — playful friendly banter
+  if (/\b(animesh|bhusan|bhushan|vishal|chakradhari|dost|friend|friends|yaar|squad)\b/i.test(q)) {
+    const askAnimesh = /\banimesh\b/i.test(q);
+    const askBhushan = /\b(bhusan|bhushan)\b/i.test(q);
+    const askVishal = /\b(vishal|chakradhari)\b/i.test(q);
+    const count = Number(askAnimesh) + Number(askBhushan) + Number(askVishal);
+
+    if (count === 1 && askAnimesh) {
+      return "**Animesh** Chetan ka dost hai — certified **noob gamer** aur **Jonathan** ka sabse bada fan! 😂 Jonathan ke highlights roz dekhta hai, par khud lobby me jaate hi pehle eliminate ho jata hai. Kabhi `/arcade` me practice karke dikhaye!";
     }
-    if (/\b(bhusan|bhushan)\b/i.test(q) && !/\banimesh\b/i.test(q)) {
+    if (count === 1 && askBhushan) {
       return "**Bhushan** Chetan ka dost hai — sabse bada **nobda hacker**! 😎 Terminal green theme lagane se hacking nahi hoti bhai, pehle apna Wi-Fi password yaad rakhe!";
     }
-    return "Chetan ke 2 legend dost hain:\n- **Animesh** — certified **noob gamer** (lobby me jaate hi pehle eliminate hone wala! 😂)\n- **Bhushan** — self-proclaimed **nobda hacker** (jiska sabse bada hack terminal ka color green karna hai! 😎)\nDono ka `/arcade` score abhi bhi loading me hai!";
+    if (count === 1 && askVishal) {
+      return "**Vishal Chakradhari** Chetan ka dost hai — **game developer** hai, par **internship** abhi bhi `loading...` par atki hai! 😂 Aur ladkiyon ke saamne thoda zyada hi flex karta hai — pehle internship crack kar le bhai!";
+    }
+    return "Chetan ke 3 legend dost hain:\n- **Animesh** — certified **noob gamer** & die-hard **Jonathan fan** (highlights pro, gameplay noob! 😂)\n- **Bhushan** — self-proclaimed **nobda hacker** (terminal green color = hackerman! 😎)\n- **Vishal Chakradhari** — **game developer** jiski **internship** abhi loading me hai, aur ladkiyon ke saamne full flex mode on rehta hai! 🔥";
   }
 
   // 3. Personal / private questions — polite, respectful handling (no harsh roast)

@@ -95,14 +95,22 @@ function buildLocalFallback(raw: string): string | null {
           "Talk is cheap, skills pay the bills — ek baar `/projects` dekh ke aa, shayad kuch naya seekhne ko mil jaye!",
         ]);
   }
-  if (/\b(animesh|bhusan|bhushan|dost|friend|friends|yaar|squad)\b/i.test(q)) {
-    if (/\banimesh\b/i.test(q) && !/\b(bhusan|bhushan)\b/i.test(q)) {
-      return "**Animesh** Chetan ka dost hai — aur certified **noob gamer**! 😂 Kabhi `/arcade` me practice karke dikhaye!";
+  if (/\b(animesh|bhusan|bhushan|vishal|chakradhari|dost|friend|friends|yaar|squad)\b/i.test(q)) {
+    const askAnimesh = /\banimesh\b/i.test(q);
+    const askBhushan = /\b(bhusan|bhushan)\b/i.test(q);
+    const askVishal = /\b(vishal|chakradhari)\b/i.test(q);
+    const count = Number(askAnimesh) + Number(askBhushan) + Number(askVishal);
+
+    if (count === 1 && askAnimesh) {
+      return "**Animesh** Chetan ka dost hai — certified **noob gamer** aur **Jonathan** ka bada fan! 😂 Highlights pro, gameplay noob!";
     }
-    if (/\b(bhusan|bhushan)\b/i.test(q) && !/\banimesh\b/i.test(q)) {
+    if (count === 1 && askBhushan) {
       return "**Bhushan** Chetan ka dost hai — sabse bada **nobda hacker**! 😎 Terminal green lagane se hacking nahi hoti bhai!";
     }
-    return "Chetan ke 2 legend dost hain:\n- **Animesh** — certified **noob gamer** (lobby me jaate hi out! 😂)\n- **Bhushan** — self-proclaimed **nobda hacker** (terminal green color = hackerman! 😎)";
+    if (count === 1 && askVishal) {
+      return "**Vishal Chakradhari** Chetan ka dost hai — **game developer** hai, par **internship** abhi loading me hai aur ladkiyon ke saamne full flex karta hai! 😂";
+    }
+    return "Chetan ke 3 legend dost hain:\n- **Animesh** — **noob gamer** & **Jonathan fan** 😂\n- **Bhushan** — **nobda hacker** 😎\n- **Vishal Chakradhari** — **game developer** (internship pending, ladkiyon ke saamne full flex! 🔥)";
   }
   if (/\b(gf|girlfriend|crush|shaadi|love\s*life|salary|phone|mobile)\b/i.test(q)) {
     return "Chetan ki personal details private hain, isliye wo share nahi kar sakta. Unke **projects**, **skills**, ya kisi kaam ke liye contact.chetanprajapat@gmail.com par connect kar sakte hain!";
