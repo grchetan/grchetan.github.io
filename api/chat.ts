@@ -584,10 +584,19 @@ async function callGemini(
   temperature: number,
   isPublic: boolean
 ): Promise<{ text?: string; status: number; error?: string }> {
-  const contents = messages.map((m) => ({
-    role: m.role === "assistant" ? "model" : "user",
-    parts: [{ text: m.content.slice(0, 2000) }],
-  }));
+  // Normalize consecutive same-role turns (Gemini expects alternating user/model)
+  const contents: Array<{ role: string; parts: Array<{ text: string }> }> = [];
+  for (const m of messages) {
+    const role = m.role === "assistant" ? "model" : "user";
+    const text = m.content.slice(0, 2000);
+    const prev = contents[contents.length - 1];
+    if (prev && prev.role === role) {
+      const prevPart = prev.parts[0];
+      if (prevPart) prevPart.text = `${prevPart.text}\n${text}`.slice(0, 3000);
+    } else {
+      contents.push({ role, parts: [{ text }] });
+    }
+  }
 
   const deadline = Date.now() + TOTAL_BUDGET_MS;
   const maxOutputTokens = isPublic ? 320 : 700;
@@ -795,7 +804,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
   } catch (err) {
     console.error("[api/chat] unhandled error:", err);
     res.setHeader("X-Chat-Mode", "fallback");
-    res.setHeader("X-Chat-Err", "unhandled-exception");
+    res.setHeader("X-Chat-Err", err instanceof Error ? err.name : "unhandled-exception");
     res.status(200).json({ reply: PUBLIC_BREAK_MESSAGE });
   }
 }
