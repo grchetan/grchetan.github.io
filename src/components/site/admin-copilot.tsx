@@ -80,6 +80,399 @@ const QUICK_ACTIONS = [
   },
 ];
 
+const INLINE_MD_RE =
+  /(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\*(?!\s)[^*\n]+(?<!\s)\*|https?:\/\/[^\s)>,]+|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}|(?<![/\w])\/(?:admin|contact|projects|apps|freelance|about|resume|arcade|race|blog)(?![\w/-]))/g;
+
+function renderCopilotInline(text: string, prefix: string) {
+  return text.split(INLINE_MD_RE).map((part, idx) => {
+    if (!part) return null;
+    const key = `${prefix}-${idx}`;
+
+    if (
+      (part.startsWith("**") && part.endsWith("**")) ||
+      (part.startsWith("__") && part.endsWith("__"))
+    ) {
+      return (
+        <strong key={key} className="font-semibold text-ink">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return (
+        <code
+          key={key}
+          className="rounded-md border border-violet-500/20 bg-violet-500/[0.08] px-1.5 py-0.5 font-mono text-[0.76rem] text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/12 dark:text-violet-200"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return (
+        <em key={key} className="italic text-ink/90">
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
+
+    if (/^https?:\/\//i.test(part)) {
+      const cleanUrl = part.replace(/[.,;!?]+$/, "");
+      const trailing = part.slice(cleanUrl.length);
+      return (
+        <span key={key}>
+          <a
+            href={cleanUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-violet-600 underline decoration-violet-500/40 underline-offset-2 hover:text-indigo-600 dark:text-sky-300"
+          >
+            {cleanUrl.replace(/^https?:\/\/(www\.)?/i, "")}
+          </a>
+          {trailing}
+        </span>
+      );
+    }
+
+    if (/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(part)) {
+      return (
+        <a
+          key={key}
+          href={`mailto:${part}`}
+          className="font-medium text-violet-600 underline decoration-violet-500/40 underline-offset-2 hover:text-indigo-600 dark:text-sky-300"
+        >
+          {part}
+        </a>
+      );
+    }
+
+    if (/^\/(?:admin|contact|projects|apps|freelance|about|resume|arcade|race|blog)$/i.test(part)) {
+      return (
+        <span
+          key={key}
+          className="inline-flex items-center rounded-md border border-violet-500/20 bg-violet-500/[0.08] px-1.5 py-0.5 font-mono text-[0.75rem] font-medium text-violet-700 dark:border-violet-400/25 dark:bg-violet-400/12 dark:text-violet-200"
+        >
+          {part}
+        </span>
+      );
+    }
+
+    return <span key={key}>{part}</span>;
+  });
+}
+
+type CopilotBlock =
+  | { type: "h"; level: number; text: string }
+  | { type: "code"; lang: string; code: string }
+  | { type: "quote"; lines: string[] }
+  | { type: "table"; headers: string[]; rows: string[][] }
+  | { type: "ul"; items: string[] }
+  | { type: "ol"; items: string[] }
+  | { type: "hr" }
+  | { type: "p"; lines: string[] };
+
+function parseTableRow(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((c) => c.trim());
+}
+
+function isTableSeparator(line: string): boolean {
+  return /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$/.test(line.trim());
+}
+
+function parseCopilotBlocks(content: string): CopilotBlock[] {
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  const blocks: CopilotBlock[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const raw = lines[i] ?? "";
+    const line = raw.trim();
+
+    if (!line) {
+      i += 1;
+      continue;
+    }
+
+    // Fenced code / template block
+    if (line.startsWith("```")) {
+      const lang = line.slice(3).trim();
+      const codeLines: string[] = [];
+      i += 1;
+      while (i < lines.length && !(lines[i] ?? "").trim().startsWith("```")) {
+        codeLines.push(lines[i] ?? "");
+        i += 1;
+      }
+      i += 1; // skip closing fence
+      blocks.push({ type: "code", lang, code: codeLines.join("\n") });
+      continue;
+    }
+
+    // Horizontal rule
+    if (/^(?:---|\*\*\*|___)$/.test(line)) {
+      blocks.push({ type: "hr" });
+      i += 1;
+      continue;
+    }
+
+    // Heading
+    const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch?.[1] && headingMatch[2]) {
+      blocks.push({
+        type: "h",
+        level: headingMatch[1].length,
+        text: headingMatch[2],
+      });
+      i += 1;
+      continue;
+    }
+
+    // Markdown table
+    const nextLine = (lines[i + 1] ?? "").trim();
+    if (line.includes("|") && isTableSeparator(nextLine)) {
+      const headers = parseTableRow(line);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length) {
+        const rowLine = (lines[i] ?? "").trim();
+        if (!rowLine || !rowLine.includes("|")) break;
+        rows.push(parseTableRow(rowLine));
+        i += 1;
+      }
+      blocks.push({ type: "table", headers, rows });
+      continue;
+    }
+
+    // Blockquote
+    if (line.startsWith(">")) {
+      const qLine = line.replace(/^>\s?/, "");
+      const prev = blocks[blocks.length - 1];
+      if (prev && prev.type === "quote") {
+        prev.lines.push(qLine);
+      } else {
+        blocks.push({ type: "quote", lines: [qLine] });
+      }
+      i += 1;
+      continue;
+    }
+
+    // Bullet list
+    const bulletMatch = line.match(/^(?:•|\*|-)\s+(.+)$/);
+    if (bulletMatch?.[1]) {
+      const prev = blocks[blocks.length - 1];
+      if (prev && prev.type === "ul") {
+        prev.items.push(bulletMatch[1]);
+      } else {
+        blocks.push({ type: "ul", items: [bulletMatch[1]] });
+      }
+      i += 1;
+      continue;
+    }
+
+    // Numbered list
+    const numMatch = line.match(/^\d+[.)]\s+(.+)$/);
+    if (numMatch?.[1]) {
+      const prev = blocks[blocks.length - 1];
+      if (prev && prev.type === "ol") {
+        prev.items.push(numMatch[1]);
+      } else {
+        blocks.push({ type: "ol", items: [numMatch[1]] });
+      }
+      i += 1;
+      continue;
+    }
+
+    // Paragraph
+    const prev = blocks[blocks.length - 1];
+    if (prev && prev.type === "p") {
+      prev.lines.push(line);
+    } else {
+      blocks.push({ type: "p", lines: [line] });
+    }
+    i += 1;
+  }
+
+  return blocks;
+}
+
+function CopilotRichMessage({
+  content,
+  onCopyBlock,
+}: {
+  content: string;
+  onCopyBlock: (text: string) => void;
+}) {
+  const blocks = useMemo(() => parseCopilotBlocks(content), [content]);
+
+  return (
+    <div className="space-y-3 text-[0.86rem] leading-[1.65] text-ink/90">
+      {blocks.map((block, bIdx) => {
+        if (block.type === "hr") {
+          return <hr key={`b-${bIdx}`} className="border-ink/10" />;
+        }
+
+        if (block.type === "h") {
+          return (
+            <div
+              key={`b-${bIdx}`}
+              className={cn(
+                "flex items-center gap-2 pt-1",
+                block.level <= 2 && "border-b border-ink/10 pb-1.5"
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className="h-3.5 w-1 shrink-0 rounded-full bg-gradient-to-b from-violet-500 to-sky-400"
+              />
+              <p
+                className={cn(
+                  "font-semibold tracking-tight text-ink",
+                  block.level <= 2 ? "text-[0.9rem]" : "text-[0.83rem] text-violet-700 dark:text-violet-300"
+                )}
+              >
+                {renderCopilotInline(block.text, `h-${bIdx}`)}
+              </p>
+            </div>
+          );
+        }
+
+        if (block.type === "code") {
+          return (
+            <div
+              key={`b-${bIdx}`}
+              className="overflow-hidden rounded-xl border border-ink/12 bg-[#141324] text-slate-100 shadow-xs"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-white/[0.04] px-3 py-1.5">
+                <span className="font-mono text-[0.66rem] uppercase tracking-wider text-violet-300">
+                  {block.lang || "template"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onCopyBlock(block.code)}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-white/15 bg-white/[0.06] px-2 py-0.5 text-[0.66rem] font-medium text-white/85 transition-colors hover:bg-white/15"
+                >
+                  <Copy className="size-2.5" /> Copy block
+                </button>
+              </div>
+              <pre className="overflow-x-auto whitespace-pre-wrap break-words px-3.5 py-2.5 font-mono text-[0.77rem] leading-relaxed text-slate-100">
+                {block.code}
+              </pre>
+            </div>
+          );
+        }
+
+        if (block.type === "quote") {
+          return (
+            <blockquote
+              key={`b-${bIdx}`}
+              className="rounded-r-xl border-l-[3px] border-violet-500 bg-violet-500/[0.06] px-3.5 py-2.5 text-[0.83rem] text-ink/90 dark:border-violet-400 dark:bg-violet-400/10"
+            >
+              {block.lines.map((l, lIdx) => (
+                <p key={`q-${bIdx}-${lIdx}`} className={lIdx > 0 ? "mt-1" : undefined}>
+                  {renderCopilotInline(l, `q-${bIdx}-${lIdx}`)}
+                </p>
+              ))}
+            </blockquote>
+          );
+        }
+
+        if (block.type === "table") {
+          return (
+            <div
+              key={`b-${bIdx}`}
+              className="overflow-x-auto rounded-xl border border-ink/12 bg-paper"
+            >
+              <table className="w-full min-w-[260px] border-collapse text-left text-[0.79rem]">
+                <thead>
+                  <tr className="border-b border-ink/10 bg-violet-500/[0.07] dark:bg-violet-400/10">
+                    {block.headers.map((h, hIdx) => (
+                      <th
+                        key={`th-${bIdx}-${hIdx}`}
+                        className="px-3 py-2 font-semibold text-ink"
+                      >
+                        {renderCopilotInline(h, `th-${bIdx}-${hIdx}`)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row, rIdx) => (
+                    <tr
+                      key={`tr-${bIdx}-${rIdx}`}
+                      className="border-b border-ink/8 last:border-b-0"
+                    >
+                      {row.map((cell, cIdx) => (
+                        <td
+                          key={`td-${bIdx}-${rIdx}-${cIdx}`}
+                          className="px-3 py-2 text-ink/85"
+                        >
+                          {renderCopilotInline(cell, `td-${bIdx}-${rIdx}-${cIdx}`)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        }
+
+        if (block.type === "ul") {
+          return (
+            <ul key={`b-${bIdx}`} className="space-y-1.5 pl-0.5">
+              {block.items.map((item, iIdx) => (
+                <li key={`ul-${bIdx}-${iIdx}`} className="flex items-start gap-2.5">
+                  <span
+                    aria-hidden="true"
+                    className="mt-[0.55rem] size-1.5 shrink-0 rounded-full bg-gradient-to-br from-violet-500 to-sky-400"
+                  />
+                  <span className="min-w-0 flex-1">
+                    {renderCopilotInline(item, `ul-${bIdx}-${iIdx}`)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          );
+        }
+
+        if (block.type === "ol") {
+          return (
+            <ol key={`b-${bIdx}`} className="space-y-2 pl-0.5">
+              {block.items.map((item, iIdx) => (
+                <li key={`ol-${bIdx}-${iIdx}`} className="flex items-start gap-2.5">
+                  <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-md bg-violet-500/12 font-mono text-[0.68rem] font-bold text-violet-700 dark:bg-violet-400/15 dark:text-violet-200">
+                    {iIdx + 1}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    {renderCopilotInline(item, `ol-${bIdx}-${iIdx}`)}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          );
+        }
+
+        return (
+          <p key={`b-${bIdx}`} className="break-words">
+            {block.lines.map((l, lIdx) => (
+              <span key={`p-${bIdx}-${lIdx}`}>
+                {lIdx > 0 ? <br /> : null}
+                {renderCopilotInline(l, `p-${bIdx}-${lIdx}`)}
+              </span>
+            ))}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
 export function AdminCopilot({
   entrySummary,
   unreadMessages,
@@ -375,7 +768,12 @@ export function AdminCopilot({
 
         <div
           ref={scrollRef}
-          className="flex-1 space-y-4 overflow-y-auto px-5 py-4"
+          data-lenis-prevent=""
+          data-lenis-prevent-wheel=""
+          data-lenis-prevent-touch=""
+          onWheel={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 [scrollbar-width:thin] [scrollbar-color:rgba(139,92,246,0.35)_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-violet-500/30 hover:[&::-webkit-scrollbar-thumb]:bg-violet-500/50"
         >
           {messages.map((m) => {
             const isUser = m.role === "user";
@@ -389,29 +787,38 @@ export function AdminCopilot({
               >
                 <div
                   className={cn(
-                    "max-w-[88%] rounded-2xl px-4 py-3 text-[0.86rem] leading-relaxed",
+                    "rounded-2xl px-4 py-3 text-[0.86rem] leading-relaxed",
                     isUser
-                      ? "bg-gradient-to-br from-violet-600 to-indigo-600 text-white shadow-sm"
-                      : "border border-ink/10 bg-paper-tint/70 text-ink"
+                      ? "max-w-[82%] whitespace-pre-wrap break-words rounded-br-sm bg-gradient-to-br from-violet-600 to-indigo-600 text-white shadow-sm"
+                      : "w-full max-w-[94%] rounded-bl-sm border border-ink/10 bg-paper-tint/70 text-ink shadow-[0_2px_12px_-6px_rgba(15,23,42,0.12)] sm:w-auto sm:min-w-[14rem]"
                   )}
                 >
-                  <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                  {isUser ? (
+                    <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                  ) : (
+                    <CopilotRichMessage
+                      content={m.content}
+                      onCopyBlock={(txt) => void copyText(`${m.id}-blk`, txt)}
+                    />
+                  )}
                   {!isUser && m.id !== "copilot-welcome" ? (
-                    <button
-                      type="button"
-                      onClick={() => void copyText(m.id, m.content)}
-                      className="mt-2.5 inline-flex cursor-pointer items-center gap-1 rounded-md border border-ink/12 bg-paper px-2 py-0.5 text-[0.68rem] font-medium text-ink-soft transition-colors hover:text-ink"
-                    >
-                      {copiedId === m.id ? (
-                        <>
-                          <Check className="size-3 text-emerald-500" /> Copied
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="size-3" /> Copy
-                        </>
-                      )}
-                    </button>
+                    <div className="mt-3 flex items-center justify-end border-t border-ink/8 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => void copyText(m.id, m.content)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-ink/12 bg-paper px-2.5 py-1 text-[0.68rem] font-medium text-ink-soft transition-colors hover:border-violet-500/35 hover:text-ink"
+                      >
+                        {copiedId === m.id ? (
+                          <>
+                            <Check className="size-3 text-emerald-500" /> Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="size-3" /> Copy reply
+                          </>
+                        )}
+                      </button>
+                    </div>
                   ) : null}
                 </div>
               </div>
