@@ -48,8 +48,9 @@ const PREFERRED_MODELS = [
   "gemini-2.5-flash",
 ] as const;
 
-const TOTAL_BUDGET_MS = 9200;
-const PER_MODEL_TIMEOUT_MS = 6200;
+// Leaves ~2.5s safety margin under Vercel Hobby's 10s timeout so fallback always runs
+const TOTAL_BUDGET_MS = 7500;
+const PER_MODEL_TIMEOUT_MS = 4500;
 
 // Caches on warm serverless instance to avoid repeat discovery/404 latency
 let cachedWorkingModel: string | null = null;
@@ -294,6 +295,22 @@ function buildSmartPublicFallback(
       ],
       seed + 1
     );
+  }
+
+  // 3b. Apologies / cooling down after teasing
+  if (/\b(sorry|sry|maaf|galti|my\s*bad|forgive)\b/i.test(q)) {
+    return pickOne(
+      [
+        "Koi baat nahi bhai, sab cool hai! Chalo ab fresh start karte hain — Chetan ke **projects**, **skills**, ya kisi kaam ke baare me poochhna hai?",
+        "No worries at all! Fresh start — batao main aapki kaise help kar sakta hoon?",
+      ],
+      seed
+    );
+  }
+
+  // 3c. "What happened?" / quick check-in
+  if (/\b(kya+\s*ho\s*gya|kya+\s*hua|what\s*happened|are\s*you\s*ok|theek\s*ho|thik\s*ho)\b/i.test(q)) {
+    return "Sab bilkul theek hai! Bas thoda delay ho gaya tha — batao, kya jaanna hai?";
   }
 
   // 4. Greetings

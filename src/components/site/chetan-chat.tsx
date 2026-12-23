@@ -77,6 +77,12 @@ function buildLocalFallback(raw: string): string | null {
   if (/\b(gf|girlfriend|crush|shaadi|love\s*life|salary|phone|mobile)\b/i.test(q)) {
     return "Chetan ki personal details private hain, isliye wo share nahi kar sakta. Unke **projects**, **skills**, ya kisi kaam ke liye contact.chetanprajapat@gmail.com par connect kar sakte hain!";
   }
+  if (/\b(sorry|sry|maaf|galti|my\s*bad)\b/i.test(q)) {
+    return "Koi baat nahi bhai, sab cool hai! Chalo ab fresh start karte hain — Chetan ke **projects**, **skills**, ya kisi kaam ke baare me poochhna hai?";
+  }
+  if (/\b(kya+\s*ho\s*gya|kya+\s*hua|what\s*happened|are\s*you\s*ok|theek\s*ho|thik\s*ho)\b/i.test(q)) {
+    return "Sab bilkul theek hai! Bas thoda network delay tha — batao, main kaise help kar sakta hoon?";
+  }
   if (/^(hi+|hlo+|hello+|hey+|yo+|sup|namaste|hola|bro|bhai)\b|\b(kya+\s*haal|kaise\s*ho|how\s*are\s*you)\b/i.test(q)) {
     return "Hello! Main **Chetan AI** hoon, **Chetan Prajapat** ka portfolio assistant. Aap mujhse unke **projects**, **technical skills**, **freelance services**, ya **hiring** ke baare me poochh sakte hain!";
   }
