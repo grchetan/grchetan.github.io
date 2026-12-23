@@ -48,8 +48,8 @@ const PREFERRED_MODELS = [
   "gemini-2.5-flash",
 ] as const;
 
-const TOTAL_BUDGET_MS = 8500;
-const PER_MODEL_TIMEOUT_MS = 4200;
+const TOTAL_BUDGET_MS = 9200;
+const PER_MODEL_TIMEOUT_MS = 6200;
 
 // Caches on warm serverless instance to avoid repeat discovery/404 latency
 let cachedWorkingModel: string | null = null;

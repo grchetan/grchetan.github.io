@@ -10,6 +10,7 @@ type ChatMsg = {
   role: "user" | "assistant";
   content: string;
   showLeadForm?: boolean;
+  retryText?: string;
 };
 
 const LEAD_INTENT_RE =
@@ -752,6 +753,7 @@ export function ChetanChatWidget() {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [waitPhase, setWaitPhase] = useState<"typing" | "slow" | "retry">("typing");
   const [messages, setMessages] = useState<ChatMsg[]>([WELCOME_MESSAGE]);
 
   // Mascot interactivity (blink, pointer eye tracking, hover prompt & click wink)
@@ -883,47 +885,89 @@ export function ChetanChatWidget() {
     winkTimerRef.current = window.setTimeout(() => setExcited(false), 520);
   }
 
-  async function sendText(raw: string) {
+  async function sendText(raw: string, replaceErrorId?: string) {
     const text = raw.trim();
     if (!text || busy) return;
 
-    const userMsg: ChatMsg = {
-      id: `u-${Date.now()}`,
-      role: "user",
-      content: text,
+    const baseMessages = replaceErrorId
+      ? messages.filter((m) => m.id !== replaceErrorId)
+      : messages;
+
+    const nextHistory = replaceErrorId
+      ? baseMessages
+      : [
+          ...baseMessages,
+          {
+            id: `u-${Date.now()}`,
+            role: "user" as const,
+            content: text,
+          },
+        ];
+
+    setMessages(nextHistory);
+    if (!replaceErrorId) setInput("");
+    setBusy(true);
+    setWaitPhase("typing");
+
+    const slowTimer = window.setTimeout(() => setWaitPhase("slow"), 3500);
+
+    // Strip welcome & error/break bubbles so the model never mimics failed replies
+    const payloadMessages = nextHistory
+      .filter(
+        (m) =>
+          m.id !== "welcome" &&
+          !m.id.startsWith("e-") &&
+          m.content !== BREAK_MESSAGE
+      )
+      .slice(-8)
+      .map(({ role, content }) => ({ role, content }));
+
+    const requestBody = JSON.stringify({
+      mode: "public",
+      messages: payloadMessages,
+      portfolioContext: portfolioContext.slice(0, 2000),
+    });
+
+    const postOnce = async (endpoint: string, timeoutMs: number) => {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: requestBody,
+        });
+      } finally {
+        window.clearTimeout(timer);
+      }
     };
 
-    const nextHistory = [...messages, userMsg];
-    setMessages(nextHistory);
-    setInput("");
-    setBusy(true);
-
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 12000);
-
     try {
-      const payloadMessages = nextHistory
-        .filter((m) => m.id !== "welcome")
-        .slice(-8)
-        .map(({ role, content }) => ({ role, content }));
-
       let resp: Response | null = null;
-      for (const endpoint of CHAT_ENDPOINTS) {
-        try {
-          const attempt = await fetch(endpoint, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            signal: controller.signal,
-            body: JSON.stringify({
-              mode: "public",
-              messages: payloadMessages,
-              portfolioContext: portfolioContext.slice(0, 2600),
-            }),
-          });
-          resp = attempt;
-          break;
-        } catch {
-          // Try next canonical endpoint (e.g., www vs apex on GitHub Pages)
+
+      // Pass 1 across canonical endpoints, then 1 automatic retry for slow/transient hiccups
+      for (let pass = 0; pass < 2 && !resp; pass++) {
+        if (pass === 1) {
+          setWaitPhase("retry");
+          await new Promise((r) => window.setTimeout(r, 750));
+        }
+        for (const endpoint of CHAT_ENDPOINTS) {
+          try {
+            const attempt = await postOnce(endpoint, pass === 0 ? 14000 : 18000);
+            if (
+              pass === 0 &&
+              (attempt.status === 502 ||
+                attempt.status === 503 ||
+                attempt.status === 504)
+            ) {
+              continue;
+            }
+            resp = attempt;
+            break;
+          } catch {
+            // Try next endpoint or silent retry on slow mobile network
+          }
         }
       }
 
@@ -944,10 +988,11 @@ export function ChetanChatWidget() {
         setMessages((prev) => [
           ...prev,
           {
-            id: `e-${Date.now()}`,
+            id: local ? `a-${Date.now()}` : `e-${Date.now()}`,
             role: "assistant",
             content: local ?? data.error ?? BREAK_MESSAGE,
             ...(wantLeadForm ? { showLeadForm: true } : {}),
+            ...(!local ? { retryText: text } : {}),
           },
         ]);
         return;
@@ -968,17 +1013,19 @@ export function ChetanChatWidget() {
       setMessages((prev) => [
         ...prev,
         {
-          id: `e-${Date.now()}`,
+          id: local || wantLeadForm ? `a-${Date.now()}` : `e-${Date.now()}`,
           role: "assistant",
           content: wantLeadForm
             ? "Aap neeche diya gaya **Quick Project Inquiry** form fill kar dijiye — aapki details seedha Chetan ke inbox me save ho jayengi, ya email karein: contact.chetanprajapat@gmail.com"
             : (local ?? BREAK_MESSAGE),
           ...(wantLeadForm ? { showLeadForm: true } : {}),
+          ...(!local && !wantLeadForm ? { retryText: text } : {}),
         },
       ]);
     } finally {
-      window.clearTimeout(timeoutId);
+      window.clearTimeout(slowTimer);
       setBusy(false);
+      setWaitPhase("typing");
     }
   }
 
@@ -1039,7 +1086,13 @@ export function ChetanChatWidget() {
                     Chetan AI
                   </p>
                   <p className="truncate text-[0.68rem] text-ink-soft">
-                    {busy ? "Typing reply…" : "Portfolio Assistant · Online"}
+                    {busy
+                      ? waitPhase === "retry"
+                        ? "Reconnecting…"
+                        : waitPhase === "slow"
+                          ? "Slow network · working…"
+                          : "Typing reply…"
+                      : "Portfolio Assistant · Online"}
                   </p>
                 </div>
               </div>
@@ -1095,6 +1148,18 @@ export function ChetanChatWidget() {
                       )}
                     >
                       {isUser ? m.content : <RichMessage content={m.content} />}
+                      {!isUser && m.retryText ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            if (m.retryText) void sendText(m.retryText, m.id);
+                          }}
+                          className="mt-2 inline-flex cursor-pointer items-center gap-1 rounded-full border border-violet-500/25 bg-violet-500/[0.08] px-2.5 py-1 text-[0.7rem] font-medium text-violet-700 transition-colors hover:bg-violet-500/15 disabled:opacity-50 dark:border-violet-400/30 dark:bg-violet-400/10 dark:text-violet-200"
+                        >
+                          <RotateCcw className="size-3" /> Retry
+                        </button>
+                      ) : null}
                     </div>
                     {!isUser && m.showLeadForm ? (
                       <div className="w-full max-w-[96%]">
@@ -1131,8 +1196,15 @@ export function ChetanChatWidget() {
 
               {busy ? (
                 <div className="flex justify-start">
-                  <div className="rounded-2xl rounded-bl-sm border border-ink/8 bg-paper-tint px-3.5 py-2 dark:border-white/10 dark:bg-white/[0.06]">
+                  <div className="flex items-center gap-2 rounded-2xl rounded-bl-sm border border-ink/8 bg-paper-tint px-3.5 py-2 dark:border-white/10 dark:bg-white/[0.06]">
                     <TypingDots />
+                    {waitPhase !== "typing" ? (
+                      <span className="text-[0.7rem] text-ink-soft">
+                        {waitPhase === "retry"
+                          ? "Reconnecting…"
+                          : "Slow net · still working…"}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
               ) : null}
