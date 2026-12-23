@@ -59,8 +59,11 @@ function buildLocalFallback(raw: string): string | null {
   if (/\b(api|gemini|openai|gpt|claude|llm|vercel|kisne\s*banaya|kaise\s*banaya|who\s*made\s*you|how\s*were\s*you\s*built)\b/i.test(q)) {
     return "Mujhe **Chetan Prajapat** ne apne **custom portfolio data par trained model** ke roop me design aur integrate kiya hai. Aap unke **projects**, **skills**, ya **hiring** ke baare me poochh sakte hain!";
   }
+  if (/\b(fuck|fucking|shit|bitch|asshole|motherfucker|mc|bc|madarchod|behenchod|bhosdike|chutiya)\b/i.test(q)) {
+    return "Thoda respect rakho bhai — kaam ki baat karni ho to poochho, warna `/projects` explore kar sakte ho.";
+  }
   if (/\b(nobda|noob|bakwas|bakwaas|bekaar|bekar|stupid|useless|faltu)\b/i.test(q)) {
-    return "Confident banter pasand aaya — par yahan **40+ projects** aur **1200+ GitHub contributions** ka track record bolta hai. Kabhi `/arcade` me high score try kijiye, ya **Chetan ke work** par koi question poochhiye!";
+    return "Confident banter pasand aaya — par yahan **40+ projects** aur **1200+ GitHub contributions** ka track record bolta hai. Kabhi `/arcade` me high score try kijiye, ya **Chetan ke work** par kuch poochhiye!";
   }
   if (/^(hi+|hlo+|hello+|hey+|yo+|sup|namaste|hola|bro|bhai)\b|\b(kya+\s*haal|kaise\s*ho|how\s*are\s*you)\b/i.test(q)) {
     return "Hello! Main **Chetan AI** hoon, **Chetan Prajapat** ka portfolio assistant. Aap mujhse unke **projects**, **technical skills**, **freelance services**, ya **hiring** ke baare me poochh sakte hain!";
@@ -86,6 +89,58 @@ const STARTER_PROMPTS = [
   "Tech stack kya hai?",
   "Hire / Contact info",
 ];
+
+const CHAT_STORAGE_KEY = "chetan_ai_chat_v1";
+const CHAT_MEMORY_TTL_MS = 60 * 60 * 1000; // 1 hour temporary browser memory
+
+function loadStoredMessages(): ChatMsg[] {
+  if (typeof window === "undefined") return [WELCOME_MESSAGE];
+  try {
+    const raw = window.localStorage.getItem(CHAT_STORAGE_KEY);
+    if (!raw) return [WELCOME_MESSAGE];
+    const parsed = JSON.parse(raw) as { savedAt?: number; messages?: unknown };
+    if (
+      typeof parsed.savedAt !== "number" ||
+      Date.now() - parsed.savedAt > CHAT_MEMORY_TTL_MS ||
+      !Array.isArray(parsed.messages)
+    ) {
+      window.localStorage.removeItem(CHAT_STORAGE_KEY);
+      return [WELCOME_MESSAGE];
+    }
+    const valid = parsed.messages.filter(
+      (m): m is ChatMsg =>
+        Boolean(m) &&
+        typeof m === "object" &&
+        typeof (m as ChatMsg).id === "string" &&
+        ((m as ChatMsg).role === "user" || (m as ChatMsg).role === "assistant") &&
+        typeof (m as ChatMsg).content === "string" &&
+        !(m as ChatMsg).id.startsWith("e-")
+    );
+    return valid.length ? valid.slice(-30) : [WELCOME_MESSAGE];
+  } catch {
+    return [WELCOME_MESSAGE];
+  }
+}
+
+function saveStoredMessages(list: ChatMsg[]) {
+  if (typeof window === "undefined") return;
+  try {
+    const clean = list
+      .filter((m) => !m.id.startsWith("e-") && m.content !== BREAK_MESSAGE)
+      .slice(-30)
+      .map((m) => ({
+        id: m.id,
+        role: m.role,
+        content: m.content,
+      }));
+    window.localStorage.setItem(
+      CHAT_STORAGE_KEY,
+      JSON.stringify({ savedAt: Date.now(), messages: clean })
+    );
+  } catch {
+    // Ignore storage quota/private browsing errors
+  }
+}
 
 const WELCOME_MESSAGE: ChatMsg = {
   id: "welcome",
@@ -755,6 +810,42 @@ export function ChetanChatWidget() {
   const [busy, setBusy] = useState(false);
   const [waitPhase, setWaitPhase] = useState<"typing" | "slow" | "retry">("typing");
   const [messages, setMessages] = useState<ChatMsg[]>([WELCOME_MESSAGE]);
+  const hydratedRef = useRef(false);
+
+  // Restore temporary 1-hour chat memory on client mount
+  useEffect(() => {
+    const restored = loadStoredMessages();
+    if (restored.length > 1) {
+      setMessages(restored);
+    }
+    hydratedRef.current = true;
+  }, []);
+
+  // Persist conversation for 1 hour (auto-clears after 60 min inactivity or New Chat)
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    if (messages.length <= 1) return;
+    saveStoredMessages(messages);
+  }, [messages]);
+
+  // Periodically expire stale 1-hour memory when chat is reopened
+  useEffect(() => {
+    if (!open || !hydratedRef.current) return;
+    try {
+      const raw = window.localStorage.getItem(CHAT_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { savedAt?: number };
+      if (
+        typeof parsed.savedAt === "number" &&
+        Date.now() - parsed.savedAt > CHAT_MEMORY_TTL_MS
+      ) {
+        window.localStorage.removeItem(CHAT_STORAGE_KEY);
+        setMessages([WELCOME_MESSAGE]);
+      }
+    } catch {
+      // ignore
+    }
+  }, [open]);
 
   // Mascot interactivity (blink, pointer eye tracking, hover prompt & click wink)
   const [hovering, setHovering] = useState(false);
@@ -919,7 +1010,7 @@ export function ChetanChatWidget() {
           !m.id.startsWith("e-") &&
           m.content !== BREAK_MESSAGE
       )
-      .slice(-8)
+      .slice(-14)
       .map(({ role, content }) => ({ role, content }));
 
     const requestBody = JSON.stringify({
@@ -1032,6 +1123,11 @@ export function ChetanChatWidget() {
   function resetChat() {
     setMessages([WELCOME_MESSAGE]);
     setInput("");
+    try {
+      window.localStorage.removeItem(CHAT_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
   }
 
   const showStarters = messages.length === 1 && !busy;
