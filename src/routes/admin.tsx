@@ -2062,12 +2062,13 @@ function InboxPanel({
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<"all" | "unread" | "replied">("all");
+  const [filter, setFilter] = useState<"all" | "unread" | "read" | "replied">("all");
   const [queryText, setQueryText] = useState("");
   const [replyFor, setReplyFor] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
+  const [markingAll, setMarkingAll] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -2096,20 +2097,80 @@ function InboxPanel({
     void load();
   }, [load]);
 
+  // True unread = neither read nor replied yet
   useEffect(() => {
-    onUnreadChange?.(messages.filter((m) => !m.replied).length);
+    onUnreadChange?.(messages.filter((m) => !m.read && !m.replied).length);
   }, [messages, onUnreadChange]);
+
+  async function markRead(m: Message, nextRead: boolean) {
+    try {
+      const db = await getDb();
+      const { doc, updateDoc } = await import("firebase/firestore");
+      const now = Date.now();
+      await updateDoc(doc(db, "messages", m.id), {
+        read: nextRead,
+        ...(nextRead ? { readAt: now } : {}),
+      });
+      setMessages((prev) =>
+        prev.map((x) =>
+          x.id === m.id
+            ? nextRead
+              ? { ...x, read: true, readAt: now }
+              : { ...x, read: false }
+            : x
+        )
+      );
+      toast.success(nextRead ? "Marked as read." : "Marked as unread.");
+    } catch {
+      toast.error("Could not update read status.");
+    }
+  }
+
+  async function markAllRead() {
+    const targets = messages.filter((m) => !m.read && !m.replied);
+    if (!targets.length) return;
+    setMarkingAll(true);
+    try {
+      const db = await getDb();
+      const { doc, writeBatch } = await import("firebase/firestore");
+      const batch = writeBatch(db);
+      const now = Date.now();
+      for (const m of targets) {
+        batch.update(doc(db, "messages", m.id), { read: true, readAt: now });
+      }
+      await batch.commit();
+      setMessages((prev) =>
+        prev.map((x) =>
+          !x.read && !x.replied ? { ...x, read: true, readAt: now } : x
+        )
+      );
+      toast.success(`Marked ${targets.length} message(s) as read.`);
+    } catch {
+      toast.error("Could not mark all as read.");
+    } finally {
+      setMarkingAll(false);
+    }
+  }
 
   async function toggleReplied(m: Message) {
     const next = !m.replied;
     try {
       const db = await getDb();
       const { doc, updateDoc } = await import("firebase/firestore");
-      await updateDoc(doc(db, "messages", m.id), { replied: next });
+      await updateDoc(doc(db, "messages", m.id), {
+        replied: next,
+        ...(next ? { read: true, readAt: Date.now() } : {}),
+      });
       setMessages((prev) =>
-        prev.map((x) => (x.id === m.id ? { ...x, replied: next } : x))
+        prev.map((x) =>
+          x.id === m.id
+            ? next
+              ? { ...x, replied: true, read: true, readAt: Date.now() }
+              : { ...x, replied: false }
+            : x
+        )
       );
-      toast.success(next ? "Marked as replied." : "Marked as unread.");
+      toast.success(next ? "Marked as replied." : "Marked as pending reply.");
     } catch {
       toast.error("Could not update status.");
     }
@@ -2120,6 +2181,8 @@ function InboxPanel({
       const db = await getDb();
       const { doc, updateDoc } = await import("firebase/firestore");
       await updateDoc(doc(db, "messages", m.id), {
+        read: true,
+        readAt: Date.now(),
         replied: true,
         reply: replyText,
       });
@@ -2155,14 +2218,23 @@ function InboxPanel({
   }
 
   const unreadCount = useMemo(
-    () => messages.filter((m) => !m.replied).length,
+    () => messages.filter((m) => !m.read && !m.replied).length,
+    [messages]
+  );
+  const readCount = useMemo(
+    () => messages.filter((m) => Boolean(m.read) && !m.replied).length,
+    [messages]
+  );
+  const repliedCount = useMemo(
+    () => messages.filter((m) => Boolean(m.replied)).length,
     [messages]
   );
 
   const visible = useMemo(() => {
     const q = queryText.trim().toLowerCase();
     return messages.filter((m) => {
-      if (filter === "unread" && m.replied) return false;
+      if (filter === "unread" && (m.read || m.replied)) return false;
+      if (filter === "read" && (!m.read || m.replied)) return false;
       if (filter === "replied" && !m.replied) return false;
       if (!q) return true;
       return (
@@ -2181,10 +2253,8 @@ function InboxPanel({
           {[
             { id: "all" as const, label: `All (${messages.length})` },
             { id: "unread" as const, label: `Unread (${unreadCount})` },
-            {
-              id: "replied" as const,
-              label: `Replied (${messages.length - unreadCount})`,
-            },
+            { id: "read" as const, label: `Read (${readCount})` },
+            { id: "replied" as const, label: `Replied (${repliedCount})` },
           ].map((pill) => (
             <button
               key={pill.id}
@@ -2200,6 +2270,17 @@ function InboxPanel({
               {pill.label}
             </button>
           ))}
+          {unreadCount > 0 ? (
+            <button
+              type="button"
+              disabled={markingAll}
+              onClick={() => void markAllRead()}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-[0.74rem] font-semibold text-sky-700 transition-colors hover:bg-sky-500/20 disabled:opacity-50 dark:text-sky-300"
+            >
+              <Check className="size-3.5" />
+              {markingAll ? "Marking…" : "Mark all read"}
+            </button>
+          ) : null}
         </div>
 
         <div className="flex items-center gap-2">
@@ -2258,10 +2339,12 @@ function InboxPanel({
                         "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[0.66rem] font-semibold uppercase tracking-wider",
                         m.replied
                           ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
-                          : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                          : m.read
+                            ? "bg-sky-500/12 text-sky-700 dark:text-sky-300"
+                            : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
                       )}
                     >
-                      {m.replied ? "Replied" : "New"}
+                      {m.replied ? "Replied" : m.read ? "Read" : "New"}
                     </span>
                   </div>
 
@@ -2346,6 +2429,7 @@ function InboxPanel({
                   <button
                     type="button"
                     onClick={() => {
+                      if (!m.read && !m.replied) void markRead(m, true);
                       setReplyFor(m.id);
                       setReplyText(m.reply ?? "");
                     }}
@@ -2353,13 +2437,23 @@ function InboxPanel({
                   >
                     Reply
                   </button>
+                  {!m.replied ? (
+                    <button
+                      type="button"
+                      onClick={() => void markRead(m, !m.read)}
+                      className="press-btn-outline !py-2 !px-3.5"
+                    >
+                      <Check className="size-3.5" />
+                      {m.read ? "Mark unread" : "Mark read"}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => void toggleReplied(m)}
                     className="press-btn-outline !py-2 !px-3.5"
                   >
                     <MailCheck className="size-3.5" />
-                    {m.replied ? "Mark unread" : "Mark replied"}
+                    {m.replied ? "Reopen" : "Mark replied"}
                   </button>
                 </div>
 
@@ -3309,25 +3403,17 @@ function AdminPage() {
     void (async () => {
       try {
         const db = await getDb();
-        const { collection, getDocs, query, where } = await import(
-          "firebase/firestore"
+        const { collection, getDocs } = await import("firebase/firestore");
+        const snap = await getDocs(collection(db, "messages"));
+        // True unread = neither marked read nor replied yet
+        setUnreadMessages(
+          snap.docs.filter((d) => {
+            const data = d.data();
+            return !data["read"] && !data["replied"];
+          }).length
         );
-        const snap = await getDocs(
-          query(collection(db, "messages"), where("replied", "==", false))
-        );
-        setUnreadMessages(snap.size);
       } catch {
-        // Fallback if 'replied' field is missing on legacy docs
-        try {
-          const db = await getDb();
-          const { collection, getDocs } = await import("firebase/firestore");
-          const snap = await getDocs(collection(db, "messages"));
-          setUnreadMessages(
-            snap.docs.filter((d) => !d.data()["replied"]).length
-          );
-        } catch {
-          // ignore
-        }
+        // ignore
       }
     })();
   }, [user]);

@@ -12,7 +12,8 @@ import {
   Sparkles,
   TrendingUp,
 } from "lucide-react";
-import { getAuthClient } from "@/lib/firebase";
+import { getAuthClient, getDb } from "@/lib/firebase";
+import { type Message } from "@/lib/content";
 import { fetchSheetStats, type SheetStats } from "@/lib/site-analytics";
 import { cn } from "@/lib/utils";
 
@@ -494,6 +495,18 @@ export function AdminCopilot({
   const [busy, setBusy] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [sheetStats, setSheetStats] = useState<SheetStats | null>(null);
+  const [inboxSnap, setInboxSnap] = useState<{
+    unreadNew: number;
+    readPending: number;
+    replied: number;
+    todayTotal: number;
+    unreadList: Array<{
+      name: string;
+      purpose: string;
+      budget: string;
+      when: string;
+    }>;
+  } | null>(null);
   const [loadingStats, setLoadingStats] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -501,8 +514,51 @@ export function AdminCopilot({
   const loadSnapshot = useCallback(async () => {
     setLoadingStats(true);
     try {
-      const s = await fetchSheetStats();
-      setSheetStats(s);
+      const [statsRes, msgsRes] = await Promise.allSettled([
+        fetchSheetStats(),
+        (async () => {
+          const db = await getDb();
+          const { collection, getDocs, orderBy, query } = await import(
+            "firebase/firestore"
+          );
+          const snap = await getDocs(
+            query(collection(db, "messages"), orderBy("createdAt", "desc"))
+          );
+          return snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<Message, "id">),
+          }));
+        })(),
+      ]);
+
+      if (statsRes.status === "fulfilled") {
+        setSheetStats(statsRes.value);
+      }
+
+      if (msgsRes.status === "fulfilled") {
+        const list = msgsRes.value;
+        const startOfToday = new Date();
+        startOfToday.setHours(0, 0, 0, 0);
+        const todayMs = startOfToday.getTime();
+
+        const unread = list.filter((m) => !m.read && !m.replied);
+        const readPending = list.filter((m) => Boolean(m.read) && !m.replied);
+        const replied = list.filter((m) => Boolean(m.replied));
+        const todayTotal = list.filter((m) => m.createdAt >= todayMs).length;
+
+        setInboxSnap({
+          unreadNew: unread.length,
+          readPending: readPending.length,
+          replied: replied.length,
+          todayTotal,
+          unreadList: unread.slice(0, 5).map((m) => ({
+            name: m.name,
+            purpose: m.purpose || "General enquiry",
+            budget: m.budget || "Not specified",
+            when: new Date(m.createdAt).toLocaleString(),
+          })),
+        });
+      }
     } catch {
       // non-fatal — copilot still works with remaining admin metrics
     } finally {
@@ -528,7 +584,24 @@ export function AdminCopilot({
         `Published entries: ${entrySummary.total} total (${entrySummary.projects} projects, ${entrySummary.apps} apps, ${entrySummary.freelance} freelance, ${entrySummary.featured} featured on Home).`
       );
     }
-    lines.push(`Unread inbox enquiries: ${unreadMessages}.`);
+    if (inboxSnap) {
+      lines.push(
+        `Inbox status (exact): ${inboxSnap.unreadNew} NEW UNREAD enquiries, ${inboxSnap.readPending} already READ (awaiting reply — do NOT report these as new!), ${inboxSnap.replied} replied, ${inboxSnap.todayTotal} received today.`
+      );
+      if (inboxSnap.unreadList.length) {
+        lines.push(
+          `Latest NEW UNREAD enquiries:\n${inboxSnap.unreadList
+            .map((m) => `- ${m.name} | ${m.purpose} | Budget: ${m.budget} | ${m.when}`)
+            .join("\n")}`
+        );
+      } else {
+        lines.push(
+          "No new unread enquiries right now — Chetan has already read all existing messages."
+        );
+      }
+    } else {
+      lines.push(`Unread inbox enquiries: ${unreadMessages}.`);
+    }
     if (sheetStats) {
       lines.push(
         `Traffic tracker: ${sheetStats.total} total views, ${sheetStats.unique ?? "N/A"} unique visitors, ${sheetStats.last7 ?? "N/A"} last 7 days, ${sheetStats.today ?? "N/A"} today.`
@@ -553,7 +626,7 @@ export function AdminCopilot({
       lines.push(`Total recorded views: ${totalViews}.`);
     }
     return lines.join("\n");
-  }, [entrySummary, unreadMessages, sheetStats, totalViews]);
+  }, [entrySummary, inboxSnap, unreadMessages, sheetStats, totalViews]);
 
   async function sendPrompt(raw: string) {
     const text = raw.trim();
@@ -678,7 +751,10 @@ export function AdminCopilot({
                 label: "Published",
                 value: entrySummary ? String(entrySummary.total) : "—",
               },
-              { label: "Unread Inbox", value: String(unreadMessages) },
+              {
+                label: "Unread New",
+                value: String(inboxSnap ? inboxSnap.unreadNew : unreadMessages),
+              },
               {
                 label: "Total Views",
                 value: (sheetStats?.total ?? totalViews)?.toLocaleString() ?? "—",

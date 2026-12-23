@@ -86,15 +86,22 @@ export type Message = {
   budget?: string;
   message: string;
   createdAt: number;
+  read?: boolean;
+  readAt?: number;
   replied?: boolean;
   reply?: string;
 };
 
-export async function submitMessage(data: Omit<Message, "id" | "createdAt" | "replied">) {
+export async function submitMessage(data: Omit<Message, "id" | "createdAt" | "replied" | "read" | "readAt">) {
   if (!isFirebaseConfigured) return false;
   const db = await getDb();
   const { collection, addDoc } = await import("firebase/firestore");
-  await addDoc(collection(db, "messages"), { ...data, createdAt: Date.now(), replied: false });
+  await addDoc(collection(db, "messages"), {
+    ...data,
+    createdAt: Date.now(),
+    read: false,
+    replied: false,
+  });
   return true;
 }
 
