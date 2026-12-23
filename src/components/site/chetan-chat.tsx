@@ -95,22 +95,44 @@ function buildLocalFallback(raw: string): string | null {
           "Talk is cheap, skills pay the bills — ek baar `/projects` dekh ke aa, shayad kuch naya seekhne ko mil jaye!",
         ]);
   }
-  if (/\b(animesh|bhusan|bhushan|vishal|chakradhari|dost|friend|friends|yaar|squad)\b/i.test(q)) {
+  if (
+    /\b(animesh|bhusan|bhushan|bushan|vishal|chakradhari|aditya|patil|gaurav|kachawa|kachhwa|kachwa|murshid|dost|friend|friends|yaar|squad)\b/i.test(
+      q
+    )
+  ) {
     const askAnimesh = /\banimesh\b/i.test(q);
-    const askBhushan = /\b(bhusan|bhushan)\b/i.test(q);
+    const askBhushan = /\b(bhusan|bhushan|bushan)\b/i.test(q);
     const askVishal = /\b(vishal|chakradhari)\b/i.test(q);
-    const count = Number(askAnimesh) + Number(askBhushan) + Number(askVishal);
+    const askAditya = /\b(aditya|patil)\b/i.test(q);
+    const askGaurav = /\b(gaurav|kachawa|kachhwa|kachwa)\b/i.test(q);
+    const askMurshid = /\bmurshid\b/i.test(q);
+    const count =
+      Number(askAnimesh) +
+      Number(askBhushan) +
+      Number(askVishal) +
+      Number(askAditya) +
+      Number(askGaurav) +
+      Number(askMurshid);
 
     if (count === 1 && askAnimesh) {
-      return "**Animesh** Chetan ka dost hai — certified **noob gamer** aur **Jonathan** ka bada fan! 😂 Highlights pro, gameplay noob!";
+      return "**Animesh** Chetan ka dost hai — **noob gamer** & **Jonathan fan**! 😂 Gamer banne ke chakkar me room se bahar nahi nikalta!";
     }
     if (count === 1 && askBhushan) {
-      return "**Bhushan** Chetan ka dost hai — sabse bada **nobda hacker**! 😎 Terminal green lagane se hacking nahi hoti bhai!";
+      return "**Bhushan** Chetan ka dost hai — **nobda hacker**! 😎 Zyada hi hacker banne ki try karta hai, par hota kuch nahi!";
     }
     if (count === 1 && askVishal) {
-      return "**Vishal Chakradhari** Chetan ka dost hai — **game developer** hai, par **internship** abhi loading me hai aur ladkiyon ke saamne full flex karta hai! 😂";
+      return "**Vishal Chakradhari** — **game developer** hai, par **internship** loading me hai aur ladkiyon ke saamne full flex karta hai! 😂";
     }
-    return "Chetan ke 3 legend dost hain:\n- **Animesh** — **noob gamer** & **Jonathan fan** 😂\n- **Bhushan** — **nobda hacker** 😎\n- **Vishal Chakradhari** — **game developer** (internship pending, ladkiyon ke saamne full flex! 🔥)";
+    if (count === 1 && askAditya) {
+      return "**Aditya Patil** — **topper** hai, 1 read me sab yaad! 🧠 Par exam se pehle bolta hai: **\"Maine kuch nahi padha!\"**";
+    }
+    if (count === 1 && askGaurav) {
+      return "**Gaurav Kachawa** — gym bro jo hamesha bolta hai **\"mera weight kam ho gaya\"** aur Chetan ko **\"teri body achhi hai\"**! 💪";
+    }
+    if (count === 1 && askMurshid) {
+      return "**Murshid** — **BGMI WOW mode** me Chetan ko hamesha **1v1** challenge deta hai, par har baar haar jata hai! 🎮";
+    }
+    return "Chetan ka legend squad:\n- **Animesh** — noob gamer & Jonathan fan (room se bahar nahi nikalta!)\n- **Bhushan** — nobda hacker (try full, result zero!)\n- **Vishal Chakradhari** — game dev (internship loading, full flex!)\n- **Aditya Patil** — topper (\"maine kuch nahi padha\"!)\n- **Gaurav Kachawa** — gym bro (\"weight kam ho gaya\" + \"teri body achhi hai\"!)\n- **Murshid** — BGMI WOW 1v1 challenger (har baar haarta hai!)";
   }
   if (/\b(gf|girlfriend|crush|shaadi|love\s*life|salary|phone|mobile)\b/i.test(q)) {
     return "Chetan ki personal details private hain, isliye wo share nahi kar sakta. Unke **projects**, **skills**, ya kisi kaam ke liye contact.chetanprajapat@gmail.com par connect kar sakte hain!";

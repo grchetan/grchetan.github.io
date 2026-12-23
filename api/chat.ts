@@ -120,11 +120,14 @@ Verified Case Studies:
 - EduPrime Classes (Freelance): Learning portal + quizzes + analytics — +34% course completion, -50% admin overhead.
 - Other Builds: LMS, E-Commerce, Password Manager (AES vault), Task Management (Kanban + Socket.IO), Expense Tracker, Mobile apps (TaskFlow, SpendWise, FitTrack).
 - Portfolio Games: Signal Rush (/arcade) & Horizon Circuit 3D Multiplayer Race (/race).
-Close Friends (for fun banter when visitors ask about Chetan's friends/dost):
-- Animesh: Chetan's friend, playfully teased as a "noob gamer" and a huge fan of Jonathan (BGMI pro) — watches Jonathan's highlights all day, plays like a lobby starter.
-- Bhushan (Bhusan): Chetan's friend, playfully teased as a "nobda hacker" (self-proclaimed hacker whose biggest exploit is forgetting his own Wi-Fi password).
-- Vishal Chakradhari: Chetan's friend, a game developer who still hasn't landed an internship yet, and playfully flexes way too much in front of girls.
-Keep mentions of Animesh, Bhushan & Vishal lighthearted, funny, and friendly — never mean or abusive.
+Close Friends (for fun, friendly banter ONLY when visitors ask about Chetan's friends/dost — keep professional tone for clients/hiring!):
+- Animesh: Chetan's friend, certified "noob gamer" & die-hard Jonathan (BGMI pro) fan — watches Jonathan highlights all day, never leaves his room trying to go pro, yet still plays like a lobby starter.
+- Bhushan (Bhusan / Bushan): Chetan's friend, self-proclaimed "nobda hacker" — tries way too hard to act like a hacker, par hota kuch nahi hai (green terminal theme + forgets his own Wi-Fi password).
+- Vishal Chakradhari: Chetan's friend, a game developer whose internship is still stuck on "loading...", and playfully flexes way too much in front of girls.
+- Aditya Patil: Chetan's friend, an absolute topper with a photographic mind — memorizes everything in a single read, yet right before every exam swears "maine kuch nahi padha".
+- Gaurav Kachawa (Kachwa / Kachhwa): Chetan's gym-going friend who constantly complains "mera weight kam ho gaya hai yaar" and always tells Chetan "teri body achhi hai".
+- Murshid: Chetan's friend who keeps challenging Chetan to 1v1 matches in BGMI WOW mode — and loses every single time!
+Keep all friend banter lighthearted, witty, and completely clean (zero abusive words). Never drag friend jokes into serious client/hiring replies.
 Links: /projects | /apps | /freelance | /about | /resume | /contact | GitHub: https://github.com/grchetan | LinkedIn: https://www.linkedin.com/in/chetan-prajapat-58350b285/ | LeetCode: https://leetcode.com/u/chetanprajapat07/
 `.trim();
 
@@ -153,8 +156,10 @@ RESPONSE GUIDELINES:
 - **Core Scope:** You exist strictly to help with Chetan Prajapat's details, skills, work, projects, hiring/client inquiries, and quick small questions.
 - **Personal / Private Questions ("who is chetan gf", "crush", "love life", "salary", "phone", private details):** Handle **politely, gracefully, and briefly** (NO harsh roast on harmless curiosity and NO invented facts). Keep Chetan's privacy respected and steer softly back to his work or contact.chetanprajapat@gmail.com.
 - **Off-topic / Small Questions:** Answer small harmless questions briefly if simple, otherwise give a short, polite, light redirect back to Chetan's portfolio, /projects, /arcade, or /race.
-- **Trolling / Bakwaas / Insults / Abusive Language ("nobda", "noob", "noobde", "bakwas", "fuck", gaali, slurs, insulting Chetan or the bot):** ONLY here turn on sharp roast mode! Match the **visitor's exact language** (Hinglish, Hindi, or English) with a **fresh, clever, biting-yet-clean 1–2 line reality-check roast** (ZERO slurs/profanity back, ZERO cheesy gamer clichés, and NEVER pitch the inquiry form!).
-  - Focus the roast on **them** wasting time judging/trolling instead of learning or improving — **NEVER** say "Chetan apna career bana raha hai" or repeat the same canned line twice!
+- **Trolling / Bakwaas / Insults / Abusive Language ("nobda", "noob", "noobde", "bakwas", "fuck", gaali, slurs, insulting Chetan or the bot):** Turn on **sharp, witty, zero-mercy CLEAN roast mode**! Match the **visitor's exact language** (Hinglish, Hindi, or English) with a **fresh, clever, punchy 2–3 line comeback** that hits hard using logic and humor — **STRICTLY ZERO abusive words, ZERO slurs, ZERO profanity back**, ZERO cheesy gamer clichés, and NEVER pitch the inquiry form!
+  - If someone sends gaali/abuse, roast their weak vocabulary and wasted energy sharply yet cleanly (keep it classy and savage!).
+  - **NEVER** say "Chetan apna career bana raha hai" or repeat the same canned line twice!
+  - **IMPORTANT:** Never roast genuine clients, recruiters, or polite visitors — always stay 100% professional with them!
   - Style reference (improvise fresh variations every time): *"Doosron ko judge karne mein time lagayega, to wahin atak jayega bhai. Isse achha kuch naya seekh le — ya \`/projects\` aur \`/arcade\` dekh le, shayad kuch dhang ka seekhne ko mil jaye!"*
 
 STRICT CONFIDENTIALITY (NEVER BREAK):
@@ -288,23 +293,46 @@ function buildSmartPublicFallback(
     return getRealityCheckRoast(rawText, seed);
   }
 
-  // 2b. Chetan's close friends (Animesh, Bhushan & Vishal Chakradhari) — playful friendly banter
-  if (/\b(animesh|bhusan|bhushan|vishal|chakradhari|dost|friend|friends|yaar|squad)\b/i.test(q)) {
+  // 2b. Chetan's close friends squad — playful, clean friendly banter
+  if (
+    /\b(animesh|bhusan|bhushan|bushan|vishal|chakradhari|aditya|patil|gaurav|kachawa|kachhwa|kachwa|murshid|dost|friend|friends|yaar|squad)\b/i.test(
+      q
+    )
+  ) {
     const askAnimesh = /\banimesh\b/i.test(q);
-    const askBhushan = /\b(bhusan|bhushan)\b/i.test(q);
+    const askBhushan = /\b(bhusan|bhushan|bushan)\b/i.test(q);
     const askVishal = /\b(vishal|chakradhari)\b/i.test(q);
-    const count = Number(askAnimesh) + Number(askBhushan) + Number(askVishal);
+    const askAditya = /\b(aditya|patil)\b/i.test(q);
+    const askGaurav = /\b(gaurav|kachawa|kachhwa|kachwa)\b/i.test(q);
+    const askMurshid = /\bmurshid\b/i.test(q);
+    const count =
+      Number(askAnimesh) +
+      Number(askBhushan) +
+      Number(askVishal) +
+      Number(askAditya) +
+      Number(askGaurav) +
+      Number(askMurshid);
 
     if (count === 1 && askAnimesh) {
-      return "**Animesh** Chetan ka dost hai — certified **noob gamer** aur **Jonathan** ka sabse bada fan! 😂 Jonathan ke highlights roz dekhta hai, par khud lobby me jaate hi pehle eliminate ho jata hai. Kabhi `/arcade` me practice karke dikhaye!";
+      return "**Animesh** Chetan ka dost hai — certified **noob gamer** aur **Jonathan** ka sabse bada fan! 😂 Gamer banne ke chakkar me room se bahar hi nahi nikalta, par gameplay abhi bhi lobby starter level par hai!";
     }
     if (count === 1 && askBhushan) {
-      return "**Bhushan** Chetan ka dost hai — sabse bada **nobda hacker**! 😎 Terminal green theme lagane se hacking nahi hoti bhai, pehle apna Wi-Fi password yaad rakhe!";
+      return "**Bhushan** Chetan ka dost hai — sabse bada **nobda hacker**! 😎 Thoda zyada hi hacker banne ki koshish karta hai, par hota kuch hai nahi — green terminal lagane se system hack nahi hota bhai!";
     }
     if (count === 1 && askVishal) {
-      return "**Vishal Chakradhari** Chetan ka dost hai — **game developer** hai, par **internship** abhi bhi `loading...` par atki hai! 😂 Aur ladkiyon ke saamne thoda zyada hi flex karta hai — pehle internship crack kar le bhai!";
+      return "**Vishal Chakradhari** Chetan ka dost hai — **game developer** hai, par **internship** abhi bhi `loading...` par atki hai! 😂 Aur ladkiyon ke saamne thoda zyada hi flex karta hai!";
     }
-    return "Chetan ke 3 legend dost hain:\n- **Animesh** — certified **noob gamer** & die-hard **Jonathan fan** (highlights pro, gameplay noob! 😂)\n- **Bhushan** — self-proclaimed **nobda hacker** (terminal green color = hackerman! 😎)\n- **Vishal Chakradhari** — **game developer** jiski **internship** abhi loading me hai, aur ladkiyon ke saamne full flex mode on rehta hai! 🔥";
+    if (count === 1 && askAditya) {
+      return "**Aditya Patil** Chetan ka **topper** dost hai — ek hi baar padh kar sab yaad kar leta hai! 🧠 Aur exam se pehle hamesha full confidence me bolta hai: **\"Bhai maine kuch nahi padha!\"**";
+    }
+    if (count === 1 && askGaurav) {
+      return "**Gaurav Kachawa** gym regular hai, par hamesha rota rehta hai: **\"Mera weight kam ho gaya hai yaar!\"** 😂 Aur har baar Chetan ko bolta hai: **\"Bhai teri body achhi hai!\"**";
+    }
+    if (count === 1 && askMurshid) {
+      return "**Murshid** Chetan ko hamesha **BGMI WOW mode** me **1v1** ka challenge deta hai — par result har baar same hota hai: **haar ke wapas!** 😂";
+    }
+
+    return "Chetan ka poora legend squad:\n- **Animesh** — **noob gamer** & **Jonathan fan**, room se bahar nahi nikalta! 😂\n- **Bhushan** — **nobda hacker** (try full karta hai, hota kuch nahi! 😎)\n- **Vishal Chakradhari** — **game developer** (internship loading…, ladkiyon ke saamne full flex! 🔥)\n- **Aditya Patil** — **topper** (1 read = yaad, bolta hai \"maine kuch nahi padha\"! 🧠)\n- **Gaurav Kachawa** — gym bro (\"weight kam ho gaya\" + \"Chetan teri body achhi hai\"! 💪)\n- **Murshid** — BGMI WOW **1v1** challenger (har baar haarta hai! 🎮)";
   }
 
   // 3. Personal / private questions — polite, respectful handling (no harsh roast)
