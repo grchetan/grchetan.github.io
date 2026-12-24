@@ -29,6 +29,7 @@ import {
   LogOut,
   Mail,
   MailCheck,
+  MessageSquareText,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -51,6 +52,7 @@ import { BlogManager } from "@/components/site/blog-editor";
 import { ArcadeControlManager } from "@/components/site/arcade-control";
 import { RaceControlManager } from "@/components/site/race-control";
 import { AdminCopilot } from "@/components/site/admin-copilot";
+import { ChatLogsPanel } from "@/components/site/chat-logs-panel";
 import { useTheme } from "@/components/site/chrome";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { allEntries, type Entry } from "@/data/catalog";
@@ -99,6 +101,7 @@ type Tab =
   | "credentials"
   | "resume"
   | "inbox"
+  | "chatlogs"
   | "traffic"
   | "copilot";
 
@@ -3334,6 +3337,7 @@ const NAV_GROUPS: NavGroup[] = [
     group: "Audience",
     items: [
       { id: "inbox", label: "Inbox", hint: "Messages", icon: Inbox },
+      { id: "chatlogs", label: "AI Chats", hint: "NIRVAAN logs", icon: MessageSquareText },
       { id: "traffic", label: "Traffic", hint: "Visitors", icon: BarChart3 },
     ],
   },
@@ -3874,6 +3878,11 @@ function AdminPage() {
             {tab === "inbox" ? (
               <ErrorBoundary>
                 <InboxPanel onUnreadChange={setUnreadMessages} />
+              </ErrorBoundary>
+            ) : null}
+            {tab === "chatlogs" ? (
+              <ErrorBoundary>
+                <ChatLogsPanel />
               </ErrorBoundary>
             ) : null}
             {tab === "traffic" ? (

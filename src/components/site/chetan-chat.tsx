@@ -2,6 +2,14 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "rea
 import { AnimatePresence, motion } from "motion/react";
 import { CheckCircle2, Loader2, RotateCcw, Send, X } from "lucide-react";
 import { submitMessage, useEntries } from "@/lib/content";
+import {
+  createChatSessionId,
+  getOrCreateDeviceId,
+  saveChatSessionSnapshot,
+  type ChatLogMessage,
+  type ChatReplyMode,
+  type ChatSessionMeta,
+} from "@/lib/chat-logs";
 import { isFirebaseConfigured } from "@/lib/firebase";
 import { cn } from "@/lib/utils";
 
@@ -219,7 +227,77 @@ const STARTER_PROMPTS = [
 ];
 
 const CHAT_STORAGE_KEY = "nirvaan_chat_v1";
+const CHAT_SESSION_KEY = "nirvaan_session_v1";
 const CHAT_MEMORY_TTL_MS = 60 * 60 * 1000; // 1 hour temporary browser memory
+
+type StoredSessionState = {
+  sessionId: string;
+  deviceId: string;
+  startedAt: number;
+  page: string;
+  ip?: string;
+  city?: string;
+  country?: string;
+  leadOpened: boolean;
+  leadSubmitted: boolean;
+  turns: ChatLogMessage[];
+};
+
+function loadStoredSessionState(): StoredSessionState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(CHAT_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredSessionState> & {
+      savedAt?: number;
+    };
+    if (
+      typeof parsed.savedAt !== "number" ||
+      Date.now() - parsed.savedAt > CHAT_MEMORY_TTL_MS ||
+      typeof parsed.sessionId !== "string" ||
+      typeof parsed.deviceId !== "string" ||
+      typeof parsed.startedAt !== "number"
+    ) {
+      window.localStorage.removeItem(CHAT_SESSION_KEY);
+      return null;
+    }
+    const turns = Array.isArray(parsed.turns)
+      ? parsed.turns.filter(
+          (t): t is ChatLogMessage =>
+            Boolean(t) &&
+            (t.role === "user" || t.role === "assistant") &&
+            typeof t.text === "string" &&
+            typeof t.ts === "number"
+        )
+      : [];
+    return {
+      sessionId: parsed.sessionId,
+      deviceId: parsed.deviceId,
+      startedAt: parsed.startedAt,
+      page: typeof parsed.page === "string" ? parsed.page : window.location.pathname,
+      ...(typeof parsed.ip === "string" ? { ip: parsed.ip } : {}),
+      ...(typeof parsed.city === "string" ? { city: parsed.city } : {}),
+      ...(typeof parsed.country === "string" ? { country: parsed.country } : {}),
+      leadOpened: Boolean(parsed.leadOpened),
+      leadSubmitted: Boolean(parsed.leadSubmitted),
+      turns: turns.slice(-40),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredSessionState(state: StoredSessionState) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      CHAT_SESSION_KEY,
+      JSON.stringify({ ...state, savedAt: Date.now() })
+    );
+  } catch {
+    // Ignore storage quota/private browsing errors
+  }
+}
 
 function loadStoredMessages(): ChatMsg[] {
   if (typeof window === "undefined") return [WELCOME_MESSAGE];
@@ -947,6 +1025,70 @@ export function ChetanChatWidget() {
   const [waitPhase, setWaitPhase] = useState<"typing" | "slow" | "retry">("typing");
   const [messages, setMessages] = useState<ChatMsg[]>([WELCOME_MESSAGE]);
   const hydratedRef = useRef(false);
+  const sessionRef = useRef<StoredSessionState | null>(null);
+
+  function ensureSession(): StoredSessionState {
+    if (sessionRef.current) return sessionRef.current;
+    const restored = loadStoredSessionState();
+    if (restored) {
+      sessionRef.current = restored;
+      return restored;
+    }
+    const deviceId = getOrCreateDeviceId();
+    const startedAt = Date.now();
+    const fresh: StoredSessionState = {
+      sessionId: createChatSessionId(deviceId, startedAt),
+      deviceId,
+      startedAt,
+      page: typeof window !== "undefined" ? window.location.pathname : "/",
+      leadOpened: false,
+      leadSubmitted: false,
+      turns: [],
+    };
+    sessionRef.current = fresh;
+    return fresh;
+  }
+
+  function recordChatTurn(
+    userText: string,
+    userTs: number,
+    assistantText: string,
+    mode: ChatReplyMode,
+    meta?: ChatSessionMeta | undefined,
+    leadOpenedFlag?: boolean | undefined,
+    leadSubmittedFlag?: boolean | undefined
+  ) {
+    const s = ensureSession();
+    if (meta?.ip) s.ip = meta.ip;
+    if (meta?.city) s.city = meta.city;
+    if (meta?.country) s.country = meta.country;
+    if (leadOpenedFlag) s.leadOpened = true;
+    if (leadSubmittedFlag) s.leadSubmitted = true;
+
+    const nowTs = Date.now();
+    if (userText) {
+      s.turns.push({ role: "user", text: userText, ts: userTs });
+    }
+    if (assistantText) {
+      s.turns.push({ role: "assistant", text: assistantText, ts: nowTs, mode });
+    }
+    s.turns = s.turns.slice(-40);
+    saveStoredSessionState(s);
+
+    // Strictly fire-and-forget: never blocks UI or waits on Firestore
+    void saveChatSessionSnapshot({
+      sessionId: s.sessionId,
+      deviceId: s.deviceId,
+      startedAt: s.startedAt,
+      page: s.page,
+      ...(s.ip ? { ip: s.ip } : {}),
+      ...(s.city ? { city: s.city } : {}),
+      ...(s.country ? { country: s.country } : {}),
+      leadOpened: s.leadOpened,
+      leadSubmitted: s.leadSubmitted,
+      messages: s.turns,
+    });
+  }
 
   // Restore temporary 1-hour chat memory on client mount
   useEffect(() => {
@@ -954,6 +1096,7 @@ export function ChetanChatWidget() {
     if (restored.length > 1) {
       setMessages(restored);
     }
+    sessionRef.current = loadStoredSessionState();
     hydratedRef.current = true;
   }, []);
 
@@ -976,6 +1119,8 @@ export function ChetanChatWidget() {
         Date.now() - parsed.savedAt > CHAT_MEMORY_TTL_MS
       ) {
         window.localStorage.removeItem(CHAT_STORAGE_KEY);
+        window.localStorage.removeItem(CHAT_SESSION_KEY);
+        sessionRef.current = null;
         setMessages([WELCOME_MESSAGE]);
       }
     } catch {
@@ -1120,12 +1265,13 @@ export function ChetanChatWidget() {
       ? messages.filter((m) => m.id !== replaceErrorId)
       : messages;
 
+    const userTs = Date.now();
     const nextHistory = replaceErrorId
       ? baseMessages
       : [
           ...baseMessages,
           {
-            id: `u-${Date.now()}`,
+            id: `u-${userTs}`,
             role: "user" as const,
             content: text,
           },
@@ -1206,22 +1352,32 @@ export function ChetanChatWidget() {
         reply?: string;
         openLeadForm?: boolean;
         error?: string;
+        meta?: ChatSessionMeta;
       };
 
       const wantLeadForm = Boolean(data.openLeadForm) || LEAD_INTENT_RE.test(text);
       const replyText = data.reply;
       if (!resp.ok || !replyText) {
         const local = buildLocalFallback(text);
+        const finalReply = local ?? data.error ?? BREAK_MESSAGE;
         setMessages((prev) => [
           ...prev,
           {
             id: local ? `a-${Date.now()}` : `e-${Date.now()}`,
             role: "assistant",
-            content: local ?? data.error ?? BREAK_MESSAGE,
+            content: finalReply,
             ...(wantLeadForm ? { showLeadForm: true } : {}),
             ...(!local ? { retryText: text } : {}),
           },
         ]);
+        recordChatTurn(
+          replaceErrorId ? "" : text,
+          userTs,
+          finalReply,
+          local ? "local" : "fallback",
+          data.meta,
+          wantLeadForm
+        );
         return;
       }
 
@@ -1234,21 +1390,38 @@ export function ChetanChatWidget() {
           ...(wantLeadForm ? { showLeadForm: true } : {}),
         },
       ]);
+      recordChatTurn(
+        replaceErrorId ? "" : text,
+        userTs,
+        replyText,
+        data.meta?.mode === "fallback" ? "fallback" : "live",
+        data.meta,
+        wantLeadForm
+      );
     } catch {
       const wantLeadForm = LEAD_INTENT_RE.test(text);
       const local = buildLocalFallback(text);
+      const finalReply = wantLeadForm
+        ? "Aap neeche diya gaya **Quick Project Inquiry** form fill kar dijiye — aapki details seedha Chetan ke inbox me save ho jayengi, ya email karein: contact.chetanprajapat@gmail.com"
+        : (local ?? BREAK_MESSAGE);
       setMessages((prev) => [
         ...prev,
         {
           id: local || wantLeadForm ? `a-${Date.now()}` : `e-${Date.now()}`,
           role: "assistant",
-          content: wantLeadForm
-            ? "Aap neeche diya gaya **Quick Project Inquiry** form fill kar dijiye — aapki details seedha Chetan ke inbox me save ho jayengi, ya email karein: contact.chetanprajapat@gmail.com"
-            : (local ?? BREAK_MESSAGE),
+          content: finalReply,
           ...(wantLeadForm ? { showLeadForm: true } : {}),
           ...(!local && !wantLeadForm ? { retryText: text } : {}),
         },
       ]);
+      recordChatTurn(
+        replaceErrorId ? "" : text,
+        userTs,
+        finalReply,
+        "local",
+        undefined,
+        wantLeadForm
+      );
     } finally {
       window.clearTimeout(slowTimer);
       setBusy(false);
@@ -1259,8 +1432,10 @@ export function ChetanChatWidget() {
   function resetChat() {
     setMessages([WELCOME_MESSAGE]);
     setInput("");
+    sessionRef.current = null;
     try {
       window.localStorage.removeItem(CHAT_STORAGE_KEY);
+      window.localStorage.removeItem(CHAT_SESSION_KEY);
     } catch {
       // ignore
     }
@@ -1409,16 +1584,18 @@ export function ChetanChatWidget() {
                               )
                             )
                           }
-                          onSubmitted={(leadName) =>
+                          onSubmitted={(leadName) => {
+                            const ack = `Thank you **${leadName}**! Aapki project inquiry Chetan ke inbox me pahunch gayi hai. Agar koi urgent update ho to direct email karein: contact.chetanprajapat@gmail.com`;
                             setMessages((prev) => [
                               ...prev,
                               {
                                 id: `lead-ok-${Date.now()}`,
                                 role: "assistant",
-                                content: `Thank you **${leadName}**! Aapki project inquiry Chetan ke inbox me pahunch gayi hai. Agar koi urgent update ho to direct email karein: contact.chetanprajapat@gmail.com`,
+                                content: ack,
                               },
-                            ])
-                          }
+                            ]);
+                            recordChatTurn("", Date.now(), ack, "local", undefined, true, true);
+                          }}
                         />
                       </div>
                     ) : null}

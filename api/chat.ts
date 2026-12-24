@@ -908,10 +908,37 @@ async function callGemini(
   return { status: lastStatus, error: lastError };
 }
 
+function safeDecodeHeader(val: string): string {
+  if (!val) return "";
+  try {
+    return decodeURIComponent(val).trim();
+  } catch {
+    return val.trim();
+  }
+}
+
+function buildResponseMeta(
+  req: VercelReq,
+  clientIp: string,
+  mode: "live" | "fallback"
+): { ip?: string; city?: string; country?: string; mode: "live" | "fallback" } {
+  const ip =
+    clientIp && clientIp !== "unknown" ? clientIp.slice(0, 45) : undefined;
+  const city = safeDecodeHeader(getHeader(req, "x-vercel-ip-city")).slice(0, 60);
+  const country = getHeader(req, "x-vercel-ip-country").trim().slice(0, 8);
+  return {
+    mode,
+    ...(ip ? { ip } : {}),
+    ...(city ? { city } : {}),
+    ...(country ? { country } : {}),
+  };
+}
+
 export default async function handler(req: VercelReq, res: VercelRes) {
   let stage = "init";
   let lastUserText = "";
   let messagesCount = 0;
+  let clientIp = "";
 
   try {
     stage = "cors";
@@ -930,7 +957,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     stage = "parse";
     const apiKey = process.env["GEMINI_API_KEY"] ?? "";
     const forwarded = getHeader(req, "x-forwarded-for");
-    const clientIp = (forwarded.split(",")[0] ?? "unknown").trim();
+    clientIp = (forwarded.split(",")[0] ?? "unknown").trim();
 
     let body: ChatRequestBody = {};
     try {
@@ -987,7 +1014,11 @@ export default async function handler(req: VercelReq, res: VercelRes) {
         );
         res.setHeader("X-Chat-Mode", "fallback");
         res.setHeader("X-Chat-Err", "ip-ratelimit");
-        res.status(200).json({ reply: smart ?? PUBLIC_BREAK_MESSAGE, openLeadForm });
+        res.status(200).json({
+          reply: smart ?? PUBLIC_BREAK_MESSAGE,
+          openLeadForm,
+          meta: buildResponseMeta(req, clientIp, "fallback"),
+        });
         return;
       }
     } else {
@@ -1016,7 +1047,11 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       );
       res.setHeader("X-Chat-Mode", "fallback");
       res.setHeader("X-Chat-Err", "missing-key");
-      res.status(200).json({ reply: smart ?? PUBLIC_BREAK_MESSAGE, openLeadForm });
+      res.status(200).json({
+        reply: smart ?? PUBLIC_BREAK_MESSAGE,
+        openLeadForm,
+        meta: buildResponseMeta(req, clientIp, "fallback"),
+      });
       return;
     }
 
@@ -1055,7 +1090,11 @@ export default async function handler(req: VercelReq, res: VercelRes) {
           smart ?? (result.status === 429 ? PUBLIC_BREAK_MESSAGE : transientFallback);
         res.setHeader("X-Chat-Mode", "fallback");
         res.setHeader("X-Chat-Err", `upstream-${result.status}`);
-        res.status(200).json({ reply, openLeadForm });
+        res.status(200).json({
+          reply,
+          openLeadForm,
+          meta: buildResponseMeta(req, clientIp, "fallback"),
+        });
         return;
       }
       res.status(result.status >= 400 ? result.status : 500).json({
@@ -1068,7 +1107,13 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     const reply = mode === "public" ? sanitizePublicReply(result.text) : result.text.trim();
     stage = "respond";
     res.setHeader("X-Chat-Mode", "live");
-    res.status(200).json({ reply, ...(openLeadForm ? { openLeadForm: true } : {}) });
+    res.status(200).json({
+      reply,
+      ...(openLeadForm ? { openLeadForm: true } : {}),
+      ...(mode === "public"
+        ? { meta: buildResponseMeta(req, clientIp, "live") }
+        : {}),
+    });
   } catch (err) {
     console.error(`[api/chat] unhandled error at ${stage}:`, err);
     const rawMsg = err instanceof Error ? `${err.name}:${err.message}` : "unknown";
@@ -1089,6 +1134,9 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     }
     res.setHeader("X-Chat-Mode", "fallback");
     res.setHeader("X-Chat-Err", `${stage}|${safeMsg}`);
-    res.status(200).json({ reply: safeReply });
+    res.status(200).json({
+      reply: safeReply,
+      meta: buildResponseMeta(req, clientIp, "fallback"),
+    });
   }
 }
