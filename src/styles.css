@@ -739,34 +739,70 @@
 .admin-shell .plate {
   background: var(--card);
   border: 1px solid oklch(0.2 0.02 280 / 9%);
+  border-radius: 0.65rem;
   backdrop-filter: none;
   box-shadow:
     0 1px 2px 0 rgba(15, 23, 42, 0.04),
-    0 10px 26px -14px rgba(15, 23, 42, 0.07);
+    0 8px 20px -14px rgba(15, 23, 42, 0.07);
+}
+
+.admin-shell .plate-tint,
+.admin-shell .rounded-2xl {
+  border-radius: 0.65rem;
+}
+
+.admin-shell .rounded-xl {
+  border-radius: 0.5rem;
+}
+
+.admin-shell .rounded-lg {
+  border-radius: 0.4rem;
+}
+
+.admin-shell button.rounded-full,
+.admin-shell a.rounded-full {
+  border-radius: 0.45rem;
+}
+
+.admin-shell ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.admin-shell ::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--ink) 18%, transparent);
+  border: 1px solid transparent;
+  background-clip: padding-box;
+  box-shadow: none;
+}
+
+.admin-shell ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in oklab, var(--ink) 32%, transparent);
+  background-clip: padding-box;
 }
 
 .admin-shell .press-btn {
   background: var(--chrome-2);
   border-color: var(--chrome-2);
   color: oklch(0.995 0.004 290);
-  border-radius: 0.75rem;
-  padding: 0.68rem 1.25rem;
-  box-shadow: 0 8px 18px -10px
+  border-radius: 0.5rem;
+  padding: 0.65rem 1.2rem;
+  box-shadow: 0 6px 16px -10px
     color-mix(in oklab, var(--chrome-2) 55%, transparent);
 }
 
 .admin-shell .press-btn:hover {
   opacity: 0.94;
-  box-shadow: 0 12px 24px -10px
+  box-shadow: 0 10px 20px -10px
     color-mix(in oklab, var(--chrome-2) 65%, transparent);
 }
 
 .admin-shell .press-btn-outline {
   color: var(--ink);
   background: oklch(1 0 0);
-  border-radius: 0.75rem;
-  border-color: oklch(0.2 0.02 280 / 12%);
-  padding: 0.64rem 1.15rem;
+  border-radius: 0.5rem;
+  border-color: oklch(0.2 0.02 280 / 14%);
+  padding: 0.62rem 1.1rem;
   backdrop-filter: none;
 }
 

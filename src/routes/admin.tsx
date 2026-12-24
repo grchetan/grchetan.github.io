@@ -3553,7 +3553,7 @@ function AdminPage() {
   const activeTab = ALL_TABS.find((t) => t.id === tab)!;
 
   return (
-    <div className="admin-shell min-h-screen bg-paper text-ink transition-colors duration-300">
+    <div className="admin-shell min-h-screen bg-paper text-ink transition-colors duration-300 lg:h-dvh lg:overflow-hidden">
       {/* ── Mobile Sticky Bar (hidden on lg+) ── */}
       <div className="sticky top-0 z-40 border-b border-ink/10 bg-paper/92 backdrop-blur-md lg:hidden">
         <div className="flex items-center justify-between gap-2 px-3 py-2.5">
@@ -3639,18 +3639,18 @@ function AdminPage() {
         </div>
       </div>
 
-      {/* ── Desktop Studio Grid ── */}
+      {/* ── Desktop Studio Grid (independent sidebar + workspace scroll on lg+) ── */}
       <div
         className={cn(
-          "mx-auto grid w-full max-w-[96rem] gap-5 px-3 py-4 sm:gap-6 sm:px-6 lg:px-8 lg:py-8",
+          "mx-auto grid w-full max-w-[96rem] gap-5 px-3 py-4 sm:gap-6 sm:px-6 lg:h-full lg:px-8 lg:py-5",
           collapsed
             ? "lg:grid-cols-[4.75rem_minmax(0,1fr)]"
             : "lg:grid-cols-[15.5rem_minmax(0,1fr)]"
         )}
       >
-        {/* Grouped Collapsible Sidebar (lg+) */}
-        <aside className="hidden lg:block lg:sticky lg:top-6 lg:self-start">
-          <div className="plate flex flex-col overflow-hidden rounded-2xl p-3.5">
+        {/* Grouped Collapsible Sidebar (lg+) — scrolls independently */}
+        <aside className="hidden lg:block lg:h-full lg:min-h-0">
+          <div className="plate flex flex-col overflow-hidden rounded-2xl p-3.5 lg:h-full">
             {/* Brand + Collapse Toggle */}
             <div className="flex items-center justify-between gap-2 px-1">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -3684,8 +3684,12 @@ function AdminPage() {
               </button>
             </div>
 
-            {/* Grouped Navigation */}
-            <nav className="mt-5 space-y-4">
+            {/* Grouped Navigation (independent scroll inside Control Room) */}
+            <nav
+              data-lenis-prevent=""
+              data-lenis-prevent-wheel=""
+              className="mt-5 space-y-4 overscroll-contain lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1 [scrollbar-width:thin]"
+            >
               {NAV_GROUPS.map((group) => (
                 <div key={group.group}>
                   {!collapsed ? (
@@ -3747,7 +3751,7 @@ function AdminPage() {
             </nav>
 
             {/* Footer Controls */}
-            <div className="mt-5 grid gap-1.5 border-t border-ink/10 pt-3.5">
+            <div className="mt-4 shrink-0 grid gap-1.5 border-t border-ink/10 pt-3">
               <Link
                 to="/"
                 title="View live portfolio"
@@ -3774,8 +3778,12 @@ function AdminPage() {
           </div>
         </aside>
 
-        {/* ── Main Studio Canvas ── */}
-        <main className="min-w-0">
+        {/* ── Main Studio Canvas (scrolls independently on lg+) ── */}
+        <main
+          data-lenis-prevent=""
+          data-lenis-prevent-wheel=""
+          className="min-w-0 overscroll-contain lg:h-full lg:min-h-0 lg:overflow-y-auto lg:pr-1.5 lg:pb-6 [scrollbar-width:thin]"
+        >
           {/* Top Command Header */}
           <header className="plate flex flex-wrap items-center justify-between gap-4 rounded-2xl px-5 py-4 sm:px-6">
             <div className="min-w-0">
