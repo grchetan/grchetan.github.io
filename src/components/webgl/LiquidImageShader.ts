@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-export const MAX_RIPPLES = 16;
+export const MAX_RIPPLES = 10;
 
 export const LiquidImageShader = {
   uniforms: {
@@ -29,7 +29,7 @@ export const LiquidImageShader = {
     }
   `,
   fragmentShader: /* glsl */ `
-    #define MAX_RIPPLES 16
+    #define MAX_RIPPLES 10
 
     uniform sampler2D uTexture;
     uniform float uTime;
@@ -44,7 +44,7 @@ export const LiquidImageShader = {
 
     varying vec2 vUv;
 
-    // 2D Simplex Noise — gently bends wave fronts so ripples feel organic, never sterile circles
+    // Fast 2D Simplex Noise — gently bends wave fronts (called only ONCE per pixel for silky 60fps)
     vec3 permute(vec3 x) { return mod(((x * 34.0) + 1.0) * x, 289.0); }
 
     float snoise(vec2 v) {
@@ -78,42 +78,36 @@ export const LiquidImageShader = {
       return 130.0 * dot(m, g);
     }
 
-    // Physical-style water heightfield: organic expanding wave packets + natural interference
-    float waterHeight(vec2 p, vec2 asp, vec2 nWarp, float ambientFlow) {
+    // Crystal-clear water ripple heightfield (zero gelatin blobs, zero hard circles)
+    float waterHeight(vec2 p, vec2 asp, float organicOffset) {
       float h = 0.0;
 
       for (int i = 0; i < MAX_RIPPLES; i++) {
         vec4 r = uRipples[i];
         float age = r.z;
         float amp = r.w;
-        if (amp <= 0.002 || age > 3.2) continue;
+        if (amp <= 0.002 || age > 2.8) continue;
 
         vec2 center = r.xy * asp;
-        vec2 diff = (p + nWarp * 0.022) - center;
+        vec2 diff = p - center;
         float dist = length(diff);
 
-        // Travelling wave front speed with gentle natural damping
-        float waveRadius = age * 0.34;
-        float ringDist = dist - waveRadius;
+        // Smooth outward travelling wave front with gentle organic bend
+        float waveRadius = age * 0.36;
+        float ringDist = (dist + organicOffset * 0.012) - waveRadius;
 
-        // Soft Gaussian packet envelope (multiple smooth crests, NO hard ring edge)
-        float spread = 0.045 + age * 0.065;
+        // Soft wide Gaussian packet envelope — smooth clear water crests, never sharp plastic ridges
+        float spread = 0.062 + age * 0.075;
         float envelope = exp(-(ringDist * ringDist) / (2.0 * spread * spread));
 
-        // Natural exponential time fade + soft ramp-in at t=0 so drops never pop
-        float fadeIn = smoothstep(0.0, 0.08, age);
-        float fadeOut = exp(-age * 1.48);
+        float fadeIn = smoothstep(0.0, 0.07, age);
+        float fadeOut = exp(-age * 1.55);
 
-        // Subtle organic phase modulation breaks perfect geometric circles (safe at dist=0)
-        float angle = dist > 0.0001 ? atan(diff.y, diff.x) : 0.0;
-        float asym = 1.0 + 0.16 * sin(angle * 3.0 + age * 1.8 + float(i) * 1.7);
-        float wave = sin(ringDist * 46.0 - age * 5.2);
+        // Broad natural water frequency (keeps text readable & smooth, never melted)
+        float wave = sin(ringDist * 30.0 - age * 4.2);
 
-        h += wave * envelope * fadeIn * fadeOut * amp * asym;
+        h += wave * envelope * fadeIn * fadeOut * amp;
       }
-
-      // Soft ambient surface shimmer only while hovering (zero hard circular mask)
-      h += ambientFlow * 0.16 * uHover;
 
       return h;
     }
@@ -123,51 +117,44 @@ export const LiquidImageShader = {
       vec2 asp = vec2(uResolution.x / max(uResolution.y, 1.0), 1.0);
       vec2 p = uv * asp;
 
-      // Pin borders cleanly so frame edges never warp or tear
-      float edgeX = smoothstep(0.0, 0.055, uv.x) * smoothstep(1.0, 0.945, uv.x);
-      float edgeY = smoothstep(0.0, 0.055, uv.y) * smoothstep(1.0, 0.945, uv.y);
+      // Pin borders cleanly so card edges stay razor-sharp
+      float edgeX = smoothstep(0.0, 0.05, uv.x) * smoothstep(1.0, 0.95, uv.x);
+      float edgeY = smoothstep(0.0, 0.05, uv.y) * smoothstep(1.0, 0.95, uv.y);
       float edgeFactor = edgeX * edgeY;
 
-      // Organic domain warp computed once per pixel (fast on GPU & eliminates robotic circles)
-      float n1 = snoise(p * 3.6 + vec2(uTime * 0.28, -uTime * 0.22));
-      float n2 = snoise(p * 6.4 - vec2(uTime * 0.34, uTime * 0.27));
-      vec2 nWarp = vec2(n1, n2);
-      float ambientFlow = snoise(p * 4.5 + nWarp * 0.45 + vec2(uTime * 0.25, uTime * 0.18));
+      // Single fast noise sample gently bends wave fronts without warping idle water
+      float organicOffset = snoise(p * 3.2 + vec2(uTime * 0.22, -uTime * 0.18));
 
-      // Real surface normal via finite differences of the heightfield
-      float eps = 0.008;
-      float hC = waterHeight(p, asp, nWarp, ambientFlow);
-      float hX = waterHeight(p + vec2(eps, 0.0), asp, nWarp, ambientFlow);
-      float hY = waterHeight(p + vec2(0.0, eps), asp, nWarp, ambientFlow);
+      // Real surface normal via finite differences
+      float eps = 0.009;
+      float hC = waterHeight(p, asp, organicOffset);
+      float hX = waterHeight(p + vec2(eps, 0.0), asp, organicOffset);
+      float hY = waterHeight(p + vec2(0.0, eps), asp, organicOffset);
       vec2 grad = vec2(hX - hC, hY - hC) / eps;
 
-      // Gentle, realistic refraction amplitude (smooth fluid bend, zero torn text)
-      float amp = 0.00055 * uStrength * uRippleStrength;
-      vec2 refractOffset = clamp(grad * amp * edgeFactor, vec2(-0.016), vec2(0.016));
+      // Clean, restrained refraction (crystal-clear water, zero torn text or waxy lumps)
+      float amp = 0.00042 * uStrength * uRippleStrength;
+      vec2 refractOffset = clamp(grad * amp * edgeFactor, vec2(-0.0095), vec2(0.0095));
       vec2 distortedUv = clamp(uv + refractOffset, vec2(0.001), vec2(0.999));
 
-      // Subtle liquid chromatic dispersion strictly along the refraction direction
-      vec2 disp = refractOffset * 0.12;
+      // Barely-there jewel dispersion along wave direction (no harsh orange/blue text fringes)
+      vec2 disp = refractOffset * 0.075;
       float r = texture2D(uTexture, clamp(distortedUv + disp, vec2(0.001), vec2(0.999))).r;
       float g = texture2D(uTexture, distortedUv).g;
       float b = texture2D(uTexture, clamp(distortedUv - disp, vec2(0.001), vec2(0.999))).b;
       float a = texture2D(uTexture, distortedUv).a;
       vec3 color = vec3(r, g, b);
 
-      // Physical specular sunlight glint across moving wave crests (makes water read as REAL liquid)
-      vec3 normal = normalize(vec3(-grad.x * 0.035 * edgeFactor, -grad.y * 0.035 * edgeFactor, 1.0));
-      vec3 lightDir1 = normalize(vec3(0.32, 0.48, 0.82));
-      vec3 lightDir2 = normalize(vec3(-0.38, -0.22, 0.90));
-      vec3 viewDir = vec3(0.0, 0.0, 1.0);
+      // Subtle, realistic clear-water specular glint (no milky white plastic wrap over bright UI)
+      vec3 normal = normalize(vec3(-grad.x * 0.022 * edgeFactor, -grad.y * 0.022 * edgeFactor, 1.0));
+      vec3 lightDir = normalize(vec3(0.3, 0.45, 0.85));
+      vec3 halfVec = normalize(lightDir + vec3(0.0, 0.0, 1.0));
 
-      float waveEnergy = clamp(length(grad) * 0.028 * edgeFactor, 0.0, 1.0);
-      float spec1 = pow(max(dot(normal, normalize(lightDir1 + viewDir)), 0.0), 48.0);
-      float spec2 = pow(max(dot(normal, normalize(lightDir2 + viewDir)), 0.0), 22.0);
-      float highlight = (spec1 * 0.28 + spec2 * 0.08) * waveEnergy;
+      float waveEnergy = clamp(length(grad) * 0.02 * edgeFactor, 0.0, 1.0);
+      float spec = pow(max(dot(normal, halfVec), 0.0), 64.0) * 0.14 * waveEnergy;
+      float trough = clamp(-hC * 0.028 * edgeFactor, 0.0, 0.028);
 
-      // Crisp micro-shadow inside wave troughs for 3D depth without darkening the whole image
-      float trough = clamp(-hC * 0.055 * edgeFactor, 0.0, 0.045);
-      color = color * (1.0 - trough) + vec3(0.94, 0.97, 1.0) * highlight;
+      color = color * (1.0 - trough) + vec3(0.95, 0.98, 1.0) * spec;
 
       gl_FragColor = vec4(color, a);
     }
