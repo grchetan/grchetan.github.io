@@ -5,6 +5,7 @@ import AnimatedBorderTrail from "@/components/ui/animated-border-trail";
 import { ShinyButton } from "@/components/ui/shiny-button";
 import { ImageWithSkeleton } from "@/components/ui/image-with-skeleton";
 import { Rule } from "@/components/site/primitives";
+import { StructuredText } from "@/components/site/rich-text";
 import { fallbackImages, type Entry } from "@/data/catalog";
 import { trackDownload } from "@/lib/content";
 import { cn } from "@/lib/utils";
@@ -458,7 +459,7 @@ export function EntryDetail({ entry, backTo, backLabel }: { entry: Entry; backTo
               <section>
                 <span className="label">About this project</span>
                 <Rule className="mt-3" />
-                <p className="mt-5 text-[1rem] leading-[1.9] text-ink-soft">{entry.about}</p>
+                <StructuredText text={entry.about} className="mt-5" />
               </section>
             ) : null}
 
@@ -466,7 +467,7 @@ export function EntryDetail({ entry, backTo, backLabel }: { entry: Entry; backTo
               <section className={cn(entry.about?.trim() ? "mt-12" : "")}>
                 <span className="label">The Challenge</span>
                 <Rule className="mt-3" />
-                <p className="mt-5 text-[1rem] leading-[1.9] text-ink-soft">{entry.problem}</p>
+                <StructuredText text={entry.problem} className="mt-5" />
               </section>
             ) : null}
 
@@ -474,7 +475,7 @@ export function EntryDetail({ entry, backTo, backLabel }: { entry: Entry; backTo
               <section className={cn((entry.about?.trim() || entry.problem?.trim()) ? "mt-12" : "")}>
                 <span className="label">The Solution</span>
                 <Rule className="mt-3" />
-                <p className="mt-5 text-[1rem] leading-[1.9] text-ink-soft">{entry.solution}</p>
+                <StructuredText text={entry.solution} className="mt-5" />
               </section>
             ) : null}
 
@@ -482,7 +483,7 @@ export function EntryDetail({ entry, backTo, backLabel }: { entry: Entry; backTo
               <section className={cn((entry.about?.trim() || entry.problem?.trim() || entry.solution?.trim()) ? "mt-12" : "")}>
                 <span className="label">The Outcome</span>
                 <Rule className="mt-3" />
-                <p className="mt-5 text-[1rem] leading-[1.9] text-ink">{entry.result}</p>
+                <StructuredText text={entry.result} tone="ink" className="mt-5" />
               </section>
             ) : null}
           </div>

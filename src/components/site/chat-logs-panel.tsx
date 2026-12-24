@@ -267,20 +267,20 @@ export function ChatLogsPanel() {
   return (
     <div className="space-y-5">
       {/* Header Controls */}
-      <div className="plate flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-4">
+      <div className="plate flex flex-col gap-3 rounded-2xl px-4 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <MessageSquareText className="size-4 text-chrome-2" />
-            <h2 className="text-[1.05rem] font-semibold text-ink">
+            <MessageSquareText className="size-4 shrink-0 text-chrome-2" />
+            <h2 className="truncate text-[1rem] font-semibold text-ink sm:text-[1.05rem]">
               NIRVAAN Conversation Logs
             </h2>
           </div>
-          <p className="mt-0.5 text-[0.76rem] text-ink-soft">
-            Saved in Firestore (<code className="font-mono text-[0.72rem]">chat_sessions</code>) · 1 doc per session · 0 AI credits used · latest 250 sessions.
+          <p className="mt-0.5 text-[0.74rem] leading-snug text-ink-soft sm:text-[0.76rem]">
+            Saved in Firestore (<code className="font-mono text-[0.7rem]">chat_sessions</code>) · 1 doc/session · 0 AI credits · latest 250.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full items-center gap-2 sm:w-auto">
           <button
             type="button"
             disabled={!filteredSessions.length}
@@ -288,7 +288,7 @@ export function ChatLogsPanel() {
               exportChatSessionsCsv(filteredSessions);
               toast.success("Exported CSV.");
             }}
-            className="press-btn-outline !py-1.5 !px-3 !text-[0.76rem] disabled:opacity-50"
+            className="press-btn-outline flex-1 justify-center !py-1.5 !px-3 !text-[0.74rem] disabled:opacity-50 sm:flex-none sm:!text-[0.76rem]"
           >
             <Download className="size-3.5" /> Export CSV
           </button>
@@ -296,7 +296,7 @@ export function ChatLogsPanel() {
             type="button"
             disabled={loading}
             onClick={() => void load()}
-            className="press-btn-outline !py-1.5 !px-3 !text-[0.76rem]"
+            className="press-btn-outline flex-1 justify-center !py-1.5 !px-3 !text-[0.74rem] sm:flex-none sm:!text-[0.76rem]"
           >
             <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
             Refresh
@@ -305,7 +305,7 @@ export function ChatLogsPanel() {
       </div>
 
       {/* KPI Summary */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-6">
         {[
           { label: "Sessions", value: stats.totalSessions, icon: MessageSquareText },
           { label: "Questions", value: stats.totalQuestions, icon: Sparkles },
@@ -322,14 +322,14 @@ export function ChatLogsPanel() {
             icon: CheckCircle2,
           },
         ].map((k) => (
-          <div key={k.label} className="plate rounded-2xl p-4">
-            <div className="flex items-center justify-between text-ink-soft">
-              <span className="text-[0.66rem] font-semibold uppercase tracking-wider">
+          <div key={k.label} className="plate rounded-2xl p-3.5 sm:p-4">
+            <div className="flex items-center justify-between gap-1 text-ink-soft">
+              <span className="truncate text-[0.62rem] font-semibold uppercase tracking-wider sm:text-[0.66rem]">
                 {k.label}
               </span>
-              <k.icon className="size-3.5 text-chrome-2" />
+              <k.icon className="size-3.5 shrink-0 text-chrome-2" />
             </div>
-            <p className="mt-2 font-display text-[1.4rem] font-bold leading-none text-ink">
+            <p className="mt-2 font-display text-[1.25rem] font-bold leading-none text-ink sm:text-[1.4rem]">
               {loading ? "—" : k.value}
             </p>
           </div>
@@ -354,16 +354,16 @@ export function ChatLogsPanel() {
       ) : null}
 
       {/* Search + Filter + View Mode */}
-      <div className="plate space-y-3 rounded-2xl p-4">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative min-w-[14rem] flex-1">
+      <div className="plate space-y-3 rounded-2xl p-3.5 sm:p-4">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <div className="relative w-full min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-soft" />
             <input
               type="text"
               value={queryText}
               onChange={(e) => setQueryText(e.target.value)}
-              placeholder="Search question, answer, device ID, IP, city, OS, browser, page…"
-              className="admin-field !pl-9 !pr-8 !py-2 !text-[0.82rem]"
+              placeholder="Search chats, device, IP, OS…"
+              className="admin-field !mt-0 !pl-9 !pr-8 !py-2 !text-[0.82rem]"
             />
             {queryText ? (
               <button
@@ -377,7 +377,7 @@ export function ChatLogsPanel() {
             ) : null}
           </div>
 
-          <div className="inline-flex rounded-xl border border-ink/12 bg-paper p-0.5">
+          <div className="flex w-full rounded-xl border border-ink/12 bg-paper p-0.5 sm:inline-flex sm:w-auto">
             {(
               [
                 { id: "sessions", label: "Sessions" },
@@ -389,7 +389,7 @@ export function ChatLogsPanel() {
                 type="button"
                 onClick={() => setViewMode(m.id)}
                 className={cn(
-                  "cursor-pointer rounded-lg px-3 py-1.5 text-[0.74rem] font-medium transition-colors",
+                  "flex-1 cursor-pointer rounded-lg px-3 py-1.5 text-[0.74rem] font-medium transition-colors sm:flex-none",
                   viewMode === m.id
                     ? "bg-chrome-2 text-white"
                     : "text-ink-soft hover:text-ink",

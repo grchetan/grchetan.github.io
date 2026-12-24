@@ -53,6 +53,7 @@ import { ArcadeControlManager } from "@/components/site/arcade-control";
 import { RaceControlManager } from "@/components/site/race-control";
 import { AdminCopilot } from "@/components/site/admin-copilot";
 import { ChatLogsPanel } from "@/components/site/chat-logs-panel";
+import { handleStructuredPaste, StructuredText } from "@/components/site/rich-text";
 import { useTheme } from "@/components/site/chrome";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { allEntries, type Entry } from "@/data/catalog";
@@ -630,6 +631,7 @@ function ContentManager({
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [urlInput, setUrlInput] = useState("");
+  const [storyPreview, setStoryPreview] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<UploadProgressInfo | null>(
     null
   );
@@ -1018,7 +1020,7 @@ function ContentManager({
       {/* ─── Left: Guided Multi-Step Workbench Composer ─── */}
       <form
         onSubmit={save}
-        className="plate relative rounded-2xl p-5 sm:p-6 xl:col-span-6"
+        className="plate relative min-w-0 rounded-2xl p-4 sm:p-6 xl:col-span-6"
       >
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-ink/10 pb-4">
           <div className="min-w-0">
@@ -1058,8 +1060,8 @@ function ContentManager({
           </div>
         </div>
 
-        {/* Interactive Step Navigator Chips */}
-        <div className="mt-4 flex flex-wrap gap-1.5">
+        {/* Interactive Step Navigator Chips (single scrollable row on mobile) */}
+        <div className="mt-4 flex flex-nowrap gap-1.5 overflow-x-auto pb-1 scrollbar-none sm:flex-wrap sm:overflow-visible sm:pb-0">
           {stepProgress.map((s) => (
             <button
               key={s.id}
@@ -1070,7 +1072,7 @@ function ContentManager({
                   ?.scrollIntoView({ behavior: "smooth", block: "start" })
               }
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[0.72rem] font-medium transition-colors",
+                "inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[0.72rem] font-medium transition-colors",
                 s.done
                   ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                   : "border-ink/10 bg-paper text-ink-soft hover:border-ink/25 hover:text-ink"
@@ -1103,7 +1105,7 @@ function ContentManager({
                     type="button"
                     onClick={() => setForm({ ...form, kind: opt.kind })}
                     className={cn(
-                      "flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-all",
+                      "flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-all sm:p-3",
                       active
                         ? "border-chrome-2 bg-chrome-2/10 shadow-xs ring-1 ring-chrome-2/40"
                         : "border-ink/12 bg-paper hover:border-ink/25"
@@ -1209,48 +1211,121 @@ function ContentManager({
             id="step-story"
             n={3}
             title="Case Study Narrative"
-            hint="Summary appears on showcase cards; challenge & solution power the detail page."
+            hint="Paste numbered lists, bullets, headings & **bold** directly — formatting is preserved live."
             done={Boolean(form.summary.trim() || form.about.trim())}
           >
-            <Field label="Short summary" hint="One or two punchy sentences.">
-              <textarea
-                rows={2}
-                value={form.summary}
-                onChange={(e) => setForm({ ...form, summary: e.target.value })}
-                className={cn(input, "resize-none")}
-              />
-            </Field>
-            <Field label="About this build">
-              <textarea
-                rows={3}
-                value={form.about}
-                onChange={(e) => setForm({ ...form, about: e.target.value })}
-                className={cn(input, "resize-none")}
-              />
-            </Field>
-            <div className="grid gap-3.5 sm:grid-cols-2">
-              <Field label="Problem">
-                <textarea
-                  rows={2}
-                  value={form.problem}
-                  onChange={(e) =>
-                    setForm({ ...form, problem: e.target.value })
-                  }
-                  className={cn(input, "resize-none")}
-                />
-              </Field>
-              <Field label="Solution">
-                <textarea
-                  rows={2}
-                  value={form.solution}
-                  onChange={(e) =>
-                    setForm({ ...form, solution: e.target.value })
-                  }
-                  className={cn(input, "resize-none")}
-                />
-              </Field>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[0.72rem] text-ink-soft">
+                Supports <code className="rounded bg-ink/[0.06] px-1 font-mono text-[0.68rem]">1.</code> numbered lists,{" "}
+                <code className="rounded bg-ink/[0.06] px-1 font-mono text-[0.68rem]">-</code> bullets,{" "}
+                <code className="rounded bg-ink/[0.06] px-1 font-mono text-[0.68rem]">###</code> headings &amp;{" "}
+                <code className="rounded bg-ink/[0.06] px-1 font-mono text-[0.68rem]">**bold**</code>
+              </p>
+              <button
+                type="button"
+                onClick={() => setStoryPreview((v) => !v)}
+                className={cn(
+                  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[0.72rem] font-medium transition-colors",
+                  storyPreview
+                    ? "border-chrome-2 bg-chrome-2 text-white"
+                    : "border-ink/15 bg-paper text-ink-soft hover:text-ink"
+                )}
+              >
+                {storyPreview ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                {storyPreview ? "Back to Edit" : "Live Preview"}
+              </button>
             </div>
-            <div className="grid gap-3.5 sm:grid-cols-2">
+
+            {storyPreview ? (
+              <div className="space-y-5 rounded-xl border border-ink/12 bg-paper p-4 sm:p-5">
+                {form.about.trim() ? (
+                  <div>
+                    <span className="label">About this project</span>
+                    <StructuredText text={form.about} className="mt-2.5" />
+                  </div>
+                ) : null}
+                {form.problem.trim() ? (
+                  <div className="border-t border-ink/10 pt-4">
+                    <span className="label">The Challenge</span>
+                    <StructuredText text={form.problem} className="mt-2.5" />
+                  </div>
+                ) : null}
+                {form.solution.trim() ? (
+                  <div className="border-t border-ink/10 pt-4">
+                    <span className="label">The Solution</span>
+                    <StructuredText text={form.solution} className="mt-2.5" />
+                  </div>
+                ) : null}
+                {!form.about.trim() && !form.problem.trim() && !form.solution.trim() ? (
+                  <p className="text-[0.82rem] text-ink-soft">
+                    Paste or type in About, Problem, or Solution to preview how it will look live.
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <>
+                <Field label="Short summary" hint="One or two punchy sentences.">
+                  <textarea
+                    rows={2}
+                    value={form.summary}
+                    onChange={(e) => setForm({ ...form, summary: e.target.value })}
+                    className={cn(input, "resize-y")}
+                  />
+                </Field>
+                <Field
+                  label="About this build"
+                  hint="Paste directly from Google Docs, ChatGPT, or Notion — numbering & style stay intact."
+                >
+                  <textarea
+                    rows={5}
+                    value={form.about}
+                    onChange={(e) => setForm({ ...form, about: e.target.value })}
+                    onPaste={(e) =>
+                      handleStructuredPaste(e, form.about, (next) =>
+                        setForm((prev) => ({ ...prev, about: next }))
+                      )
+                    }
+                    className={cn(input, "resize-y leading-relaxed")}
+                    placeholder={"Overview paragraph...\n\n1. First highlight\n2. Second highlight"}
+                  />
+                </Field>
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                  <Field label="Problem">
+                    <textarea
+                      rows={4}
+                      value={form.problem}
+                      onChange={(e) =>
+                        setForm({ ...form, problem: e.target.value })
+                      }
+                      onPaste={(e) =>
+                        handleStructuredPaste(e, form.problem, (next) =>
+                          setForm((prev) => ({ ...prev, problem: next }))
+                        )
+                      }
+                      className={cn(input, "resize-y leading-relaxed")}
+                      placeholder={"1. Challenge one\n2. Challenge two"}
+                    />
+                  </Field>
+                  <Field label="Solution">
+                    <textarea
+                      rows={4}
+                      value={form.solution}
+                      onChange={(e) =>
+                        setForm({ ...form, solution: e.target.value })
+                      }
+                      onPaste={(e) =>
+                        handleStructuredPaste(e, form.solution, (next) =>
+                          setForm((prev) => ({ ...prev, solution: next }))
+                        )
+                      }
+                      className={cn(input, "resize-y leading-relaxed")}
+                      placeholder={"1. Solution step one\n2. Solution step two"}
+                    />
+                  </Field>
+                </div>
+              </>
+            )}
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               <Field label="Outcome / Result">
                 <input
                   value={form.result ?? ""}
@@ -1728,8 +1803,8 @@ function ContentManager({
           </Step>
         </div>
 
-        {/* Sticky Bottom Studio Action Bar */}
-        <div className="sticky bottom-3 z-20 mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ink/12 bg-paper/95 p-3 shadow-lg backdrop-blur-md">
+        {/* Bottom Studio Action Bar (static on mobile so it never overlaps inputs, sticky on desktop) */}
+        <div className="mt-6 flex flex-col items-stretch justify-between gap-3 rounded-2xl border border-ink/12 bg-paper/95 p-3 shadow-sm backdrop-blur-md sm:sticky sm:bottom-3 sm:z-20 sm:flex-row sm:flex-wrap sm:items-center sm:shadow-lg">
           <label className="flex cursor-pointer items-center gap-2.5 rounded-xl px-2 py-1 text-[0.84rem] font-medium text-ink transition-colors hover:bg-ink/[0.04]">
             <input
               type="checkbox"
@@ -1748,18 +1823,18 @@ function ContentManager({
             <span>Feature on Home</span>
           </label>
 
-          <div className="flex flex-1 items-center justify-end gap-2 sm:flex-none">
+          <div className="flex w-full items-center gap-2 sm:w-auto sm:justify-end">
             <button
               type="button"
               onClick={reset}
-              className="press-btn-outline !py-2 !px-3.5"
+              className="press-btn-outline flex-1 justify-center !py-2 !px-3.5 sm:flex-none"
             >
               Reset
             </button>
             <button
               type="submit"
               disabled={busy}
-              className="press-btn !py-2.5 !px-5 disabled:opacity-50"
+              className="press-btn flex-1 justify-center !py-2.5 !px-5 disabled:opacity-50 sm:flex-none"
             >
               {editing ? (
                 <Check className="size-4" strokeWidth={2} />
@@ -3567,7 +3642,7 @@ function AdminPage() {
       {/* ── Desktop Studio Grid ── */}
       <div
         className={cn(
-          "mx-auto grid w-full max-w-[96rem] gap-6 px-4 py-5 sm:px-6 lg:px-8 lg:py-8",
+          "mx-auto grid w-full max-w-[96rem] gap-5 px-3 py-4 sm:gap-6 sm:px-6 lg:px-8 lg:py-8",
           collapsed
             ? "lg:grid-cols-[4.75rem_minmax(0,1fr)]"
             : "lg:grid-cols-[15.5rem_minmax(0,1fr)]"
