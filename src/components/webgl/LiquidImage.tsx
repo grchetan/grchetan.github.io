@@ -1,17 +1,19 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import gsap from "gsap";
-import { LiquidImageShader } from "./LiquidImageShader";
+import { LiquidImageShader, MAX_RIPPLES } from "./LiquidImageShader";
 import type { LiquidImageProps } from "./LiquidImage.types";
 import { cn } from "@/lib/utils";
+
+type RippleState = { x: number; y: number; age: number; amp: number };
 
 export function LiquidImage({
   src,
   alt = "",
   className,
-  intensity = 0.85,
-  hoverStrength = 1.6,
-  rippleStrength = 1.3,
+  intensity = 0.9,
+  hoverStrength = 1.0,
+  rippleStrength = 1.0,
   skeletonHeight = "min-h-[260px]",
   onLoad,
   onError,
@@ -22,12 +24,6 @@ export function LiquidImage({
   const [hasError, setHasError] = useState(false);
   const [isWebGLSupported, setIsWebGLSupported] = useState(true);
 
-  // Mouse / Pointer tracking refs to avoid React state re-renders
-  const mousePosRef = useRef({ x: 0.5, y: 0.5 });
-  const prevMousePosRef = useRef({ x: 0.5, y: 0.5 });
-  const mouseVelRef = useRef({ x: 0, y: 0 });
-  const targetMouseVelRef = useRef({ x: 0, y: 0 });
-
   // Mobile / Touch / Reduced Motion detection — COMPLETELY DISABLE WebGL on phones, iPads & touch devices
   const isMobileOrReducedMotion =
     typeof window !== "undefined" &&
@@ -37,7 +33,6 @@ export function LiquidImage({
       window.innerWidth < 1024);
 
   useEffect(() => {
-    // If mobile or reduced motion: do not initialize WebGL at all
     if (isMobileOrReducedMotion) {
       setIsWebGLSupported(false);
       onLoad?.();
@@ -56,10 +51,42 @@ export function LiquidImage({
     let texture: THREE.Texture | null = null;
     let animationFrameId: number | null = null;
     let observer: IntersectionObserver | null = null;
+    let resizeObserver: ResizeObserver | null = null;
     let isVisible = false;
+    let isHovering = false;
+    let lastDropTime = 0;
+    let lastPos = { x: 0.5, y: 0.5 };
+    let writeIdx = 0;
+    let needsRender = true;
+
+    const rippleStates: RippleState[] = Array.from({ length: MAX_RIPPLES }, () => ({
+      x: 0.5,
+      y: 0.5,
+      age: 99,
+      amp: 0,
+    }));
+    const rippleUniforms = Array.from(
+      { length: MAX_RIPPLES },
+      () => new THREE.Vector4(0.5, 0.5, 99, 0),
+    );
+    const uTime = { value: 0 };
+    const uHover = { value: 0 };
+    const uMouse = { value: new THREE.Vector2(0.5, 0.5) };
+    const uMouseVelocity = { value: new THREE.Vector2(0, 0) };
+    const uResolution = { value: new THREE.Vector2(1, 1) };
+
+    const spawnRipple = (x: number, y: number, amp: number) => {
+      const state = rippleStates[writeIdx];
+      if (!state) return;
+      state.x = x;
+      state.y = y;
+      state.age = 0;
+      state.amp = Math.max(0.15, Math.min(1.25, amp));
+      writeIdx = (writeIdx + 1) % MAX_RIPPLES;
+      needsRender = true;
+    };
 
     try {
-      // 1. Three.js Scene Setup
       scene = new THREE.Scene();
       camera = new THREE.OrthographicCamera(-0.5, 0.5, 0.5, -0.5, 0.1, 10);
       camera.position.z = 1;
@@ -72,37 +99,44 @@ export function LiquidImage({
       });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
-      // 2. Texture Loading (Supports .avif, .webp, .png, .jpg)
+      const updateSize = () => {
+        if (!container || !renderer) return;
+        const rect = container.getBoundingClientRect();
+        const width = rect.width || 300;
+        const height = rect.height || 200;
+        renderer.setSize(width, height, false);
+        uResolution.value.set(width, height);
+        needsRender = true;
+      };
+
       const loader = new THREE.TextureLoader();
       loader.load(
         src,
         (loadedTexture) => {
           texture = loadedTexture;
           texture.generateMipmaps = true;
-          texture.minFilter = THREE.LinearFilter;
+          texture.minFilter = THREE.LinearMipmapLinearFilter;
           texture.magFilter = THREE.LinearFilter;
 
-          // Shader Material creation with pointer-driven fluid uniforms (NO SCROLL UNIFORMS)
           material = new THREE.ShaderMaterial({
             uniforms: {
               uTexture: { value: texture },
-              uTime: { value: 0 },
+              uTime,
               uStrength: { value: intensity },
               uHoverStrength: { value: hoverStrength },
               uRippleStrength: { value: rippleStrength },
-              uMouse: { value: new THREE.Vector2(0.5, 0.5) },
-              uPreviousMouse: { value: new THREE.Vector2(0.5, 0.5) },
-              uMouseVelocity: { value: new THREE.Vector2(0, 0) },
-              uHover: { value: 0 },
-              uResolution: { value: new THREE.Vector2(1, 1) },
-              uImageBounds: { value: new THREE.Vector2(texture.image.width, texture.image.height) },
+              uMouse,
+              uMouseVelocity,
+              uHover,
+              uResolution,
+              uRipples: { value: rippleUniforms },
             },
             vertexShader: LiquidImageShader.vertexShader,
             fragmentShader: LiquidImageShader.fragmentShader,
             transparent: true,
           });
 
-          const geometry = new THREE.PlaneGeometry(1, 1, 32, 32);
+          const geometry = new THREE.PlaneGeometry(1, 1, 1, 1);
           mesh = new THREE.Mesh(geometry, material);
           scene?.add(mesh);
 
@@ -115,139 +149,132 @@ export function LiquidImage({
           setHasError(true);
           setIsWebGLSupported(false);
           onError?.();
-        }
+        },
       );
 
-      // 3. Responsive Container Size Handler (Sync Canvas with Image bounds)
-      const updateSize = () => {
-        if (!container || !renderer || !material) return;
-        const rect = container.getBoundingClientRect();
-        const width = rect.width || 300;
-        const height = rect.height || 200;
-
-        renderer.setSize(width, height, false);
-        material.uniforms.uResolution.value.set(width, height);
-      };
-
-      const resizeObserver = new ResizeObserver(updateSize);
+      resizeObserver = new ResizeObserver(updateSize);
       resizeObserver.observe(container);
 
-      // 4. Pointer Movement & Velocity Injection (NO SCROLL LISTENER)
-      const updatePointerPosition = (clientX: number, clientY: number) => {
-        if (!container || !material) return;
+      const getLocalUv = (clientX: number, clientY: number) => {
         const rect = container.getBoundingClientRect();
-        const x = (clientX - rect.left) / rect.width;
-        const y = 1.0 - (clientY - rect.top) / rect.height;
-
-        prevMousePosRef.current = { ...mousePosRef.current };
-        mousePosRef.current = { x, y };
-
-        // Calculate cursor movement vector (dx, dy)
-        const dx = x - prevMousePosRef.current.x;
-        const dy = y - prevMousePosRef.current.y;
-        targetMouseVelRef.current = { x: dx * 4.5, y: dy * 4.5 };
-
-        material.uniforms.uPreviousMouse.value.set(
-          prevMousePosRef.current.x,
-          prevMousePosRef.current.y
-        );
-
-        gsap.to(material.uniforms.uMouse.value, {
-          x,
-          y,
-          duration: 0.1,
-          ease: "power1.out",
-        });
+        return {
+          x: Math.max(0, Math.min(1, (clientX - rect.left) / (rect.width || 1))),
+          y: Math.max(0, Math.min(1, 1.0 - (clientY - rect.top) / (rect.height || 1))),
+        };
       };
 
       const handlePointerMove = (e: PointerEvent) => {
-        updatePointerPosition(e.clientX, e.clientY);
+        const pos = getLocalUv(e.clientX, e.clientY);
+        const dx = pos.x - lastPos.x;
+        const dy = pos.y - lastPos.y;
+        const dist = Math.hypot(dx, dy);
+
+        uMouse.value.set(pos.x, pos.y);
+        uMouseVelocity.value.set(dx * 3.0, dy * 3.0);
+
+        const now = performance.now();
+        // Spawn organic water wakes as pointer glides (spaced cleanly so ripples never stack harshly)
+        if (dist > 0.018 && now - lastDropTime > 55) {
+          const speedAmp = Math.min(0.9, 0.28 + dist * 6.5);
+          spawnRipple(pos.x, pos.y, speedAmp);
+          lastDropTime = now;
+          lastPos = pos;
+        }
+        needsRender = true;
       };
 
-      const handlePointerEnter = () => {
-        if (!material) return;
-        gsap.to(material.uniforms.uHover, {
-          value: 1,
-          duration: 0.4,
-          ease: "power2.out",
-        });
+      const handlePointerEnter = (e: PointerEvent) => {
+        isHovering = true;
+        const pos = getLocalUv(e.clientX, e.clientY);
+        lastPos = pos;
+        uMouse.value.set(pos.x, pos.y);
+        spawnRipple(pos.x, pos.y, 0.65);
+        gsap.to(uHover, { value: 1, duration: 0.45, ease: "power2.out" });
+        needsRender = true;
       };
 
       const handlePointerLeave = () => {
-        if (!material) return;
-        targetMouseVelRef.current = { x: 0, y: 0 };
-        gsap.to(material.uniforms.uHover, {
-          value: 0,
-          duration: 0.6,
-          ease: "power2.out",
-        });
+        isHovering = false;
+        gsap.to(uHover, { value: 0, duration: 0.75, ease: "power2.out" });
+        needsRender = true;
+      };
+
+      const handlePointerDown = (e: PointerEvent) => {
+        const pos = getLocalUv(e.clientX, e.clientY);
+        spawnRipple(pos.x, pos.y, 1.15);
+        needsRender = true;
       };
 
       container.addEventListener("pointermove", handlePointerMove);
       container.addEventListener("pointerenter", handlePointerEnter);
       container.addEventListener("pointerleave", handlePointerLeave);
+      container.addEventListener("pointerdown", handlePointerDown);
 
-      // 5. Animation Loop with Exponential Fluid Dissipation
       const clock = new THREE.Clock();
 
       const render = () => {
+        const dt = Math.min(clock.getDelta(), 0.05);
+        let anyActiveRipple = false;
+
+        for (let i = 0; i < MAX_RIPPLES; i++) {
+          const st = rippleStates[i];
+          const uni = rippleUniforms[i];
+          if (!st || !uni) continue;
+          if (st.amp > 0.002 && st.age < 3.4) {
+            st.age += dt;
+            if (st.age >= 3.4) st.amp = 0;
+            else anyActiveRipple = true;
+            uni.set(st.x, st.y, st.age, st.amp);
+          } else {
+            uni.set(st.x, st.y, 99, 0);
+          }
+        }
+
         if (isVisible && renderer && scene && camera && material) {
-          material.uniforms.uTime.value = clock.getElapsedTime();
-
-          // Smooth lerp mouse velocity & dissipate energy gradually when pointer stops
-          mouseVelRef.current.x += (targetMouseVelRef.current.x - mouseVelRef.current.x) * 0.2;
-          mouseVelRef.current.y += (targetMouseVelRef.current.y - mouseVelRef.current.y) * 0.2;
-          
-          // Exponential velocity decay / dissipation
-          targetMouseVelRef.current.x *= 0.84;
-          targetMouseVelRef.current.y *= 0.84;
-
-          material.uniforms.uMouseVelocity.value.set(
-            mouseVelRef.current.x,
-            mouseVelRef.current.y
-          );
-
-          renderer.render(scene, camera);
+          if (isHovering || anyActiveRipple || uHover.value > 0.005 || needsRender) {
+            uTime.value += dt;
+            uMouseVelocity.value.multiplyScalar(0.88);
+            renderer.render(scene, camera);
+            needsRender = false;
+          }
         }
         animationFrameId = requestAnimationFrame(render);
       };
 
-      // 6. IntersectionObserver: Pause rendering loop for off-screen images
       observer = new IntersectionObserver(
         (entries) => {
           entries.forEach((entry) => {
             isVisible = entry.isIntersecting;
+            if (isVisible) needsRender = true;
           });
         },
-        { threshold: 0.05 }
+        { threshold: 0.05 },
       );
       observer.observe(container);
 
       render();
 
-      // Cleanup WebGL resources on unmount
       return () => {
         if (animationFrameId) cancelAnimationFrame(animationFrameId);
-        resizeObserver.disconnect();
-        if (observer) observer.disconnect();
+        resizeObserver?.disconnect();
+        observer?.disconnect();
 
         container.removeEventListener("pointermove", handlePointerMove);
         container.removeEventListener("pointerenter", handlePointerEnter);
         container.removeEventListener("pointerleave", handlePointerLeave);
+        container.removeEventListener("pointerdown", handlePointerDown);
 
-        if (texture) texture.dispose();
-        if (material) material.dispose();
-        if (mesh) {
-          mesh.geometry.dispose();
-        }
-        if (renderer) renderer.dispose();
+        texture?.dispose();
+        material?.dispose();
+        mesh?.geometry.dispose();
+        renderer?.dispose();
       };
     } catch {
       setIsWebGLSupported(false);
+      return undefined;
     }
   }, [src, intensity, hoverStrength, rippleStrength, isMobileOrReducedMotion]);
 
-  // ON MOBILE / TABLET OR REDUCED MOTION: Render standard responsive <img> tag ONLY (NO WEBGL, NO CROPPING)
   if (!isWebGLSupported || hasError || isMobileOrReducedMotion) {
     return (
       <img
@@ -271,7 +298,7 @@ export function LiquidImage({
         <div
           className={cn(
             "w-full rounded-[var(--radius-lg)] bg-paper-tint/40 animate-pulse",
-            skeletonHeight
+            skeletonHeight,
           )}
         />
       )}
@@ -279,7 +306,7 @@ export function LiquidImage({
         ref={canvasRef}
         className={cn(
           "w-full h-full block transition-opacity duration-500",
-          isLoaded ? "opacity-100" : "opacity-0"
+          isLoaded ? "opacity-100" : "opacity-0",
         )}
       />
     </div>
