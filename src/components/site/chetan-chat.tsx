@@ -4,6 +4,7 @@ import { CheckCircle2, Loader2, RotateCcw, Send, X } from "lucide-react";
 import { submitMessage, useEntries } from "@/lib/content";
 import {
   createChatSessionId,
+  extractVisitorName,
   getOrCreateDeviceId,
   saveChatSessionSnapshot,
   type ChatLogMessage,
@@ -233,6 +234,7 @@ const CHAT_MEMORY_TTL_MS = 60 * 60 * 1000; // 1 hour temporary browser memory
 type StoredSessionState = {
   sessionId: string;
   deviceId: string;
+  visitorName?: string;
   startedAt: number;
   page: string;
   ip?: string;
@@ -273,6 +275,7 @@ function loadStoredSessionState(): StoredSessionState | null {
     return {
       sessionId: parsed.sessionId,
       deviceId: parsed.deviceId,
+      ...(typeof parsed.visitorName === "string" ? { visitorName: parsed.visitorName } : {}),
       startedAt: parsed.startedAt,
       page: typeof parsed.page === "string" ? parsed.page : window.location.pathname,
       ...(typeof parsed.ip === "string" ? { ip: parsed.ip } : {}),
@@ -1056,7 +1059,8 @@ export function ChetanChatWidget() {
     mode: ChatReplyMode,
     meta?: ChatSessionMeta | undefined,
     leadOpenedFlag?: boolean | undefined,
-    leadSubmittedFlag?: boolean | undefined
+    leadSubmittedFlag?: boolean | undefined,
+    explicitVisitorName?: string | undefined
   ) {
     const s = ensureSession();
     if (meta?.ip) s.ip = meta.ip;
@@ -1064,6 +1068,14 @@ export function ChetanChatWidget() {
     if (meta?.country) s.country = meta.country;
     if (leadOpenedFlag) s.leadOpened = true;
     if (leadSubmittedFlag) s.leadSubmitted = true;
+
+    // Prefer explicit inquiry form name; otherwise auto-detect self-introduction
+    if (explicitVisitorName?.trim()) {
+      s.visitorName = explicitVisitorName.trim().slice(0, 48);
+    } else if (!s.visitorName && userText) {
+      const guessed = extractVisitorName(userText);
+      if (guessed) s.visitorName = guessed;
+    }
 
     const nowTs = Date.now();
     if (userText) {
@@ -1079,6 +1091,7 @@ export function ChetanChatWidget() {
     void saveChatSessionSnapshot({
       sessionId: s.sessionId,
       deviceId: s.deviceId,
+      ...(s.visitorName ? { visitorName: s.visitorName } : {}),
       startedAt: s.startedAt,
       page: s.page,
       ...(s.ip ? { ip: s.ip } : {}),
@@ -1594,7 +1607,7 @@ export function ChetanChatWidget() {
                                 content: ack,
                               },
                             ]);
-                            recordChatTurn("", Date.now(), ack, "local", undefined, true, true);
+                            recordChatTurn("", Date.now(), ack, "local", undefined, true, true, leadName);
                           }}
                         />
                       </div>

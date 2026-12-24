@@ -24,6 +24,9 @@ export type ChatSessionMeta = {
 export type ChatSession = {
   sessionId: string;
   deviceId: string;
+  deviceModel?: string;
+  visitorName?: string;
+  adminLabel?: string;
   ip?: string;
   city?: string;
   country?: string;
@@ -47,6 +50,7 @@ export type ChatSession = {
 export type ChatSessionWriteInput = {
   sessionId: string;
   deviceId: string;
+  visitorName?: string;
   startedAt: number;
   page: string;
   ip?: string;
@@ -97,6 +101,210 @@ export function detectBrowser(ua = ""): string {
 
 export function isMobileUa(ua = ""): boolean {
   return /Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile/i.test(ua);
+}
+
+let cachedDeviceModel: string | null = null;
+
+type NavigatorWithUaData = Navigator & {
+  userAgentData?: {
+    platform?: string;
+    getHighEntropyValues?: (
+      hints: string[],
+    ) => Promise<{ model?: string; platformVersion?: string; platform?: string }>;
+  };
+};
+
+/**
+ * Resolves the clearest device model / OS version the browser legally exposes
+ * (cached once per tab — zero network requests, zero AI credits).
+ */
+export async function resolveDeviceModel(): Promise<string | undefined> {
+  if (cachedDeviceModel !== null) return cachedDeviceModel || undefined;
+  if (typeof window === "undefined") return undefined;
+
+  const ua = window.navigator.userAgent || "";
+  const nav = window.navigator as NavigatorWithUaData;
+
+  try {
+    // Modern Chrome / Edge / Android Client Hints
+    const high = await nav.userAgentData?.getHighEntropyValues?.([
+      "model",
+      "platformVersion",
+      "platform",
+    ]);
+    if (high) {
+      const plat = (high.platform || nav.userAgentData?.platform || "").trim();
+      const ver = (high.platformVersion || "").trim();
+      const model = (high.model || "").trim();
+      const major = Number.parseInt(ver.split(".")[0] ?? "", 10);
+
+      if (/android/i.test(plat)) {
+        const osStr = Number.isFinite(major) && major > 0 ? `Android ${major}` : "Android";
+        cachedDeviceModel = model ? `${osStr} · ${model}` : osStr;
+        return cachedDeviceModel;
+      }
+      if (/windows/i.test(plat)) {
+        cachedDeviceModel =
+          Number.isFinite(major) && major >= 13
+            ? "Windows 11"
+            : Number.isFinite(major) && major >= 1
+              ? "Windows 10"
+              : "Windows";
+        return cachedDeviceModel;
+      }
+      if (/macos/i.test(plat)) {
+        const cleanVer = ver.split(".").slice(0, 2).join(".");
+        cachedDeviceModel = cleanVer ? `macOS ${cleanVer}` : "macOS";
+        return cachedDeviceModel;
+      }
+    }
+  } catch {
+    // Fall back to UA string parsing
+  }
+
+  // iPhone / iPad
+  if (/iPhone/i.test(ua)) {
+    const ios = ua.match(/OS (\d+[_.]\d+)/i)?.[1]?.replace(/_/g, ".");
+    cachedDeviceModel = ios ? `iPhone · iOS ${ios}` : "iPhone";
+    return cachedDeviceModel;
+  }
+  if (/iPad/i.test(ua)) {
+    const ios = ua.match(/OS (\d+[_.]\d+)/i)?.[1]?.replace(/_/g, ".");
+    cachedDeviceModel = ios ? `iPad · iOS ${ios}` : "iPad";
+    return cachedDeviceModel;
+  }
+
+  // Android UA fallback (e.g. "Android 14; I2301 Build/...")
+  const androidMatch = ua.match(/Android\s+([\d.]+)(?:;\s*([^;)]+?))?(?:\s+Build\/|\))/i);
+  if (androidMatch) {
+    const ver = androidMatch[1]?.split(".")[0];
+    const model = androidMatch[2]?.trim();
+    const cleanModel =
+      model && !/^K$|^wv$|^en[-_]/i.test(model) ? model.slice(0, 32) : "";
+    const osStr = ver ? `Android ${ver}` : "Android";
+    cachedDeviceModel = cleanModel ? `${osStr} · ${cleanModel}` : osStr;
+    return cachedDeviceModel;
+  }
+
+  const macMatch = ua.match(/Mac OS X (\d+[_.]\d+)/i);
+  if (macMatch?.[1]) {
+    cachedDeviceModel = `macOS ${macMatch[1].replace(/_/g, ".")}`;
+    return cachedDeviceModel;
+  }
+
+  if (/Windows NT 10\.0/i.test(ua)) {
+    cachedDeviceModel = "Windows 10/11";
+    return cachedDeviceModel;
+  }
+
+  cachedDeviceModel = "";
+  return undefined;
+}
+
+const NAME_STOPWORDS = new Set([
+  "not",
+  "here",
+  "looking",
+  "asking",
+  "interested",
+  "building",
+  "just",
+  "a",
+  "an",
+  "the",
+  "fine",
+  "good",
+  "great",
+  "bored",
+  "testing",
+  "back",
+  "sorry",
+  "admin",
+  "chetan",
+  "nirvaan",
+  "bot",
+  "ai",
+  "student",
+  "developer",
+  "free",
+  "ready",
+  "sure",
+  "ok",
+  "okay",
+  "bhai",
+  "bro",
+  "yaar",
+  "from",
+  "trying",
+  "using",
+  "visiting",
+  "confused",
+  "happy",
+  "sad",
+  "working",
+  "noob",
+  "nobda",
+  "hacker",
+  "gamer",
+  "topper",
+  "busy",
+  "tired",
+  "done",
+  "new",
+  "old",
+  "cool",
+  "nice",
+  "doing",
+  "going",
+  "coming",
+  "calling",
+  "texting",
+  "asking",
+  "checking",
+  "planning",
+  "searching",
+  "kya",
+  "hai",
+  "hoon",
+  "hu",
+  "me",
+  "mein",
+  "mera",
+  "teri",
+  "tera",
+  "nahi",
+  "nhi",
+  "timepass",
+  "sir",
+  "mam",
+  "boss",
+  "friend",
+  "dost",
+]);
+
+/**
+ * Extracts a visitor's self-introduced name from natural English/Hinglish messages
+ * (e.g. "mera naam Rahul hai", "I'm Priya Sharma", "my name is Amit").
+ */
+export function extractVisitorName(rawText: string): string | undefined {
+  const text = rawText.trim();
+  if (!text || text.length > 160) return undefined;
+
+  const patterns = [
+    /\b(?:mera\s+(?:naam|name)|my\s+name\s+is|call\s+me)\s+([a-zA-Z]{2,18}(?:\s+[a-zA-Z]{2,18})?)(?=\s+(?:hai|he|h|hu|hoon|from|and|here)\b|[.,!?\s]*$)/i,
+    /\b(?:i\s+am|i'm|im|myself|this\s+is|main|mai)\s+([a-zA-Z]{2,18}(?:\s+[a-zA-Z]{2,18})?)(?=\s+(?:hoon|hu|bol|speaking|here|from|and)\b|[.,!?\s]*$)/i,
+  ];
+
+  for (const re of patterns) {
+    const match = text.match(re)?.[1]?.trim();
+    if (!match) continue;
+    const words = match.split(/\s+/).slice(0, 2);
+    if (words.some((w) => NAME_STOPWORDS.has(w.toLowerCase()))) continue;
+    return words
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .join(" ");
+  }
+  return undefined;
 }
 
 export function formatDuration(seconds: number): string {
@@ -154,9 +362,13 @@ export async function saveChatSessionSnapshot(
       }
     }
 
+    const deviceModel = await resolveDeviceModel();
+
     const payload = stripUndefined({
       sessionId: input.sessionId.slice(0, 80),
       deviceId: input.deviceId.slice(0, 64),
+      ...(deviceModel ? { deviceModel: deviceModel.slice(0, 60) } : {}),
+      ...(input.visitorName ? { visitorName: input.visitorName.slice(0, 48) } : {}),
       ...(input.ip ? { ip: input.ip.slice(0, 45) } : {}),
       ...(input.city ? { city: input.city.slice(0, 60) } : {}),
       ...(input.country ? { country: input.country.slice(0, 8) } : {}),
@@ -179,7 +391,10 @@ export async function saveChatSessionSnapshot(
 
     const db = await getDb();
     const { doc, setDoc } = await import("firebase/firestore");
-    await setDoc(doc(db, CHAT_LOG_COLLECTION, input.sessionId), payload);
+    // Merge preserves any adminLabel Chetan set on this session from /admin
+    await setDoc(doc(db, CHAT_LOG_COLLECTION, input.sessionId), payload, {
+      merge: true,
+    });
   } catch {
     // Logging must never disturb or slow down the live chat experience
   }
@@ -217,6 +432,18 @@ function normaliseSession(raw: Record<string, unknown>, id: string): ChatSession
   const lastReplyMode: ChatReplyMode =
     rawMode === "fallback" || rawMode === "local" ? rawMode : "live";
 
+  const deviceModel =
+    typeof raw["deviceModel"] === "string" && raw["deviceModel"]
+      ? raw["deviceModel"]
+      : undefined;
+  const visitorName =
+    typeof raw["visitorName"] === "string" && raw["visitorName"]
+      ? raw["visitorName"]
+      : undefined;
+  const adminLabel =
+    typeof raw["adminLabel"] === "string" && raw["adminLabel"]
+      ? raw["adminLabel"]
+      : undefined;
   const ip = typeof raw["ip"] === "string" && raw["ip"] ? raw["ip"] : undefined;
   const city = typeof raw["city"] === "string" && raw["city"] ? raw["city"] : undefined;
   const country =
@@ -225,6 +452,9 @@ function normaliseSession(raw: Record<string, unknown>, id: string): ChatSession
   return {
     sessionId: typeof raw["sessionId"] === "string" && raw["sessionId"] ? raw["sessionId"] : id,
     deviceId: typeof raw["deviceId"] === "string" && raw["deviceId"] ? raw["deviceId"] : "unknown",
+    ...(deviceModel ? { deviceModel } : {}),
+    ...(visitorName ? { visitorName } : {}),
+    ...(adminLabel ? { adminLabel } : {}),
     ...(ip ? { ip } : {}),
     ...(city ? { city } : {}),
     ...(country ? { country } : {}),
@@ -279,6 +509,25 @@ export async function deleteChatSession(sessionId: string): Promise<void> {
   await deleteDoc(doc(db, CHAT_LOG_COLLECTION, sessionId));
 }
 
+/**
+ * Sets a private admin nickname/label across all loaded sessions belonging to one deviceId.
+ * Uses existing chat_sessions rules (no new Firestore rule required).
+ */
+export async function updateDeviceAdminLabel(
+  sessionIds: string[],
+  label: string,
+): Promise<void> {
+  if (!isFirebaseConfigured || !sessionIds.length) return;
+  const clean = label.trim().slice(0, 48);
+  const db = await getDb();
+  const { doc, writeBatch } = await import("firebase/firestore");
+  const batch = writeBatch(db);
+  for (const id of sessionIds.slice(0, 400)) {
+    batch.update(doc(db, CHAT_LOG_COLLECTION, id), { adminLabel: clean });
+  }
+  await batch.commit();
+}
+
 function csvCell(val: string | number | boolean): string {
   const s = String(val).replace(/"/g, '""');
   return `"${s}"`;
@@ -288,6 +537,8 @@ export function exportChatSessionsCsv(sessions: ChatSession[]): void {
   const headers = [
     "Session ID",
     "Device ID",
+    "Name / Label",
+    "Device Model",
     "IP",
     "Location",
     "OS",
@@ -309,6 +560,7 @@ export function exportChatSessionsCsv(sessions: ChatSession[]): void {
 
   for (const s of sessions) {
     const loc = [s.city, s.country].filter(Boolean).join(", ");
+    const displayName = s.adminLabel || s.visitorName || "";
     const msgs: ChatLogMessage[] = s.messages.length
       ? s.messages
       : [{ role: "user", text: s.lastUserPrompt, ts: s.lastActiveAt }];
@@ -317,6 +569,8 @@ export function exportChatSessionsCsv(sessions: ChatSession[]): void {
         [
           s.sessionId,
           s.deviceId,
+          displayName,
+          s.deviceModel ?? "",
           s.ip ?? "",
           loc,
           s.device,

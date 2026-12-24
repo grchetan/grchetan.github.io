@@ -10,6 +10,7 @@ import {
   Globe,
   Laptop,
   MessageSquareText,
+  Pencil,
   RefreshCw,
   Search,
   Smartphone,
@@ -23,6 +24,7 @@ import {
   exportChatSessionsCsv,
   fetchChatSessions,
   formatDuration,
+  updateDeviceAdminLabel,
   type ChatSession,
 } from "@/lib/chat-logs";
 import { cn } from "@/lib/utils";
@@ -40,6 +42,9 @@ type ViewMode = "sessions" | "devices";
 
 type DeviceGroup = {
   deviceId: string;
+  displayName?: string;
+  isAdminLabel: boolean;
+  latestModel?: string;
   sessions: ChatSession[];
   sessionCount: number;
   totalUserMsgs: number;
@@ -100,6 +105,9 @@ export function ChatLogsPanel() {
   const [viewMode, setViewMode] = useState<ViewMode>("sessions");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [renamingDeviceId, setRenamingDeviceId] = useState<string | null>(null);
+  const [labelDraft, setLabelDraft] = useState("");
+  const [savingLabel, setSavingLabel] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -122,6 +130,22 @@ export function ChatLogsPanel() {
     const map = new Map<string, number>();
     for (const s of sessions) {
       map.set(s.deviceId, (map.get(s.deviceId) ?? 0) + 1);
+    }
+    return map;
+  }, [sessions]);
+
+  // Share any adminLabel or auto-captured visitorName across all sessions of the same device
+  const deviceDisplayMap = useMemo(() => {
+    const map = new Map<string, { name: string; isAdmin: boolean }>();
+    for (const s of sessions) {
+      if (s.adminLabel?.trim()) {
+        map.set(s.deviceId, { name: s.adminLabel.trim(), isAdmin: true });
+      }
+    }
+    for (const s of sessions) {
+      if (!map.has(s.deviceId) && s.visitorName?.trim()) {
+        map.set(s.deviceId, { name: s.visitorName.trim(), isAdmin: false });
+      }
     }
     return map;
   }, [sessions]);
@@ -174,9 +198,14 @@ export function ChatLogsPanel() {
 
       if (!q) return true;
 
+      const displayName = deviceDisplayMap.get(s.deviceId)?.name ?? "";
       if (
         s.deviceId.toLowerCase().includes(q) ||
         s.sessionId.toLowerCase().includes(q) ||
+        displayName.toLowerCase().includes(q) ||
+        (s.adminLabel ?? "").toLowerCase().includes(q) ||
+        (s.visitorName ?? "").toLowerCase().includes(q) ||
+        (s.deviceModel ?? "").toLowerCase().includes(q) ||
         (s.ip ?? "").toLowerCase().includes(q) ||
         (s.city ?? "").toLowerCase().includes(q) ||
         (s.country ?? "").toLowerCase().includes(q) ||
@@ -189,7 +218,7 @@ export function ChatLogsPanel() {
       }
       return s.messages.some((m) => m.text.toLowerCase().includes(q));
     });
-  }, [sessions, queryText, filter, deviceSessionCounts]);
+  }, [sessions, queryText, filter, deviceSessionCounts, deviceDisplayMap]);
 
   const deviceGroups = useMemo<DeviceGroup[]>(() => {
     const map = new Map<string, ChatSession[]>();
@@ -212,8 +241,13 @@ export function ChatLogsPanel() {
         .filter(Boolean)
         .join(", ");
       const ipVal = latestWithIp?.ip;
+      const modelVal = sorted.find((x) => x.deviceModel)?.deviceModel;
+      const displayInfo = deviceDisplayMap.get(deviceId);
       groups.push({
         deviceId,
+        ...(displayInfo ? { displayName: displayInfo.name } : {}),
+        isAdminLabel: Boolean(displayInfo?.isAdmin),
+        ...(modelVal ? { latestModel: modelVal } : {}),
         sessions: sorted,
         sessionCount: sorted.length,
         totalUserMsgs: sorted.reduce((acc, x) => acc + x.userMessageCount, 0),
@@ -230,7 +264,34 @@ export function ChatLogsPanel() {
       });
     }
     return groups.sort((a, b) => b.lastSeen - a.lastSeen);
-  }, [filteredSessions]);
+  }, [filteredSessions, deviceDisplayMap]);
+
+  async function saveDeviceLabel(deviceId: string) {
+    const ids = sessions.filter((s) => s.deviceId === deviceId).map((s) => s.sessionId);
+    if (!ids.length) return;
+    setSavingLabel(true);
+    try {
+      const clean = labelDraft.trim().slice(0, 48);
+      await updateDeviceAdminLabel(ids, clean);
+      setSessions((prev) =>
+        prev.map((s) => {
+          if (s.deviceId !== deviceId) return s;
+          if (!clean) {
+            const { adminLabel: _old, ...rest } = s;
+            return rest;
+          }
+          return { ...s, adminLabel: clean };
+        }),
+      );
+      setRenamingDeviceId(null);
+      setLabelDraft("");
+      toast.success(clean ? `Labeled as "${clean}"` : "Label cleared");
+    } catch (err) {
+      toast.error(readErr(err));
+    } finally {
+      setSavingLabel(false);
+    }
+  }
 
   async function handleDelete(sessionId: string) {
     if (!window.confirm("Delete this chat session permanently?")) return;
@@ -463,6 +524,18 @@ export function ChatLogsPanel() {
                     ) : (
                       <Laptop className="size-4 text-chrome-2" />
                     )}
+                    {g.displayName ? (
+                      <span
+                        className={cn(
+                          "rounded-md px-2 py-0.5 text-[0.76rem] font-semibold",
+                          g.isAdminLabel
+                            ? "bg-chrome-2/12 text-chrome-2"
+                            : "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+                        )}
+                      >
+                        {g.displayName}
+                      </span>
+                    ) : null}
                     <button
                       type="button"
                       onClick={() => copyText(g.deviceId, "Device ID")}
@@ -470,6 +543,17 @@ export function ChatLogsPanel() {
                       title="Copy Device ID"
                     >
                       {g.deviceId.slice(0, 14)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRenamingDeviceId(g.deviceId);
+                        setLabelDraft(g.isAdminLabel ? (g.displayName ?? "") : "");
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-ink/12 bg-paper px-1.5 py-0.5 text-[0.66rem] text-ink-soft hover:text-ink"
+                      title="Set custom name for this device"
+                    >
+                      <Pencil className="size-2.5" /> {g.isAdminLabel ? "Rename" : "Add name"}
                     </button>
                     {g.sessionCount >= 2 ? (
                       <span className="rounded-full border border-violet-500/30 bg-violet-500/12 px-2 py-0.5 text-[0.66rem] font-semibold text-violet-700 dark:text-violet-300">
@@ -491,10 +575,42 @@ export function ChatLogsPanel() {
                     ) : null}
                   </div>
                   <p className="text-[0.74rem] text-ink-soft">
-                    {g.latestOs} · {g.latestBrowser}
+                    {g.latestModel || g.latestOs} · {g.latestBrowser}
                     {g.latestIp ? ` · IP: ${g.latestIp}` : ""}
                     {g.latestLoc ? ` (${g.latestLoc})` : ""}
                   </p>
+                  {renamingDeviceId === g.deviceId ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <input
+                        autoFocus
+                        type="text"
+                        value={labelDraft}
+                        onChange={(e) => setLabelDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void saveDeviceLabel(g.deviceId);
+                          if (e.key === "Escape") setRenamingDeviceId(null);
+                        }}
+                        placeholder="e.g. Animesh / Client Rahul"
+                        maxLength={48}
+                        className="admin-field !mt-0 !w-48 !py-1 !text-[0.74rem]"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingLabel}
+                        onClick={() => void saveDeviceLabel(g.deviceId)}
+                        className="press-btn !py-1 !px-2.5 !text-[0.72rem]"
+                      >
+                        {savingLabel ? "…" : "Save"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRenamingDeviceId(null)}
+                        className="press-btn-outline !py-1 !px-2.5 !text-[0.72rem]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : null}
                   <p className="text-[0.72rem] text-ink-soft/80">
                     First seen: {shortTime(g.firstSeen)} · Last seen: {shortTime(g.lastSeen)}
                   </p>
@@ -534,6 +650,7 @@ export function ChatLogsPanel() {
             const expanded = expandedId === s.sessionId;
             const totalVisits = deviceSessionCounts.get(s.deviceId) ?? 1;
             const loc = [s.city, s.country].filter(Boolean).join(", ");
+            const displayInfo = deviceDisplayMap.get(s.deviceId);
             return (
               <div
                 key={s.sessionId}
@@ -552,7 +669,24 @@ export function ChatLogsPanel() {
                       ) : (
                         <Laptop className="size-3.5 shrink-0 text-chrome-2" />
                       )}
-                      <span className="font-mono text-[0.72rem] font-semibold text-ink">
+                      {displayInfo ? (
+                        <span
+                          className={cn(
+                            "rounded-md px-1.5 py-0.5 text-[0.72rem] font-semibold",
+                            displayInfo.isAdmin
+                              ? "bg-chrome-2/12 text-chrome-2"
+                              : "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+                          )}
+                        >
+                          {displayInfo.name}
+                        </span>
+                      ) : null}
+                      <span
+                        className={cn(
+                          "font-mono text-[0.72rem]",
+                          displayInfo ? "text-ink-soft" : "font-semibold text-ink",
+                        )}
+                      >
                         {s.deviceId.slice(0, 10)}
                       </span>
                       {totalVisits >= 2 ? (
@@ -575,7 +709,7 @@ export function ChatLogsPanel() {
                         </span>
                       ) : null}
                       <span className="text-[0.7rem] text-ink-soft">
-                        {s.device} · {s.browser}
+                        {s.deviceModel || s.device} · {s.browser}
                         {s.ip ? ` · ${s.ip}` : ""}
                         {loc ? ` (${loc})` : ""}
                       </span>
@@ -619,6 +753,16 @@ export function ChatLogsPanel() {
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
+                          onClick={() => {
+                            setRenamingDeviceId(s.deviceId);
+                            setLabelDraft(displayInfo?.isAdmin ? displayInfo.name : "");
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-ink/12 bg-paper px-2 py-1 text-[0.7rem] text-ink-soft hover:text-ink"
+                        >
+                          <Pencil className="size-3" /> {displayInfo?.isAdmin ? "Rename" : "Add name"}
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => copyText(s.deviceId, "Device ID")}
                           className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-ink/12 bg-paper px-2 py-1 text-[0.7rem] text-ink-soft hover:text-ink"
                         >
@@ -641,6 +785,40 @@ export function ChatLogsPanel() {
                         </button>
                       </div>
                     </div>
+
+                    {/* Inline Rename Input */}
+                    {renamingDeviceId === s.deviceId ? (
+                      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-chrome-2/25 bg-paper p-2.5">
+                        <input
+                          autoFocus
+                          type="text"
+                          value={labelDraft}
+                          onChange={(e) => setLabelDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void saveDeviceLabel(s.deviceId);
+                            if (e.key === "Escape") setRenamingDeviceId(null);
+                          }}
+                          placeholder="Name this user/device (e.g. Animesh / Client Rahul)"
+                          maxLength={48}
+                          className="admin-field !mt-0 min-w-[12rem] flex-1 !py-1.5 !text-[0.76rem]"
+                        />
+                        <button
+                          type="button"
+                          disabled={savingLabel}
+                          onClick={() => void saveDeviceLabel(s.deviceId)}
+                          className="press-btn !py-1.5 !px-3 !text-[0.74rem]"
+                        >
+                          {savingLabel ? "Saving…" : "Save"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRenamingDeviceId(null)}
+                          className="press-btn-outline !py-1.5 !px-3 !text-[0.74rem]"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : null}
 
                     {/* Q&A Transcript */}
                     <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1 [scrollbar-width:thin]">
