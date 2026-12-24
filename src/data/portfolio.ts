@@ -329,14 +329,6 @@ export const certificates = [
     image: "/certificates/learn-html-and-css-from-beginning-to-advanced.webp",
   },
   {
-    title: "Cyber Security Fundamentals",
-    issuer: "Cisco Networking Academy",
-    year: "2024",
-    category: "Cyber Security",
-    link: "https://www.netacad.com/",
-    image: "/certificates/cisco-cybersecurity.webp",
-  },
-  {
     title: "1 Minute Typing Test",
     issuer: "Typing.com",
     year: "2026",

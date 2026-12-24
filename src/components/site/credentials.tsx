@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { ArrowUpRight, Award, BadgeCheck, ChevronLeft, ChevronRight, ImageOff, X } from "lucide-react";
 import AnimatedBorderTrail from "@/components/ui/animated-border-trail";
 import { Counter, RegMark, Rule, Section, SectionHeading } from "@/components/site/primitives";
-import { useCredentials } from "@/lib/credentials";
+import { credentialsDefault, useCredentials } from "@/lib/credentials";
 import { cn } from "@/lib/utils";
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
@@ -25,7 +25,7 @@ function CertificateImageDisplay({
   cert,
   inLightbox = false,
 }: {
-  cert: Certificate;
+  cert: Cert;
   inLightbox?: boolean;
 }) {
   const [imgError, setImgError] = useState(false);
@@ -97,8 +97,8 @@ function CertificateLightbox({
   onClose: () => void;
 }) {
   const [current, setCurrent] = useState(index);
-  const cert = certs[current]!;
   const total = certs.length;
+  const cert = certs[current];
 
   const prev = useCallback(() => setCurrent((c) => (c - 1 + total) % total), [total]);
   const next = useCallback(() => setCurrent((c) => (c + 1) % total), [total]);
@@ -122,6 +122,8 @@ function CertificateLightbox({
       document.body.style.overflow = prevOverflow;
     };
   }, []);
+
+  if (!cert) return null;
 
   return (
     <motion.div

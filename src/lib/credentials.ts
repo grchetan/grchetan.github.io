@@ -8,7 +8,6 @@ import gitFundamentalsImg from "@/assets/certificates/fundamentals-of-git-and-gi
 import aiQueryingImg from "@/assets/certificates/ai-powered-querying.webp";
 import uiUxImg from "@/assets/certificates/ui-ux-professional-certification.webp";
 import htmlCssImg from "@/assets/certificates/learn-html-and-css-from-beginning-to-advanced.webp";
-import ciscoCyberCertImg from "@/assets/certificates/cisco-cybersecurity.webp";
 import typingTestImg from "@/assets/certificates/1-minute-typing-test.webp";
 
 export type Certificate = {
@@ -48,7 +47,7 @@ export type Credentials = {
 };
 
 const DOC = { collection: "site", id: "credentials" };
-const CACHE_KEY = "site_credentials_cache_v3";
+const CACHE_KEY = "site_credentials_cache_v4";
 
 const BUILTIN_CERT_IMAGES: Record<string, string> = {
   "c programming": cProgrammingImg,
@@ -58,10 +57,25 @@ const BUILTIN_CERT_IMAGES: Record<string, string> = {
   "ai-powered querying": aiQueryingImg,
   "ui/ux professional certification": uiUxImg,
   "learn html and css from beginning to advanced": htmlCssImg,
-  "cyber security fundamentals": ciscoCyberCertImg,
-  "cybersecurity fundamentals": ciscoCyberCertImg,
   "1 minute typing test": typingTestImg,
 };
+
+/** Recursively strips `undefined` fields so Firestore setDoc never rejects objects. */
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefined(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
 
 export function enrichCertificates(certs: Certificate[]): Certificate[] {
   return certs.map((c) => {
@@ -84,18 +98,29 @@ export const credentialsDefault: Credentials = {
 function getCachedCredentials(): Credentials | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw =
-      localStorage.getItem(CACHE_KEY) ||
-      localStorage.getItem("site_credentials_cache_v3") ||
-      localStorage.getItem("site_credentials_cache_v2") ||
-      localStorage.getItem("site_credentials_cache");
+    // Purge legacy caches that may still contain removed certificates
+    localStorage.removeItem("site_credentials_cache_v3");
+    localStorage.removeItem("site_credentials_cache_v2");
+    localStorage.removeItem("site_credentials_cache");
+
+    const raw = localStorage.getItem(CACHE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.certificates) && parsed.certificates.length > 0) {
-        return { ...parsed, certificates: enrichCertificates(parsed.certificates || []) } as Credentials;
+      const parsed = JSON.parse(raw) as Partial<Credentials>;
+      if (parsed && Array.isArray(parsed.certificates)) {
+        return {
+          certificates: enrichCertificates(parsed.certificates),
+          achievements: Array.isArray(parsed.achievements)
+            ? parsed.achievements
+            : credentialsDefault.achievements,
+          profiles: Array.isArray(parsed.profiles)
+            ? parsed.profiles
+            : credentialsDefault.profiles,
+        };
       }
     }
-  } catch {}
+  } catch {
+    // ignore storage errors
+  }
   return null;
 }
 
@@ -171,10 +196,24 @@ export async function fetchCredentials(): Promise<Credentials> {
 }
 
 export async function saveCredentials(data: Credentials) {
-  setCachedCredentials(data);
+  const cleaned = stripUndefined<Credentials>({
+    certificates: data.certificates.map((c) => ({
+      title: c.title,
+      issuer: c.issuer,
+      year: c.year,
+      category: c.category,
+      ...(c.link ? { link: c.link } : {}),
+      ...(c.image ? { image: c.image } : {}),
+    })),
+    achievements: data.achievements,
+    profiles: data.profiles,
+  });
+
+  // Save to Firestore FIRST — only update local cache after remote write succeeds!
   const db = await getDb();
   const { doc, setDoc } = await import("firebase/firestore");
-  await setDoc(doc(db, DOC.collection, DOC.id), data);
+  await setDoc(doc(db, DOC.collection, DOC.id), cleaned);
+  setCachedCredentials(cleaned);
 }
 
 export function useCredentials() {
@@ -182,9 +221,9 @@ export function useCredentials() {
   return useQuery({
     queryKey: ["credentials"],
     queryFn: fetchCredentials,
-    initialData: cached ?? undefined,
-    placeholderData: credentialsDefault,
-    staleTime: 5000,
-    refetchOnMount: true,
+    placeholderData: cached ?? credentialsDefault,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
 }

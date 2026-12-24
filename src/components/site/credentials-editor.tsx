@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ImagePlus, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, ImagePlus, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
 import {
   credentialsDefault,
   fetchCredentials,
@@ -105,14 +106,17 @@ function ImagePicker({
 
 /** Admin tab: certificates (with images + verify links), achievements and coding profile IDs. */
 export function CredentialsManager() {
+  const queryClient = useQueryClient();
   const [data, setData] = useState<Credentials>(credentialsDefault);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [dirty, setDirty] = useState(false);
   const [view, setView] = useState<"certificates" | "achievements" | "profiles">("certificates");
 
   const load = useCallback(async () => {
     setLoading(true);
     setData(await fetchCredentials());
+    setDirty(false);
     setLoading(false);
   }, []);
 
@@ -120,20 +124,30 @@ export function CredentialsManager() {
     void load();
   }, [load]);
 
-  const patchCert = (i: number, p: Partial<Certificate>) =>
+  const patchCert = (i: number, p: Partial<Certificate>) => {
+    setDirty(true);
     setData((d) => ({ ...d, certificates: d.certificates.map((c, x) => (x === i ? { ...c, ...p } : c)) }));
-  const patchAch = (i: number, p: Partial<Achievement>) =>
+  };
+  const patchAch = (i: number, p: Partial<Achievement>) => {
+    setDirty(true);
     setData((d) => ({ ...d, achievements: d.achievements.map((c, x) => (x === i ? { ...c, ...p } : c)) }));
-  const patchProfile = (i: number, p: Partial<Profile>) =>
+  };
+  const patchProfile = (i: number, p: Partial<Profile>) => {
+    setDirty(true);
     setData((d) => ({ ...d, profiles: d.profiles.map((c, x) => (x === i ? { ...c, ...p } : c)) }));
+  };
 
   async function save() {
     setBusy(true);
     try {
       await saveCredentials(data);
-      toast.success("Credentials saved — live on /certificates.");
-    } catch {
-      toast.error("Save failed — check Firestore rules for “site”.");
+      setDirty(false);
+      await queryClient.invalidateQueries({ queryKey: ["credentials"] });
+      toast.success("Saved to live database — updated on /certificates!");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unknown Firestore error";
+      console.error("[CredentialsManager] save failed:", err);
+      toast.error(`Save failed: ${msg}`);
     } finally {
       setBusy(false);
     }
@@ -169,10 +183,27 @@ export function CredentialsManager() {
             <RefreshCw className="size-3" strokeWidth={1.5} /> Reload
           </Chip>
           <button onClick={() => void save()} disabled={busy} className="press-btn disabled:opacity-50">
-            <Upload className="size-3.5" strokeWidth={1.5} /> {busy ? "Saving…" : "Save all"}
+            <Upload className="size-3.5" strokeWidth={1.5} /> {busy ? "Saving…" : dirty ? "Save changes *" : "Save all"}
           </button>
         </div>
       </div>
+
+      {dirty ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-[0.82rem] text-amber-800 dark:text-amber-200">
+          <span className="inline-flex items-center gap-2 font-medium">
+            <AlertTriangle className="size-4 shrink-0" strokeWidth={1.8} />
+            Unsaved changes! Live site updates only after you click <strong>Save changes</strong>.
+          </span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void save()}
+            className="cursor-pointer rounded-lg bg-amber-500 px-3 py-1 text-[0.75rem] font-semibold text-zinc-950 transition-opacity hover:opacity-90 disabled:opacity-50"
+          >
+            {busy ? "Saving…" : "Save now"}
+          </button>
+        </div>
+      ) : null}
 
       {loading ? <p className="caption">Loading…</p> : null}
 
@@ -213,7 +244,11 @@ export function CredentialsManager() {
               </div>
               <div className="mt-4 flex justify-end">
                 <Chip
-                  onClick={() => setData((d) => ({ ...d, certificates: d.certificates.filter((_, x) => x !== i) }))}
+                  onClick={() => {
+                    setDirty(true);
+                    setData((d) => ({ ...d, certificates: d.certificates.filter((_, x) => x !== i) }));
+                    toast.info("Removed from list — click Save now to apply live.");
+                  }}
                   title="Remove certificate"
                 >
                   <Trash2 className="size-3" strokeWidth={1.5} /> Remove
@@ -222,15 +257,16 @@ export function CredentialsManager() {
             </div>
           ))}
           <Chip
-            onClick={() =>
+            onClick={() => {
+              setDirty(true);
               setData((d) => ({
                 ...d,
                 certificates: [
                   { title: "", issuer: "", year: String(new Date().getFullYear()), category: "", link: "", image: "" },
                   ...d.certificates,
                 ],
-              }))
-            }
+              }));
+            }}
           >
             <Plus className="size-3" strokeWidth={1.5} /> Add certificate
           </Chip>
@@ -282,19 +318,26 @@ export function CredentialsManager() {
                 </div>
               </div>
               <div className="mt-4 flex justify-end">
-                <Chip onClick={() => setData((d) => ({ ...d, achievements: d.achievements.filter((_, x) => x !== i) }))}>
+                <Chip
+                  onClick={() => {
+                    setDirty(true);
+                    setData((d) => ({ ...d, achievements: d.achievements.filter((_, x) => x !== i) }));
+                    toast.info("Removed — click Save now to apply live.");
+                  }}
+                >
                   <Trash2 className="size-3" strokeWidth={1.5} /> Remove
                 </Chip>
               </div>
             </div>
           ))}
           <Chip
-            onClick={() =>
+            onClick={() => {
+              setDirty(true);
               setData((d) => ({
                 ...d,
                 achievements: [{ label: "", value: 0, suffix: "+", note: "", image: "", link: "" }, ...d.achievements],
-              }))
-            }
+              }));
+            }}
           >
             <Plus className="size-3" strokeWidth={1.5} /> Add achievement
           </Chip>
@@ -343,19 +386,26 @@ export function CredentialsManager() {
                 />
               </Field>
               <div className="flex justify-end sm:col-span-2">
-                <Chip onClick={() => setData((d) => ({ ...d, profiles: d.profiles.filter((_, x) => x !== i) }))}>
+                <Chip
+                  onClick={() => {
+                    setDirty(true);
+                    setData((d) => ({ ...d, profiles: d.profiles.filter((_, x) => x !== i) }));
+                    toast.info("Removed — click Save now to apply live.");
+                  }}
+                >
                   <Trash2 className="size-3" strokeWidth={1.5} /> Remove
                 </Chip>
               </div>
             </div>
           ))}
           <Chip
-            onClick={() =>
+            onClick={() => {
+              setDirty(true);
               setData((d) => ({
                 ...d,
                 profiles: [{ platform: "", username: "", stat: "", meta: "", badges: [], url: "" }, ...d.profiles],
-              }))
-            }
+              }));
+            }}
           >
             <Plus className="size-3" strokeWidth={1.5} /> Add profile
           </Chip>
