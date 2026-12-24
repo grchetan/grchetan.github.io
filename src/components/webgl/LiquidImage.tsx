@@ -7,6 +7,24 @@ import { cn } from "@/lib/utils";
 
 type RippleState = { x: number; y: number; age: number; amp: number };
 
+// Single shared passive scroll tracker across all LiquidImage instances (zero per-card scroll listeners)
+let lastScrollTs = 0;
+let scrollListenerAttached = false;
+function attachSharedScrollTracker() {
+  if (scrollListenerAttached || typeof window === "undefined") return;
+  scrollListenerAttached = true;
+  window.addEventListener(
+    "scroll",
+    () => {
+      lastScrollTs = performance.now();
+    },
+    { passive: true },
+  );
+}
+function isActivelyScrolling(): boolean {
+  return performance.now() - lastScrollTs < 140;
+}
+
 export function LiquidImage({
   src,
   alt = "",
@@ -36,13 +54,16 @@ export function LiquidImage({
     if (isMobileOrReducedMotion) {
       setIsWebGLSupported(false);
       onLoad?.();
-      return;
+      return undefined;
     }
+
+    attachSharedScrollTracker();
 
     const container = containerRef.current;
     const canvas = canvasRef.current;
-    if (!container || !canvas) return;
+    if (!container || !canvas) return undefined;
 
+    let disposed = false;
     let renderer: THREE.WebGLRenderer | null = null;
     let scene: THREE.Scene | null = null;
     let camera: THREE.OrthographicCamera | null = null;
@@ -50,11 +71,13 @@ export function LiquidImage({
     let mesh: THREE.Mesh | null = null;
     let texture: THREE.Texture | null = null;
     let animationFrameId: number | null = null;
+    let resumeTimer: number | null = null;
     let observer: IntersectionObserver | null = null;
     let resizeObserver: ResizeObserver | null = null;
     let isVisible = false;
     let isHovering = false;
     let lastDropTime = 0;
+    let lastFrameTs = 0;
     let lastPos = { x: 0.5, y: 0.5 };
     let writeIdx = 0;
     let needsRender = true;
@@ -75,6 +98,66 @@ export function LiquidImage({
     const uMouseVelocity = { value: new THREE.Vector2(0, 0) };
     const uResolution = { value: new THREE.Vector2(1, 1) };
 
+    // On-demand rAF loop: sleeps completely (0 CPU / 0 GPU) when idle or off-screen
+    const scheduleFrame = () => {
+      if (disposed || animationFrameId !== null) return;
+      lastFrameTs = performance.now();
+      animationFrameId = requestAnimationFrame(render);
+    };
+
+    const scheduleResumeAfterScroll = () => {
+      if (disposed || resumeTimer !== null) return;
+      const wait = Math.max(40, 150 - (performance.now() - lastScrollTs));
+      resumeTimer = window.setTimeout(() => {
+        resumeTimer = null;
+        if (!disposed && isVisible && (isHovering || needsRender || hasActiveRipple())) {
+          scheduleFrame();
+        }
+      }, wait);
+    };
+
+    const hasActiveRipple = () =>
+      rippleStates.some((st) => st.amp > 0.002 && st.age < 3.4);
+
+    const render = (now: number) => {
+      animationFrameId = null;
+      if (disposed || !isVisible || !renderer || !scene || !camera || !material) return;
+
+      // Defer WebGL fragment rendering while scrolling so scroll stays locked at 60-120fps
+      if (isActivelyScrolling() && !needsRender) {
+        scheduleResumeAfterScroll();
+        return;
+      }
+
+      const dt = Math.min(Math.max((now - lastFrameTs) / 1000, 0.001), 0.05);
+      lastFrameTs = now;
+
+      let anyActiveRipple = false;
+      for (let i = 0; i < MAX_RIPPLES; i++) {
+        const st = rippleStates[i];
+        const uni = rippleUniforms[i];
+        if (!st || !uni) continue;
+        if (st.amp > 0.002 && st.age < 3.4) {
+          st.age += dt;
+          if (st.age >= 3.4) st.amp = 0;
+          else anyActiveRipple = true;
+          uni.set(st.x, st.y, st.age, st.amp);
+        } else {
+          uni.set(st.x, st.y, 99, 0);
+        }
+      }
+
+      uTime.value += dt;
+      uMouseVelocity.value.multiplyScalar(0.88);
+      renderer.render(scene, camera);
+      needsRender = false;
+
+      // Keep animating ONLY while hovering, fading out, or ripples are alive
+      if (isHovering || anyActiveRipple || uHover.value > 0.005) {
+        animationFrameId = requestAnimationFrame(render);
+      }
+    };
+
     const spawnRipple = (x: number, y: number, amp: number) => {
       const state = rippleStates[writeIdx];
       if (!state) return;
@@ -84,6 +167,7 @@ export function LiquidImage({
       state.amp = Math.max(0.15, Math.min(1.25, amp));
       writeIdx = (writeIdx + 1) % MAX_RIPPLES;
       needsRender = true;
+      scheduleFrame();
     };
 
     try {
@@ -94,25 +178,33 @@ export function LiquidImage({
       renderer = new THREE.WebGLRenderer({
         canvas,
         alpha: true,
-        antialias: true,
+        antialias: false,
+        depth: false,
+        stencil: false,
         powerPreference: "high-performance",
       });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      // Cap DPR at 1.25: visually crisp on HiDPI/Retina while cutting GPU fragment cost by 2.5-4x
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
 
       const updateSize = () => {
         if (!container || !renderer) return;
         const rect = container.getBoundingClientRect();
-        const width = rect.width || 300;
-        const height = rect.height || 200;
+        const width = Math.max(1, Math.round(rect.width || 300));
+        const height = Math.max(1, Math.round(rect.height || 200));
         renderer.setSize(width, height, false);
         uResolution.value.set(width, height);
         needsRender = true;
+        if (isVisible) scheduleFrame();
       };
 
       const loader = new THREE.TextureLoader();
       loader.load(
         src,
         (loadedTexture) => {
+          if (disposed) {
+            loadedTexture.dispose();
+            return;
+          }
           texture = loadedTexture;
           texture.generateMipmaps = true;
           texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -134,6 +226,8 @@ export function LiquidImage({
             vertexShader: LiquidImageShader.vertexShader,
             fragmentShader: LiquidImageShader.fragmentShader,
             transparent: true,
+            depthTest: false,
+            depthWrite: false,
           });
 
           const geometry = new THREE.PlaneGeometry(1, 1, 1, 1);
@@ -146,6 +240,7 @@ export function LiquidImage({
         },
         undefined,
         () => {
+          if (disposed) return;
           setHasError(true);
           setIsWebGLSupported(false);
           onError?.();
@@ -163,7 +258,27 @@ export function LiquidImage({
         };
       };
 
+      let hoverTarget = 0;
+
+      const startHoverGlow = () => {
+        if (hoverTarget === 1) return;
+        hoverTarget = 1;
+        gsap.killTweensOf(uHover);
+        gsap.to(uHover, {
+          value: 1,
+          duration: 0.45,
+          ease: "power2.out",
+          onUpdate: scheduleFrame,
+        });
+      };
+
       const handlePointerMove = (e: PointerEvent) => {
+        // Ignore passive pointer sweeps caused by cards scrolling underneath a stationary cursor
+        if (isActivelyScrolling()) return;
+
+        isHovering = true;
+        startHoverGlow();
+
         const pos = getLocalUv(e.clientX, e.clientY);
         const dx = pos.x - lastPos.x;
         const dy = pos.y - lastPos.y;
@@ -173,89 +288,68 @@ export function LiquidImage({
         uMouseVelocity.value.set(dx * 3.0, dy * 3.0);
 
         const now = performance.now();
-        // Spawn organic water wakes as pointer glides (spaced cleanly so ripples never stack harshly)
         if (dist > 0.018 && now - lastDropTime > 55) {
           const speedAmp = Math.min(0.9, 0.28 + dist * 6.5);
           spawnRipple(pos.x, pos.y, speedAmp);
           lastDropTime = now;
           lastPos = pos;
         }
-        needsRender = true;
       };
 
       const handlePointerEnter = (e: PointerEvent) => {
         isHovering = true;
+        if (isActivelyScrolling()) {
+          scheduleResumeAfterScroll();
+          return;
+        }
         const pos = getLocalUv(e.clientX, e.clientY);
         lastPos = pos;
         uMouse.value.set(pos.x, pos.y);
         spawnRipple(pos.x, pos.y, 0.65);
-        gsap.to(uHover, { value: 1, duration: 0.45, ease: "power2.out" });
-        needsRender = true;
+        startHoverGlow();
+        scheduleFrame();
       };
 
       const handlePointerLeave = () => {
         isHovering = false;
-        gsap.to(uHover, { value: 0, duration: 0.75, ease: "power2.out" });
-        needsRender = true;
+        hoverTarget = 0;
+        gsap.killTweensOf(uHover);
+        gsap.to(uHover, {
+          value: 0,
+          duration: 0.75,
+          ease: "power2.out",
+          onUpdate: scheduleFrame,
+        });
+        scheduleFrame();
       };
 
       const handlePointerDown = (e: PointerEvent) => {
         const pos = getLocalUv(e.clientX, e.clientY);
         spawnRipple(pos.x, pos.y, 1.15);
-        needsRender = true;
       };
 
-      container.addEventListener("pointermove", handlePointerMove);
-      container.addEventListener("pointerenter", handlePointerEnter);
-      container.addEventListener("pointerleave", handlePointerLeave);
-      container.addEventListener("pointerdown", handlePointerDown);
-
-      const clock = new THREE.Clock();
-
-      const render = () => {
-        const dt = Math.min(clock.getDelta(), 0.05);
-        let anyActiveRipple = false;
-
-        for (let i = 0; i < MAX_RIPPLES; i++) {
-          const st = rippleStates[i];
-          const uni = rippleUniforms[i];
-          if (!st || !uni) continue;
-          if (st.amp > 0.002 && st.age < 3.4) {
-            st.age += dt;
-            if (st.age >= 3.4) st.amp = 0;
-            else anyActiveRipple = true;
-            uni.set(st.x, st.y, st.age, st.amp);
-          } else {
-            uni.set(st.x, st.y, 99, 0);
-          }
-        }
-
-        if (isVisible && renderer && scene && camera && material) {
-          if (isHovering || anyActiveRipple || uHover.value > 0.005 || needsRender) {
-            uTime.value += dt;
-            uMouseVelocity.value.multiplyScalar(0.88);
-            renderer.render(scene, camera);
-            needsRender = false;
-          }
-        }
-        animationFrameId = requestAnimationFrame(render);
-      };
+      container.addEventListener("pointermove", handlePointerMove, { passive: true });
+      container.addEventListener("pointerenter", handlePointerEnter, { passive: true });
+      container.addEventListener("pointerleave", handlePointerLeave, { passive: true });
+      container.addEventListener("pointerdown", handlePointerDown, { passive: true });
 
       observer = new IntersectionObserver(
         (entries) => {
           entries.forEach((entry) => {
             isVisible = entry.isIntersecting;
-            if (isVisible) needsRender = true;
+            if (isVisible && (needsRender || isHovering || hasActiveRipple())) {
+              scheduleFrame();
+            }
           });
         },
         { threshold: 0.05 },
       );
       observer.observe(container);
 
-      render();
-
       return () => {
-        if (animationFrameId) cancelAnimationFrame(animationFrameId);
+        disposed = true;
+        if (animationFrameId !== null) cancelAnimationFrame(animationFrameId);
+        if (resumeTimer !== null) window.clearTimeout(resumeTimer);
         resizeObserver?.disconnect();
         observer?.disconnect();
 
@@ -264,6 +358,7 @@ export function LiquidImage({
         container.removeEventListener("pointerleave", handlePointerLeave);
         container.removeEventListener("pointerdown", handlePointerDown);
 
+        gsap.killTweensOf(uHover);
         texture?.dispose();
         material?.dispose();
         mesh?.geometry.dispose();
