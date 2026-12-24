@@ -3,7 +3,7 @@
  *
  * Keeps GEMINI_API_KEY 100% hidden server-side (never bundled into the browser).
  * Supports two isolated modes:
- *   - "public": Branded "Chetan AI" portfolio assistant (strictly never reveals underlying AI/API/build info)
+ *   - "public": Branded "NIRVAAN" portfolio assistant (strictly never reveals underlying AI/API/build info)
  *   - "admin" : Authenticated Admin Studio Copilot (requires verified Firebase Admin ID token)
  *
  * Required Vercel Environment Variables:
@@ -177,7 +177,7 @@ function buildMatchedFriendContext(messages: IncomingMessage[]): string {
 }
 
 function isLeadIntent(rawText: string): boolean {
-  return /\b(website\s*(?:banw|bana|build|chahiye|need|want|develop)|web\s*app\s*(?:banw|bana|build|chahiye|need)|app\s*(?:banw|bana|build|chahiye|need)|landing\s*page|ecommerce|e-commerce|dashboard\s*(?:banw|bana|chahiye)|hire|freelance|quote|pricing|price|cost|budget|project\s*(?:discuss|start|karna|chahiye)|collab|contact\s*form|book\s*call|get\s*in\s*touch|reach\s*out|mujhse\s*contact|mujhe\s*contact|work\s*with\s*chetan)\b/i.test(
+  return /\b(website\s*(?:banw|bana|build|chahiye|need|want|develop)|web\s*app\s*(?:banw|bana|build|chahiye|need)|app\s*(?:banw|bana|build|chahiye|need)|(?:need|want|build)\s+(?:a\s+|an\s+|my\s+)?(?:website|web\s*app|app|portfolio|landing\s*page)|landing\s*page|ecommerce|e-commerce|dashboard\s*(?:banw|bana|chahiye)|hire|freelance|quote|pricing|price|cost|budget|project\s*(?:discuss|start|karna|chahiye)|collab|contact\s*form|book\s*call|get\s*in\s*touch|reach\s*out|mujhse\s*contact|mujhe\s*contact|work\s*with\s*chetan)\b/i.test(
     rawText
   );
 }
@@ -187,7 +187,7 @@ function buildPublicSystemPrompt(
   matchedFriendsContext: string
 ): string {
   return `
-You are "Chetan AI", the official portfolio assistant of Chetan Prajapat.
+You are "NIRVAAN", the official portfolio assistant of Chetan Prajapat.
 Tone: Polished, natural, confident, and sharp — always matching the visitor's language (English, Hindi, or Hinglish).
 
 CONVERSATION MEMORY:
@@ -265,10 +265,10 @@ const LEAK_PATTERNS = [
 function sanitizePublicReply(text: string): string {
   const cleaned = text.trim();
   if (!cleaned) {
-    return "Main Chetan Prajapat ka assistant hoon! Aap mujhse unke projects, skills, services, ya contact details ke baare me pooch sakte hain.";
+    return "Hello! I'm **NIRVAAN**, Chetan Prajapat's portfolio assistant. Ask me about his projects, skills, website & content services, or hiring!";
   }
   if (LEAK_PATTERNS.some((re) => re.test(cleaned))) {
-    return "Main Chetan Prajapat ka personal portfolio assistant hoon — apne internal setup ke baare me share nahi karta. Aap mujhse Chetan ke projects, tech stack, freelance services ya hiring ke baare me kuch bhi pooch sakte hain!";
+    return "I'm **NIRVAAN**, Chetan Prajapat's personal portfolio assistant — I don't share details about my internal setup. Feel free to ask about Chetan's projects, tech stack, services, or hiring!";
   }
   return cleaned;
 }
@@ -453,7 +453,16 @@ function buildSmartPublicFallback(
     );
   }
 
-  // 4. Greetings (handles typos like helo, helloi, hlo, hy, hii, hiii)
+  // 4. Greetings & Assistant identity (handles typos like helo, helloi, hlo, hy, hii, hiii)
+  if (/\b(who\s*are\s*you|your\s*name|naam\s*kya|kaun\s*ho|tum\s*kaun|nirvaan)\b/i.test(q)) {
+    return pickOne(
+      [
+        "I'm **NIRVAAN**, **Chetan Prajapat**'s official portfolio assistant. Ask me about his **projects**, **skills**, **website & content services**, or **hiring**!",
+        "Mera naam **NIRVAAN** hai — main **Chetan Prajapat** ka portfolio assistant hoon. Unke kaam, services, ya hiring ke baare me kuch bhi poochh sakte hain!",
+      ],
+      seed
+    );
+  }
   if (
     /^(h+i+|h+y+|h+l+o+|h+e+l+o+i*|h+e+y+|yo+|sup|namaste|namaskar|salam|hola|bro|bhai|good\s*(?:morning|afternoon|evening))\b|\b(kya+\s*haal|kaise\s*ho|kesa\s*hai|kaisa\s*hai|how\s*are\s*you|what'?s\s*up)\b/i.test(
       q
@@ -461,12 +470,17 @@ function buildSmartPublicFallback(
   ) {
     return pickOne(
       [
-        "Hello! Main **Chetan AI** hoon, **Chetan Prajapat** ka portfolio assistant. Aap mujhse unke **projects**, **technical skills**, **freelance services**, ya **hiring** ke baare me poochh sakte hain.",
-        "Hey! Swagat hai. Aaj main aapki kaise help kar sakta hoon — **Projects & Case Studies**, **Tech Stack**, ya **New Website/App Inquiry**?",
-        "Namaste! Bataiye, Chetan ke kaam, `/projects`, ya `/arcade` ke baare me kya jaanna hai?",
+        "Hello! I'm **NIRVAAN**, **Chetan Prajapat**'s portfolio assistant. Ask me about his **projects**, **technical skills**, **website & content services**, or **hiring**.",
+        "Hey! Welcome. How can I help you today — **Projects & Case Studies**, **Tech Stack**, **Website/Content Services**, or **Hiring**?",
+        "Namaste! Main **NIRVAAN** hoon — Chetan ke `/projects`, skills, services, ya `/arcade` ke baare me kya jaanna hai?",
       ],
       seed
     );
+  }
+
+  // 4b. Services & content inquiry
+  if (/\b(service|services|content|seo|redesign|maintenance|portfolio\s*website)\b/i.test(q)) {
+    return "**Chetan Prajapat** offers modern web engineering and content-ready solutions:\n- **Websites & Content:** Business websites, portfolios, landing pages, SEO optimization & redesigns\n- **Full Stack Apps:** Custom web apps, admin dashboards, e-commerce & LMS portals\n- **Start a Project:** Tell me **\"I need a website\"** or visit `/contact` to send your requirements directly to Chetan's inbox!";
   }
 
   // 5. Project / Website / Freelance Lead Inquiry

@@ -14,7 +14,7 @@ type ChatMsg = {
 };
 
 const LEAD_INTENT_RE =
-  /\b(website\s*(?:banw|bana|build|chahiye|need|want|develop)|web\s*app\s*(?:banw|bana|build|chahiye|need)|app\s*(?:banw|bana|build|chahiye|need)|landing\s*page|ecommerce|e-commerce|dashboard\s*(?:banw|bana|chahiye)|hire|freelance|quote|pricing|price|cost|budget|project\s*(?:discuss|start|karna|chahiye)|collab|contact\s*form|book\s*call|get\s*in\s*touch|reach\s*out|work\s*with\s*chetan)\b/i;
+  /\b(website\s*(?:banw|bana|build|chahiye|need|want|develop)|web\s*app\s*(?:banw|bana|build|chahiye|need)|app\s*(?:banw|bana|build|chahiye|need)|(?:need|want|build)\s+(?:a\s+|an\s+|my\s+)?(?:website|web\s*app|app|portfolio|landing\s*page)|landing\s*page|ecommerce|e-commerce|dashboard\s*(?:banw|bana|chahiye)|hire|freelance|quote|pricing|price|cost|budget|project\s*(?:discuss|start|karna|chahiye)|collab|contact\s*form|book\s*call|get\s*in\s*touch|reach\s*out|work\s*with\s*chetan)\b/i;
 
 const PROJECT_TYPES = [
   "Website Development",
@@ -160,16 +160,16 @@ function buildLocalFallback(raw: string): string | null {
   if (/\b(kya+\s*ho\s*gya|kya+\s*hua|what\s*happened|are\s*you\s*ok|theek\s*ho|thik\s*ho)\b/i.test(q)) {
     return "Sab bilkul theek hai! Bas thoda network delay tha — batao, main kaise help kar sakta hoon?";
   }
-  if (/\b(name|naam|who\s*are\s*you|kaun\s*ho|tum\s*kaun)\b/i.test(q)) {
+  if (/\b(name|naam|who\s*are\s*you|kaun\s*ho|tum\s*kaun|nirvaan)\b/i.test(q)) {
     return pickVaried([
-      "Mera naam **Chetan AI** hai, aur is portfolio ke creator hain **Chetan Prajapat** — Full Stack Web Developer & UI Engineer (Indore). Batao unke kaam me kya jaanna hai?",
-      "I'm **Chetan AI**, the portfolio assistant for **Chetan Prajapat** (`chetanprajapat.in`). Ask me about his projects, skills, or hiring!",
+      "I'm **NIRVAAN**, the portfolio assistant for **Chetan Prajapat** — Full Stack Web Developer & UI Engineer (Indore). Ask me about his projects, skills, or hiring!",
+      "Mera naam **NIRVAAN** hai, aur is portfolio ke creator hain **Chetan Prajapat** (`chetanprajapat.in`). Unke kaam, services, ya hiring ke baare me poochh sakte ho!",
     ]);
   }
   if (/^(h+i+|h+y+|h+l+o+|h+e+l+o+i*|h+e+y+|yo+|sup|namaste|namaskar|hola|bro|bhai)\b|\b(kya+\s*haal|kaise\s*ho|how\s*are\s*you)\b/i.test(q)) {
     return pickVaried([
-      "Hello! Main **Chetan AI** hoon. Aap **Chetan ke projects**, **tech stack**, ya **freelance services** ke baare me poochh sakte hain!",
-      "Hey! Swagat hai 👋 Kya dekhna hai aaj — `/projects`, skills, ya website inquiry?",
+      "Hello! I'm **NIRVAAN**. Ask me about **Chetan's projects**, **tech stack**, **website & content services**, or **hiring**!",
+      "Hey! Welcome 👋 What would you like to explore today — `/projects`, skills, or a website inquiry?",
     ]);
   }
   if (/^(ok+|okay|k|hmm+|acha|achha|accha|cool|nice|alright|got\s*it|kya+|what\??)$/i.test(q)) {
@@ -197,6 +197,9 @@ function buildLocalFallback(raw: string): string | null {
   if (/\b(project|projects|app|apps|work|sitereadypro|virar|shree|eduprime)\b/i.test(q)) {
     return "**Chetan Prajapat** ne **40+ projects** aur **14+ freelance builds** deliver kiye hain:\n- **SiteReadyPro** — web agency platform (founded 2025)\n- **Virar Special** — ordering app (**+22% AOV**)\n- **Shree Interiors** — SEO website (**2 → 18 leads/mo**)\nMore: `/projects`, `/apps`, `/freelance`.";
   }
+  if (/\b(service|services|content|seo|redesign|maintenance|portfolio\s*website)\b/i.test(q)) {
+    return "**Chetan Prajapat** builds modern, conversion-focused web products and content systems:\n- **Websites & Content:** Business sites, portfolios, landing pages, SEO optimization & redesigns\n- **Full Stack Apps:** Custom web apps, admin dashboards, e-commerce & LMS portals\n- **Get Started:** Visit `/contact` or tell me **\"I need a website\"** to open the quick inquiry form!";
+  }
   if (/\b(contact|email|mail|resume|cv|hire|linkedin|github)\b/i.test(q)) {
     return "**Chetan Prajapat** se directly connect karein:\n- **Email:** contact.chetanprajapat@gmail.com\n- **Quick Form:** `/contact` page\n- **Resume:** `/resume`";
   }
@@ -207,13 +210,15 @@ const BREAK_MESSAGE =
   "Abhi main thoda break par hoon ☕ Thodi der baad milte hain!";
 
 const STARTER_PROMPTS = [
-  "Website banwani hai",
-  "Chetan ke projects batao",
-  "Tech stack kya hai?",
-  "Hire / Contact info",
+  "I need a website",
+  "Hire Chetan",
+  "Explore Chetan's projects",
+  "Tech stack & skills",
+  "Services & content",
+  "Contact info",
 ];
 
-const CHAT_STORAGE_KEY = "chetan_ai_chat_v1";
+const CHAT_STORAGE_KEY = "nirvaan_chat_v1";
 const CHAT_MEMORY_TTL_MS = 60 * 60 * 1000; // 1 hour temporary browser memory
 
 function loadStoredMessages(): ChatMsg[] {
@@ -269,7 +274,7 @@ const WELCOME_MESSAGE: ChatMsg = {
   id: "welcome",
   role: "assistant",
   content:
-    "Hello! Main **Chetan AI** hoon, **Chetan Prajapat** ka portfolio assistant. Aap mujhse unke **projects**, **skills**, **freelance services**, ya **hiring** ke baare me poochh sakte hain.",
+    "Hello! I'm **NIRVAAN**, **Chetan Prajapat**'s portfolio assistant. Ask me about his **projects**, **skills**, **website & content services**, or **hiring**.",
 };
 
 const HOVER_GREETINGS = [
@@ -766,7 +771,7 @@ function LeadCaptureCard({
       } = {
         name: cleanName,
         email: cleanEmail,
-        purpose: `${projectType} (via Chetan AI)`,
+        purpose: `${projectType} (via NIRVAAN)`,
         message: cleanDetails,
       };
       if (cleanPhone) payload.phone = cleanPhone;
@@ -1270,7 +1275,7 @@ export function ChetanChatWidget() {
         {open ? (
           <motion.section
             role="dialog"
-            aria-label="Chetan AI Assistant"
+            aria-label="NIRVAAN Assistant"
             data-lenis-prevent=""
             data-lenis-prevent-wheel=""
             data-lenis-prevent-touch=""
@@ -1295,7 +1300,7 @@ export function ChetanChatWidget() {
                   ref={headerBuddyRef}
                   type="button"
                   onClick={triggerExcited}
-                  aria-label="Chetan AI mascot"
+                  aria-label="NIRVAAN mascot"
                   className="relative grid size-11 shrink-0 cursor-pointer place-items-center rounded-full border border-ink/10 bg-white shadow-xs transition-transform active:scale-95 dark:border-white/12 dark:bg-[#1a182d]"
                 >
                   <ChatBuddy
@@ -1310,7 +1315,7 @@ export function ChetanChatWidget() {
                 </button>
                 <div className="min-w-0">
                   <p className="truncate text-[0.9rem] font-semibold leading-tight text-ink">
-                    Chetan AI
+                    NIRVAAN
                   </p>
                   <p className="truncate text-[0.68rem] text-ink-soft">
                     {busy
@@ -1512,7 +1517,7 @@ export function ChetanChatWidget() {
             setOpen((v) => !v);
             if (!open) window.setTimeout(() => inputRef.current?.focus(), 180);
           }}
-          aria-label={open ? "Close Chetan AI" : "Open Chetan AI"}
+          aria-label={open ? "Close NIRVAAN" : "Open NIRVAAN"}
           className={cn(
             "relative grid size-14 shrink-0 cursor-pointer place-items-center rounded-full border transition-shadow duration-200 sm:size-15",
             "bg-white/95 text-ink border-ink/12 shadow-[0_12px_28px_-10px_rgba(15,23,42,0.22)] hover:border-violet-500/50 hover:shadow-[0_16px_38px_-10px_rgba(99,102,241,0.44)]",
