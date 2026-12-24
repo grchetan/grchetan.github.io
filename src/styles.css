@@ -373,34 +373,44 @@
   align-items: center;
   gap: 0.5rem;
   border-radius: 999px;
-  background: linear-gradient(
-    100deg,
-    var(--chrome-2),
-    var(--chrome-1) 55%,
-    var(--chrome-3)
-  );
-  color: oklch(0.17 0.04 285);
+  background: var(--color-ink);
+  color: var(--color-paper);
+  border: 1px solid var(--color-ink);
   font-family: var(--font-mono);
-  font-size: 0.6rem;
+  font-size: 0.62rem;
+  font-weight: 500;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  padding: 0.7rem 1.1rem;
-  box-shadow: 0 18px 40px -20px
-    color-mix(in oklab, var(--chrome-2) 80%, transparent);
+  padding: 0.72rem 1.2rem;
+  box-shadow: 0 8px 22px -12px rgba(0, 0, 0, 0.45);
   transition:
-    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.35s ease;
+    transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.25s ease,
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    opacity 0.25s ease;
   @media (min-width: 640px) {
     font-size: 0.6875rem;
     letter-spacing: 0.2em;
-    padding: 0.95rem 1.6rem;
+    padding: 0.92rem 1.65rem;
     gap: 0.6rem;
   }
   &:hover {
-    transform: translateY(-3px) scale(1.02);
-    box-shadow: 0 26px 54px -18px
-      color-mix(in oklab, var(--chrome-2) 90%, transparent);
+    transform: translateY(-2px);
+    opacity: 0.9;
+    box-shadow: 0 14px 28px -12px rgba(0, 0, 0, 0.55);
   }
+  &:active {
+    transform: translateY(0) scale(0.98);
+  }
+}
+
+.dark .press-btn {
+  box-shadow: 0 8px 24px -12px rgba(255, 255, 255, 0.28);
+}
+
+.dark .press-btn:hover {
+  box-shadow: 0 14px 30px -12px rgba(255, 255, 255, 0.38);
 }
 
 @utility press-btn-outline {
@@ -736,10 +746,18 @@
 }
 
 .admin-shell .press-btn {
+  background: var(--chrome-2);
+  border-color: var(--chrome-2);
   color: oklch(0.995 0.004 290);
   border-radius: 0.75rem;
   padding: 0.68rem 1.25rem;
-  box-shadow: 0 10px 22px -12px
+  box-shadow: 0 8px 18px -10px
+    color-mix(in oklab, var(--chrome-2) 55%, transparent);
+}
+
+.admin-shell .press-btn:hover {
+  opacity: 0.94;
+  box-shadow: 0 12px 24px -10px
     color-mix(in oklab, var(--chrome-2) 65%, transparent);
 }
 
