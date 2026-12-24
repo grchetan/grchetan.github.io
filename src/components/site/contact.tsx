@@ -18,6 +18,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { RegMark, Rule, Section, SectionHeading } from "@/components/site/primitives";
+import { ContactBuddy, type ContactBuddyField } from "@/components/site/contact-buddy";
 import { profile } from "@/data/portfolio";
 import { submitMessage } from "@/lib/content";
 import RippleButton from "@/components/mage-ui/button/ripple-button";
@@ -90,6 +91,20 @@ export function Contact() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
   const [purpose, setPurpose] = useState("");
+  const [activeField, setActiveField] = useState<ContactBuddyField>(null);
+  const [activeEl, setActiveEl] = useState<HTMLElement | null>(null);
+  const [typingTick, setTypingTick] = useState(0);
+  const [celebrating, setCelebrating] = useState(false);
+
+  const trackField = (field: ContactBuddyField) => (e: React.FocusEvent<HTMLElement>) => {
+    setActiveField(field);
+    setActiveEl(e.currentTarget);
+  };
+  const clearField = () => {
+    setActiveField(null);
+    setActiveEl(null);
+  };
+  const bumpTyping = () => setTypingTick((t) => t + 1);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -139,6 +154,10 @@ export function Contact() {
     ]);
 
     setPurpose("");
+    setActiveField(null);
+    setActiveEl(null);
+    setCelebrating(true);
+    window.setTimeout(() => setCelebrating(false), 2600);
     formEl.reset();
 
     if (stored) {
@@ -219,8 +238,15 @@ export function Contact() {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, margin: "-60px" }}
           transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-          className="plate-tint relative p-6 sm:p-9 lg:col-span-7 lg:-mr-6"
+          className="plate-tint relative mt-14 p-6 pt-8 sm:mt-16 sm:p-9 lg:col-span-7 lg:-mr-6 lg:mt-4"
         >
+          <ContactBuddy
+            activeEl={activeEl}
+            activeField={activeField}
+            typingTick={typingTick}
+            sending={sending}
+            celebrating={celebrating}
+          />
           <RegMark className="absolute right-5 top-5" />
           <span className="label">Contact Form</span>
           <Rule className="mt-3" />
@@ -230,7 +256,16 @@ export function Contact() {
               <label htmlFor="name" className="label">
                 Name
               </label>
-              <input id="name" name="name" maxLength={100} placeholder="Your full name" className={field} />
+              <input
+                id="name"
+                name="name"
+                maxLength={100}
+                placeholder="Your full name"
+                onFocus={trackField("name")}
+                onBlur={clearField}
+                onChange={bumpTyping}
+                className={field}
+              />
               {errors["name"] ? <p className="caption mt-2 text-destructive">{errors["name"]}</p> : null}
             </div>
             <div>
@@ -243,6 +278,9 @@ export function Contact() {
                 type="email"
                 maxLength={255}
                 placeholder="you@company.com"
+                onFocus={trackField("email")}
+                onBlur={clearField}
+                onChange={bumpTyping}
                 className={field}
               />
               {errors["email"] ? <p className="caption mt-2 text-destructive">{errors["email"]}</p> : null}
@@ -253,7 +291,16 @@ export function Contact() {
             <label htmlFor="phone" className="label">
               Phone (optional)
             </label>
-            <input id="phone" name="phone" maxLength={30} placeholder="+91 00000 00000" className={field} />
+            <input
+              id="phone"
+              name="phone"
+              maxLength={30}
+              placeholder="+91 00000 00000"
+              onFocus={trackField("phone")}
+              onBlur={clearField}
+              onChange={bumpTyping}
+              className={field}
+            />
           </div>
 
           <div className="mt-7 grid gap-7 sm:grid-cols-2">
@@ -265,7 +312,12 @@ export function Contact() {
                   <button
                     key={p}
                     type="button"
-                    onClick={() => setPurpose(p)}
+                    onClick={(e) => {
+                      setPurpose(p);
+                      setActiveField("purpose");
+                      setActiveEl(e.currentTarget);
+                      bumpTyping();
+                    }}
                     aria-pressed={purpose === p}
                     className={`rounded-full border px-3.5 py-2 font-mono text-[0.66rem] uppercase tracking-[0.16em] transition-colors ${
                       purpose === p
@@ -288,6 +340,9 @@ export function Contact() {
                 name="budget"
                 maxLength={60}
                 placeholder="e.g. ₹25,000 / $300 / unpaid"
+                onFocus={trackField("budget")}
+                onBlur={clearField}
+                onChange={bumpTyping}
                 className={field}
               />
             </div>
@@ -303,6 +358,9 @@ export function Contact() {
               rows={5}
               maxLength={1000}
               placeholder="Tell me about your project, timeline, or requirements..."
+              onFocus={trackField("message")}
+              onBlur={clearField}
+              onChange={bumpTyping}
               className={`${field} resize-none`}
             />
             {errors["message"] ? (
