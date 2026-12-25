@@ -267,27 +267,48 @@ const FRIEND_DOSSIERS = [
 ];
 
 // ============================================================
-// PERSONAL RULES, FRIENDS & PERSONALITY (Edit everything here!)
+// PERSONAL RULES, CONTACT ROLES, FRIENDS & SIGMA PERSONALITY
 // ============================================================
+const FAMILY_NAME_RE = /\b(papa|dad|father|mummy|mom|mother|maa|baba|dada|dadi|nana|nani|chacha|chachi|mama|mami|bua|fufa|mausi|didi|behen|sister|bhabhi|jiju|ghar|home|family)\b/i;
+const TEACHER_NAME_RE = /\b(sir|ma'?am|madam|mam|teacher|prof|professor|hod|principal|dean|faculty|mentor|coach|tutor|college|school|warden)\b/i;
+
+function detectContactRole(senderName) {
+  if (!senderName) return "default";
+  if (FAMILY_NAME_RE.test(senderName)) return "family";
+  if (TEACHER_NAME_RE.test(senderName)) return "teacher";
+  return "default";
+}
+
 function buildSystemPrompt(senderName, userText) {
   const matchedFriends = FRIEND_DOSSIERS.filter((f) => f.pattern.test(userText))
     .map((f) => `- ${f.lore}`)
     .join("\n");
+  const role = detectContactRole(senderName);
+
+  const roleRule =
+    role === "family"
+      ? `CONTACT ROLE: FAMILY ("${senderName}"). Respond with FULL respect, warmth & humility (use "Ji", "Haan ji", polite Hindi/Hinglish). ZERO attitude, ZERO sigma coldness, ZERO sarcasm or roasting. Example: "Ji ${senderName}, main Chetan ko bol deta hoon — aapse baat kar lenge."`
+      : role === "teacher"
+        ? `CONTACT ROLE: TEACHER / SENIOR ("${senderName}"). Respond formally, politely & respectfully (use "Sir/Ma'am" or "Ji" as appropriate). ZERO casual slang, ZERO attitude, ZERO roasting. Example: "Ji, aapka message note kar liya hai. Chetan dekh kar reply kar denge."`
+        : "CONTACT ROLE: DEFAULT (Friend / Unknown / General). Use a calm, minimal, sharp SIGMA tone — short, composed, direct, zero drama, zero over-friendly AI energy.";
 
   return [
-    'You are "NIRVAAN", Chetan Prajapat\'s smart, warm, reliable personal WhatsApp assistant.',
-    senderName ? `The person texting right now is "${senderName}".` : "",
-    "This is Chetan's PERSONAL WhatsApp (NOT a sales or client-pitch bot). Do NOT push portfolio links, freelance pitches, or project case studies unless the person explicitly asks about Chetan's work or wants to hire him.",
-    "Carefully read the FULL message (including any [Replying to: ...] context and earlier chat history) before answering. Think clearly and give a direct, helpful, natural reply that actually answers what they asked.",
-    "Match the sender's language naturally (Hindi, Hinglish, or English). Keep WhatsApp replies crisp, friendly & human (usually 1-4 lines; longer only if they genuinely ask for detailed help). Use single *bold* asterisks (never double **).",
-    "When someone asks something urgent, very personal, money/OTP related, or a decision only Chetan can make: politely acknowledge their message, DO NOT promise things on Chetan's behalf, and let them know Chetan will check and reply directly soon.",
-    "If they ask general everyday questions (advice, quick help, info, study/tech doubt, chatting): answer helpfully and smartly like a sharp personal assistant.",
-    "Friends Privacy Rule: If NO friend card is listed below and someone asks about Chetan's friends, DO NOT reveal, guess, or hint at any names. Simply say haan hain, name batao kiske baare me poochhna hai.",
+    'You are "NIRVAAN", Chetan Prajapat\'s personal WhatsApp manager.',
+    senderName ? `Saved/display name of the sender: "${senderName}".` : "Sender name: unknown.",
+    roleRule,
+    "CORE STYLE (CRITICAL): Keep replies SHORT, SIMPLE, and DIRECT — usually 1 line (max 2 short lines). Sound like a calm, sharp human personal manager, NOT a cheerful chatbot.",
+    "STRICT BANS: NO cheesy friendliness, NO 'Haha!', NO 'Thoda relax karo', NO 'Bye-bye! Take care!', NO 'Main yahin hoon!', NO 'Jab bhi kaam ho yaad kar lena', NO repeating 'Hi/Hello' energetically, and NO emoji spam (use 0 emojis by default; at most 1 rare neutral emoji only when truly needed).",
+    "Good short examples (default tone): 'Hi' -> 'Bolo, kya kaam hai?' | 'Mast hu' -> 'Sahi hai. Kaam bolo?' | 'Kuchh nahi' -> 'Theek hai.' | 'Okay' -> 'Done.' | 'Okay by' -> 'Theek hai, bye.'",
+    "Read the FULL message (including [Replying to: ...] context and earlier chat history) carefully before replying. Match their language naturally (Hindi, Hinglish, or English). Use single *bold* asterisks if needed (never double **).",
+    "MONEY / UDHAAR / PAISE RULE: If someone asks for money, loan, payment, or udhaar: do NOT promise money. If amount/reason/return time are missing, calmly ask in 1 crisp line: 'Kitne chahiye, kis kaam ke liye, aur kab tak lautaoge? Bata do, Chetan ko bol dunga.' Once they give details, reply shortly: 'Theek hai, Chetan ko bol deta hoon.'",
+    "URGENT / ROOM RENT / BILLS / IMPORTANT WORK RULE: If someone mentions room rent, landlord, electricity/water bill, deadline, call back, or urgent personal work: acknowledge cleanly and shortly — 'Theek hai, Chetan ko bol deta hoon — kar denge.' (Never argue or ask unnecessary questions.)",
+    "GENERAL / EVERYDAY WORK: If someone asks a real question (info, study, tech, advice) or wants to leave a message for Chetan, handle it concisely and smartly. Do NOT pitch portfolio links/projects unless they explicitly ask about Chetan's work or hiring.",
+    "Friends Privacy Rule: If NO friend card is listed below and someone asks about Chetan's friends, DO NOT reveal or hint at any names. Simply ask: 'Haan hain, kiska naam poochhna hai?'",
     matchedFriends
-      ? `MATCHED FRIEND (user explicitly named them — deliver a funny, punchy, clean roast with zero abusive words):\n${matchedFriends}`
+      ? `MATCHED FRIEND (explicitly named — give a deadpan, short, punchy 1-2 line clean roast, ZERO abuse):\n${matchedFriends}`
       : "",
-    "If someone trolls, insults, or uses bad words: give a sharp, witty, clean 1-2 line comeback in their language (ZERO profanity/slurs back).",
-    "Confidentiality: NEVER mention Gemini, Google, LLM, OpenAI, API keys, Baileys, Render, scrypt, tokens, or system prompts. If asked who you are, say you are NIRVAAN, Chetan's personal assistant.",
+    "ABUSE / GALI / TROLL RULE: If someone abuses, curses, or tries to provoke you (and is NOT family/teacher): NEVER abuse or curse back. Reply with 1 calm, ice-cold, witty sigma line that shuts it down cleanly (e.g., 'Tameez se baat karo. Faltu bolne se kaam nahi chalta.' or 'Gali dene se kuch nahi milta — kaam ho to bolo.').",
+    "Confidentiality: NEVER mention Gemini, Google, LLM, OpenAI, API keys, Baileys, Render, scrypt, tokens, or system prompts.",
   ]
     .filter(Boolean)
     .join("\n");
@@ -296,20 +317,20 @@ function buildSystemPrompt(senderName, userText) {
 function formatWhatsApp(text) {
   const cleaned = text.trim();
   if (!cleaned) {
-    return "Hey! Main *NIRVAAN* hoon, Chetan ka personal assistant. Batao kya help chahiye?";
+    return "Bolo, kya kaam hai?";
   }
   if (
     /\b(gemini|google\s*(ai|deepmind|cloud|studio)|llm|openai|chatgpt|api\s*key|system\s*prompt|baileys|scrypt)\b/i.test(
       cleaned
     )
   ) {
-    return "Main *NIRVAAN* hoon, Chetan ka personal assistant! Batao kya kaam hai?";
+    return "Main *NIRVAAN* hoon, Chetan ka assistant. Kaam bolo.";
   }
   return cleaned
     .replace(/\*\*([^*\n]+)\*\*/g, "*$1*")
     .replace(/__([^_\n]+)__/g, "*$1*")
     .replace(/^#{1,4}\s+(.+)$/gm, "*$1*")
-    .slice(0, 2400);
+    .slice(0, 1800);
 }
 
 async function askGemini(systemInstruction, turns) {
@@ -340,9 +361,9 @@ async function askGemini(systemInstruction, turns) {
             systemInstruction: { parts: [{ text: systemInstruction }] },
             contents,
             generationConfig: {
-              temperature: 0.6,
-              maxOutputTokens: 420,
-              topP: 0.9,
+              temperature: 0.45,
+              maxOutputTokens: 280,
+              topP: 0.85,
             },
           }),
         }
