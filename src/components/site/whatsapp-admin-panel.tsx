@@ -322,10 +322,12 @@ export function WhatsAppAdminPanel() {
         return;
       }
       if (data.config) {
-        setConfig({
+        const nextCfg: BotConfig = {
           ...data.config,
           ownerStatus: typeof data.config.ownerStatus === "string" ? data.config.ownerStatus : "",
-        });
+        };
+        setConfig(nextCfg);
+        setStatus((prev) => (prev ? { ...prev, config: nextCfg } : null));
       }
       toast.success("WhatsApp bot settings saved live!");
     } catch {
@@ -791,19 +793,36 @@ export function WhatsAppAdminPanel() {
               </div>
             </div>
 
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => void saveConfig()}
-              className="press-btn w-full justify-center"
-            >
-              {saving ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <CheckCircle2 className="size-4" />
-              )}
-              Save Settings Live (No Restart)
-            </button>
+            {(() => {
+              const savedCfg = status.config;
+              const isDirty =
+                config.enabled !== savedCfg.enabled ||
+                config.botMode !== savedCfg.botMode ||
+                config.triggerPrefix !== savedCfg.triggerPrefix ||
+                (config.ownerStatus || "") !== (savedCfg.ownerStatus || "") ||
+                JSON.stringify(config.allowedNumbers) !== JSON.stringify(savedCfg.allowedNumbers) ||
+                JSON.stringify(config.ignoredNumbers) !== JSON.stringify(savedCfg.ignoredNumbers);
+              return (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void saveConfig()}
+                  className={cn(
+                    "press-btn w-full justify-center",
+                    isDirty && "!bg-amber-600 hover:!bg-amber-700 !text-white",
+                  )}
+                >
+                  {saving ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="size-4" />
+                  )}
+                  {isDirty
+                    ? "Save Unsaved Changes Live"
+                    : "All Settings Saved Live"}
+                </button>
+              );
+            })()}
           </div>
         </div>
       ) : null}
