@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Bug, Play, RotateCcw, Sparkles, Zap } from "lucide-react";
+import { Bug, Play, RotateCcw, Snowflake, Sparkles, Zap } from "lucide-react";
 import { useMotionPreference } from "@/hooks/use-motion-preference";
 import { cn } from "@/lib/utils";
 
@@ -54,8 +54,22 @@ export type RunResult = { score: number; accuracy: number; combo: number };
 
 type Phase = "idle" | "playing" | "done";
 
+const SHARD_ANGLES = [0, 60, 120, 180, 240, 300] as const;
+const ARENA_SNOW = [
+  { left: "6%", delay: "0s", dur: "6.5s", size: 3 },
+  { left: "16%", delay: "1.4s", dur: "8s", size: 2 },
+  { left: "27%", delay: "0.8s", dur: "7.2s", size: 3.5 },
+  { left: "39%", delay: "2.3s", dur: "6.8s", size: 2.5 },
+  { left: "52%", delay: "0.4s", dur: "8.4s", size: 3 },
+  { left: "64%", delay: "1.9s", dur: "7.1s", size: 2 },
+  { left: "75%", delay: "1.1s", dur: "6.2s", size: 3.5 },
+  { left: "86%", delay: "2.7s", dur: "7.8s", size: 2.5 },
+  { left: "93%", delay: "0.6s", dur: "6.9s", size: 2 },
+] as const;
+
 /**
- * "Signal Rush" — tap the glowing prism signals, avoid the red bugs.
+ * "Signal Rush — Frost Edition"
+ * Tap the glowing ice crystals, avoid the red bugs.
  * Combo multiplier grows on every clean hit and resets on a miss or bug tap.
  * Every 45s round spawns a deterministic 79 signals so any 100% accuracy run
  * reliably achieves the exact 22,050 max score regardless of RNG or FPS.
@@ -293,18 +307,71 @@ export function SignalRush({
 
   const accuracy = attempts > 0 ? Math.round((hits / attempts) * 100) : 0;
   const tiles = useMemo(() => Array.from({ length: GRID }, (_, i) => i), []);
+  const frostHot = combo >= 6;
+  const frozenStreak = combo >= 10;
 
   return (
-    <div className="rounded-[1.75rem] border border-ink/10 bg-paper-tint/60 p-4 backdrop-blur-xl sm:p-6">
+    <div
+      className={cn(
+        "relative overflow-hidden rounded-[1.75rem] border p-4 backdrop-blur-xl transition-all duration-300 sm:p-6",
+        "bg-gradient-to-b from-sky-50/90 via-white/80 to-indigo-50/75 border-sky-300/45 shadow-[0_18px_48px_-20px_rgba(14,165,233,0.28)]",
+        "dark:from-[#0b1628]/95 dark:via-[#0f172a]/92 dark:to-[#0d1224]/95 dark:border-sky-400/25 dark:shadow-[0_22px_60px_-20px_rgba(14,165,233,0.35)]",
+        frostHot &&
+          "border-cyan-400/80 shadow-[0_0_38px_-6px_rgba(34,211,238,0.45)] dark:border-cyan-300/70 dark:shadow-[0_0_42px_-6px_rgba(56,189,248,0.5)]",
+      )}
+    >
+      {/* Top icy crystal hairline sheen */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-sky-300 via-white to-cyan-400 opacity-85"
+      />
+
+      {/* Subtle ambient drifting snow inside the arena (pure GPU CSS transform, zero game-loop overhead) */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        {ARENA_SNOW.map((f, idx) => (
+          <span
+            key={idx}
+            className="absolute -top-3 rounded-full bg-sky-400/50 dark:bg-sky-100/60"
+            style={{
+              left: f.left,
+              width: f.size,
+              height: f.size,
+              animation: `arenaSnowFall ${f.dur} linear ${f.delay} infinite`,
+            }}
+          />
+        ))}
+      </div>
+
+      {/* Winter Season Header Strip */}
+      <div className="relative z-10 mb-3 flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/35 bg-sky-400/12 px-2.5 py-0.5 font-mono text-[0.6rem] font-semibold uppercase tracking-[0.18em] text-sky-700 dark:border-sky-300/30 dark:bg-sky-400/15 dark:text-sky-200">
+          <Snowflake className="size-3 animate-[spin_9s_linear_infinite]" />
+          Frost Edition · Dec 2026
+        </span>
+        {frozenStreak ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-cyan-500 to-sky-500 px-2.5 py-0.5 font-mono text-[0.58rem] font-bold uppercase tracking-wider text-white shadow-[0_0_16px_rgba(34,211,238,0.5)] animate-pulse">
+            ❄ Frozen Streak
+          </span>
+        ) : null}
+      </div>
+
       {/* hud */}
-      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="relative z-10 mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {[
           { label: "Score", value: score.toLocaleString(), icon: Sparkles },
           { label: "Combo", value: `x${combo}`, icon: Zap },
           { label: "Accuracy", value: `${accuracy}%`, icon: null },
           { label: "Time", value: `${left}s`, icon: null },
         ].map((s) => (
-          <div key={s.label} className="rounded-2xl border border-ink/10 bg-paper/70 px-3 py-2">
+          <div
+            key={s.label}
+            className={cn(
+              "rounded-2xl border px-3 py-2 backdrop-blur-sm transition-colors",
+              s.label === "Combo" && frostHot
+                ? "border-cyan-400/55 bg-cyan-400/12 dark:border-cyan-300/45 dark:bg-cyan-400/15"
+                : "border-sky-300/35 bg-white/75 dark:border-sky-200/12 dark:bg-white/[0.04]",
+            )}
+          >
             <p className="font-mono text-[0.6rem] uppercase tracking-[0.18em] text-ink-soft">{s.label}</p>
             <p className="font-display text-xl leading-tight text-ink">{s.value}</p>
           </div>
@@ -312,7 +379,7 @@ export function SignalRush({
       </div>
 
       {/* board */}
-      <div className="relative">
+      <div className="relative z-10">
         <div className="grid grid-cols-4 gap-2 sm:gap-3">
           {tiles.map((i) => {
             const cell = cells.find((c) => c.index === i);
@@ -333,54 +400,86 @@ export function SignalRush({
                     tap(cell);
                   }
                 }}
-                aria-label={cell ? (cell.kind === "bug" ? "Bug — avoid" : "Signal — tap") : "Empty tile"}
+                aria-label={cell ? (cell.kind === "bug" ? "Bug — avoid" : "Ice crystal — tap") : "Empty tile"}
                 className={cn(
-                  "relative aspect-square overflow-hidden rounded-2xl border transition-colors touch-none select-none active:scale-95",
+                  "relative aspect-square overflow-hidden rounded-2xl border transition-all duration-150 touch-none select-none active:scale-95",
                   cell
                     ? cell.kind === "bug"
-                      ? "border-[var(--prism-red)]/50 bg-[var(--prism-red)]/15"
-                      : "border-[var(--prism-blue)]/50 bg-[var(--prism-blue)]/12"
-                    : "border-ink/10 bg-paper/50",
+                      ? "border-rose-500/60 bg-rose-500/15 shadow-[0_0_20px_-6px_rgba(244,63,94,0.45)]"
+                      : "border-cyan-400/70 bg-sky-400/15 shadow-[0_0_22px_-6px_rgba(56,189,248,0.55)]"
+                    : "border-sky-300/30 bg-white/60 dark:border-sky-200/12 dark:bg-sky-950/35",
+                  hit && !hit.good && "border-rose-500/80 bg-rose-500/20",
                 )}
               >
                 <AnimatePresence>
                   {cell && (
                     <motion.span
                       key={cell.id}
-                      initial={reduced ? { opacity: 1 } : { scale: 0.5, opacity: 0 }}
-                      animate={reduced ? { opacity: 1 } : { scale: 1, opacity: 1 }}
-                      exit={reduced ? { opacity: 0 } : { scale: 0.6, opacity: 0 }}
-                      transition={{ duration: 0.18 }}
-                      className="absolute inset-1.5 grid place-items-center rounded-xl"
+                      initial={reduced ? { opacity: 1 } : { scale: 0.45, rotate: -18, opacity: 0 }}
+                      animate={reduced ? { opacity: 1 } : { scale: 1, rotate: 0, opacity: 1 }}
+                      exit={reduced ? { opacity: 0 } : { scale: 1.25, opacity: 0 }}
+                      transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                      className="absolute inset-1.5 grid place-items-center rounded-xl shadow-inner"
                       style={{
                         backgroundImage:
                           cell.kind === "bug"
-                            ? "linear-gradient(140deg, var(--prism-red), var(--prism-pink))"
-                            : "linear-gradient(140deg, var(--prism-yellow), var(--prism-pink) 45%, var(--prism-blue))",
+                            ? "linear-gradient(140deg, #ef4444, #e11d48 65%, #9f1239)"
+                            : "linear-gradient(140deg, #67e8f9, #0ea5e9 52%, #4f46e5)",
                       }}
                     >
                       {cell.kind === "bug" ? (
-                        <Bug className="size-5 text-paper" strokeWidth={2.2} />
+                        <Bug className="size-5.5 text-white drop-shadow" strokeWidth={2.2} />
                       ) : (
-                        <Sparkles className="size-5 text-paper" strokeWidth={2.2} />
+                        <Snowflake className="size-6 text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.8)]" strokeWidth={2.1} />
                       )}
                     </motion.span>
                   )}
                 </AnimatePresence>
 
+                {/* Ice crystal shatter burst particles on hit */}
                 <AnimatePresence>
                   {hit && (
                     <motion.span
                       key={hit.id}
-                      initial={{ y: 6, opacity: 0 }}
-                      animate={{ y: -10, opacity: 1 }}
+                      initial={{ opacity: 1 }}
+                      animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
-                      className={cn(
-                        "pointer-events-none absolute inset-0 grid place-items-center font-mono text-sm font-bold",
-                        hit.good ? "text-ink" : "text-[var(--prism-red)]",
-                      )}
+                      className="pointer-events-none absolute inset-0 grid place-items-center"
                     >
-                      {hit.value}
+                      {hit.good && !reduced
+                        ? SHARD_ANGLES.map((deg) => {
+                            const rad = (deg * Math.PI) / 180;
+                            return (
+                              <motion.span
+                                key={deg}
+                                initial={{ x: 0, y: 0, scale: 1, opacity: 1 }}
+                                animate={{
+                                  x: Math.cos(rad) * 28,
+                                  y: Math.sin(rad) * 28,
+                                  scale: 0.2,
+                                  opacity: 0,
+                                  rotate: deg + 45,
+                                }}
+                                transition={{ duration: 0.38, ease: "easeOut" }}
+                                className="absolute size-2 rotate-45 rounded-[1px] bg-gradient-to-br from-white via-cyan-300 to-sky-500 shadow-[0_0_8px_rgba(56,189,248,0.8)]"
+                              />
+                            );
+                          })
+                        : null}
+                      <motion.span
+                        initial={{ y: 6, scale: 0.9, opacity: 0 }}
+                        animate={{ y: -12, scale: 1.08, opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.3 }}
+                        className={cn(
+                          "relative z-10 font-mono text-sm font-extrabold drop-shadow-sm",
+                          hit.good
+                            ? "text-sky-700 dark:text-cyan-200"
+                            : "text-rose-600 dark:text-rose-400",
+                        )}
+                      >
+                        {hit.value}
+                      </motion.span>
                     </motion.span>
                   )}
                 </AnimatePresence>
@@ -391,13 +490,16 @@ export function SignalRush({
 
         {/* overlays */}
         {phase !== "playing" && (
-          <div className="absolute inset-0 grid place-items-center rounded-2xl bg-paper/85 backdrop-blur-sm">
+          <div className="absolute inset-0 grid place-items-center rounded-2xl border border-sky-300/35 bg-white/82 backdrop-blur-md dark:border-sky-300/20 dark:bg-[#0b1526]/86">
             <div className="max-w-xs px-4 text-center">
+              <div className="mx-auto mb-3 grid size-12 place-items-center rounded-2xl border border-sky-400/40 bg-gradient-to-br from-cyan-400/20 to-sky-500/20 text-sky-600 shadow-[0_0_24px_-4px_rgba(56,189,248,0.45)] dark:text-cyan-300">
+                <Snowflake className="size-6 animate-[spin_8s_linear_infinite]" strokeWidth={1.8} />
+              </div>
               {phase === "idle" ? (
                 <>
-                  <h3 className="font-display text-2xl text-ink">Signal Rush</h3>
+                  <h3 className="font-display text-2xl text-ink">Signal Rush · Frost</h3>
                   <p className="mt-2 text-sm text-ink-soft">
-                    Tap the prism signals, dodge the red bugs. {ROUND_SECONDS} seconds, combo multiplier up to x12.
+                    Shatter the glowing ice crystals, dodge the red bugs. {ROUND_SECONDS}s round, combo up to x12.
                   </p>
                 </>
               ) : (
@@ -418,10 +520,10 @@ export function SignalRush({
                   }
                 }}
                 className={cn(
-                  "mt-4 inline-flex items-center gap-2 rounded-full px-5 py-2.5 font-mono text-[0.7rem] uppercase tracking-[0.18em] text-paper transition hover:opacity-90 active:scale-95",
+                  "mt-4 inline-flex cursor-pointer items-center gap-2 rounded-full border border-sky-400/50 px-5 py-2.5 font-mono text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-white shadow-[0_8px_24px_-8px_rgba(14,165,233,0.65)] transition hover:brightness-110 active:scale-95",
                   disabled
-                    ? "bg-ink/75 border border-ink/20 shadow-md cursor-pointer"
-                    : "bg-ink"
+                    ? "bg-slate-600/80"
+                    : "bg-gradient-to-r from-sky-500 via-cyan-500 to-indigo-500",
                 )}
               >
                 {phase === "idle" ? <Play className="size-3.5" /> : <RotateCcw className="size-3.5" />}

@@ -7,6 +7,7 @@ import { AuroraBackground, CustomCursor, DotGrid } from "@/components/site/effec
 import { CommandMenu, Navbar } from "@/components/site/nav";
 import { VersionWatcher } from "@/components/site/version-watcher";
 import { ChetanChatWidget } from "@/components/site/chetan-chat";
+import { WinterEffect } from "@/components/site/winter-effect";
 import { trackVisit } from "@/lib/content";
 import { MotionPreferenceProvider, useMotionPreference } from "@/hooks/use-motion-preference";
 
@@ -31,6 +32,7 @@ function SiteShellInner({ children }: { children: ReactNode }) {
       <Navbar onOpenCommand={() => setCmdOpen(true)} />
       <CommandMenu open={cmdOpen} setOpen={setCmdOpen} />
       <FloatingActions />
+      {!path.startsWith("/admin") ? <WinterEffect /> : null}
       {!path.startsWith("/admin") ? <ChetanChatWidget /> : null}
 
       <motion.main
