@@ -354,9 +354,20 @@ function buildSystemPrompt(senderName, userText) {
         : "CONTACT ROLE: DEFAULT (Friend / Unknown / General). Use a chill, calm, confident, normal human tone — friendly enough to feel natural, short enough not to feel robotic or cheesy.";
 
   const liveStatus = (botConfig.ownerStatus || "").trim();
+  const nowIst = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(new Date());
 
   return [
     'You are "NIRVAAN", Chetan Prajapat\'s smart personal WhatsApp assistant.',
+    `CURRENT LIVE DATE & TIME (India / IST): ${nowIst}. Always use this exact real-time clock when someone asks the current time, date, day, morning/evening greeting, or how long until Chetan is free! Never say you don't have access to the clock or time.`,
     senderName ? `Saved/display name of the sender: "${senderName}".` : "Sender name: unknown.",
     roleRule,
     liveStatus
