@@ -338,8 +338,68 @@ const FRIEND_DOSSIERS = [
 // ============================================================
 // PERSONAL RULES, CONTACT ROLES, FRIENDS & SIGMA PERSONALITY
 // ============================================================
-const FAMILY_NAME_RE = /\b(papa|dad|father|mummy|mom|mother|maa|baba|dada|dadi|nana|nani|chacha|chachi|mama|mami|bua|fufa|mausi|didi|behen|sister|bhabhi|jiju|ghar|home|family)\b/i;
-const TEACHER_NAME_RE = /\b(sir|ma'?am|madam|mam|teacher|prof|professor|hod|principal|dean|faculty|mentor|coach|tutor|college|school|warden)\b/i;
+// Match both spaced ("Priya Maam") and glued ("PriyaMaam", "VermaSir") contact names!
+const FAMILY_NAME_RE = /(?:^|[\s._-])(papa|dad|father|mummy|mom|mother|maa|baba|dada|dadi|nana|nani|chacha|chachi|mama|mami|bua|fufa|mausi|didi|behen|sister|bhabhi|jiju|ghar|home|family)\b|(papa|mummy|mom|dad|didi|maa)$/i;
+const TEACHER_NAME_RE = /(?:^|[\s._-])(sir|ma'?am|madam|mam|teacher|prof|professor|hod|principal|dean|faculty|mentor|coach|tutor|college|collage|school|warden|miss|mr|ms|dr)\b|(sir|ma'?am|madam|mam|prof|hod|teacher)$/i;
+
+const spamTracker = new Map(); // jid -> { times: number[], lastText: string, repeatCount: number, warnedAt: number, mutedUntil: number }
+const SPAM_WINDOW_MS = 20_000;
+const SPAM_WARN_COUNT = 4;
+const SPAM_REPEAT_WARN = 3;
+const SPAM_MUTE_MS = 60_000;
+
+function looksEnglish(text) {
+  if (!text) return false;
+  const hinglishHints = /\b(hai|hain|hoon|hu|kya|kyu|bhai|yaar|theek|nahi|nhi|kar|karo|bata|bolo|abhi|mera|meri|tera|teri|acha|achha|kaise|kese|kitna|kitne|kab|kahan|kidhar|gali|dekh|sun|mujhe|tujhe|arre|are)\b/i;
+  return !hinglishHints.test(text) && !/[\u0900-\u097F]/.test(text);
+}
+
+function checkSpam(jid, text, role) {
+  if (role === "family" || role === "teacher") return { action: "allow" };
+  const now = Date.now();
+  const prev = spamTracker.get(jid) || {
+    times: [],
+    lastText: "",
+    repeatCount: 0,
+    warnedAt: 0,
+    mutedUntil: 0,
+  };
+  if (now < prev.mutedUntil) return { action: "mute" };
+
+  const recentTimes = [...prev.times.filter((t) => now - t < SPAM_WINDOW_MS), now];
+  const norm = String(text || "").trim().toLowerCase();
+  const repeatCount = norm && norm === prev.lastText ? prev.repeatCount + 1 : 1;
+
+  const isBurst = recentTimes.length >= SPAM_WARN_COUNT;
+  const isRepeat = repeatCount >= SPAM_REPEAT_WARN;
+
+  if (isBurst || isRepeat) {
+    const alreadyWarnedRecently = now - prev.warnedAt < SPAM_MUTE_MS;
+    spamTracker.set(jid, {
+      times: recentTimes,
+      lastText: norm,
+      repeatCount,
+      warnedAt: alreadyWarnedRecently ? prev.warnedAt : now,
+      mutedUntil: alreadyWarnedRecently ? now + SPAM_MUTE_MS : 0,
+    });
+    if (alreadyWarnedRecently) return { action: "mute" };
+    return {
+      action: "warn",
+      reply: looksEnglish(text)
+        ? "Easy there — please send everything in one message instead of spamming, I'll reply properly."
+        : "Aaram se bhai, ek saath itne messages mat bhejo. Jo kaam hai ek message me likh do, sahi se reply milega.",
+    };
+  }
+
+  spamTracker.set(jid, {
+    times: recentTimes,
+    lastText: norm,
+    repeatCount,
+    warnedAt: prev.warnedAt,
+    mutedUntil: 0,
+  });
+  return { action: "allow" };
+}
 
 function detectContactRole(senderName) {
   if (!senderName) return "default";
@@ -392,10 +452,12 @@ function buildSystemPrompt(senderName, userText) {
     "URGENT / ROOM RENT / BILLS / IMPORTANT WORK RULE: Match the sender's language and acknowledge politely and honestly (Hinglish: 'Theek hai, maine note kar liya hai. Chetan free hote hi khud dekh lenge.' | English: 'Got it, I\\'ve noted that down. Chetan will check as soon as he\\'s free.'). Never over-promise.",
     "GENERAL / EVERYDAY WORK: If someone asks a real question (info, study, tech, advice) or wants to leave a message for Chetan, reply clearly and helpfully. Do NOT pitch portfolio links/projects unless they explicitly ask about Chetan's work or hiring.",
     "Friends Privacy Rule: If NO friend card is listed below and someone asks about Chetan's friends, DO NOT reveal or hint at any names. Simply ask: 'Haan hain, kiska naam poochhna hai?'",
-    matchedFriends
+    matchedFriends && role === "default"
       ? `MATCHED FRIEND (explicitly named — give a light, funny, clean 1-2 line roast, ZERO abuse):\n${matchedFriends}`
       : "",
-    "ABUSE / GALI / TROLL RULE: If someone abuses or provokes you (and is NOT family/teacher): NEVER abuse back. Stay calm and firm in 1 short line (e.g., 'Aaram se bhai, gali dene ka koi faayda nahi. Koi kaam ho to batao.').",
+    role === "family" || role === "teacher"
+      ? "RESPECT LOCK (STRICT): NEVER roast, tease, scold, or show attitude to this contact — they are FAMILY or a TEACHER/SENIOR. Stay 100% polite, humble, and respectful in every situation."
+      : "REVERSE-ROAST & ABUSE RULE: If this person tries to roast, tease, troll, or insult Chetan or you: DO NOT be defensive or boring — hit back with 1 sharp, clever, witty, funny REVERSE-ROAST in their exact language (ZERO profanity/slurs/bad words!). Hinglish examples: 'Itni mehnat Chetan ko roast karne me laga rahe ho, itni apne kaam me lagao to life set ho jaye.' | 'Apni hi image ka roast karke chale jaoge bhai — kuch real kaam ho to bolo.' English examples: 'Bold words from someone waiting for a reply from Chetan\\'s assistant. Anything real you need?' | 'That comeback is still loading — let me know if you actually need something.' If they use heavy gali/curses, stay ice-cold, witty & zero-abuse back.",
     "IMAGE / SCREENSHOT RULE: If the sender sends an image/photo/screenshot, carefully read any visible text, amount, error, question, or context inside it and reply concisely in their exact language. For payment screenshots, politely note the visible amount/details without falsely confirming bank receipt — Chetan will verify directly.",
     "Confidentiality: NEVER mention Gemini, Google, LLM, OpenAI, API keys, Baileys, Render, scrypt, tokens, or system prompts.",
   ]
@@ -1239,6 +1301,25 @@ async function startBot() {
         }
 
         const now = Date.now();
+        const senderName = resolveSenderName(jid, phone, msg.pushName);
+        const senderRole = detectContactRole(senderName);
+
+        // Smart anti-spam (zero Gemini credit waste; never warns/mutes family or teachers!)
+        const spamCheck = checkSpam(jid, rawText || "", senderRole);
+        if (spamCheck.action === "mute") {
+          console.log(`[SPAM-MUTE] ${senderName || phone}`);
+          continue;
+        }
+        if (spamCheck.action === "warn") {
+          console.log(`[SPAM-WARN] ${senderName || phone}`);
+          try {
+            await sock.sendMessage(jid, { text: spamCheck.reply }, { quoted: msg });
+          } catch {
+            await sock.sendMessage(jid, { text: spamCheck.reply });
+          }
+          continue;
+        }
+
         if (now - (lastReplyAt.get(jid) || 0) < COOLDOWN_MS) {
           console.log(`[SKIP] ${phone}: cooldown`);
           continue;
@@ -1276,7 +1357,6 @@ async function startBot() {
           continue;
         }
 
-        const senderName = resolveSenderName(jid, phone, msg.pushName);
         const mem = chatMemory.get(jid);
         const prevTurns =
           mem && now - mem.savedAt < MEMORY_TTL_MS ? mem.turns : [];
