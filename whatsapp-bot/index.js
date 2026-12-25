@@ -370,7 +370,23 @@ async function askGemini(systemInstruction, turns) {
   return "Abhi main thoda break par hoon ☕ Thodi der baad milte hain!";
 }
 
-function extractPlainText(m) {
+function unwrapMessage(m) {
+  let cur = m;
+  for (let i = 0; i < 4 && cur; i++) {
+    if (cur.ephemeralMessage?.message) cur = cur.ephemeralMessage.message;
+    else if (cur.viewOnceMessage?.message) cur = cur.viewOnceMessage.message;
+    else if (cur.viewOnceMessageV2?.message) cur = cur.viewOnceMessageV2.message;
+    else if (cur.viewOnceMessageV2Extension?.message)
+      cur = cur.viewOnceMessageV2Extension.message;
+    else if (cur.documentWithCaptionMessage?.message)
+      cur = cur.documentWithCaptionMessage.message;
+    else break;
+  }
+  return cur;
+}
+
+function extractPlainText(raw) {
+  const m = unwrapMessage(raw);
   if (!m) return "";
   return (
     m.conversation ||
@@ -380,12 +396,13 @@ function extractPlainText(m) {
     m.documentMessage?.caption ||
     m.buttonsResponseMessage?.selectedDisplayText ||
     m.listResponseMessage?.title ||
+    m.templateButtonReplyMessage?.selectedDisplayText ||
     ""
   ).trim();
 }
 
 function extractTextMessage(msg) {
-  const m = msg?.message;
+  const m = unwrapMessage(msg?.message);
   if (!m) return "";
   const body = extractPlainText(m);
   if (!body) return "";
@@ -948,11 +965,23 @@ async function startBot() {
   });
 
   sock.ev.on("messages.upsert", async ({ messages, type }) => {
-    if (type !== "notify" || !botConfig.enabled) return;
+    if (!messages?.length) return;
+    if (!botConfig.enabled) {
+      console.log(`[SKIP] Bot is PAUSED (enabled=false)`);
+      return;
+    }
+    if (type !== "notify" && type !== "append") return;
 
     for (const msg of messages) {
       try {
         if (!msg?.message || msg.key?.fromMe) continue;
+
+        // For "append" events, only reply to fresh live messages (within last 2 min), never old history!
+        if (type === "append") {
+          const tsRaw = Number(msg.messageTimestamp || 0);
+          const ageMs = tsRaw > 0 ? Date.now() - tsRaw * 1000 : Infinity;
+          if (ageMs > 120_000) continue;
+        }
 
         const jid = msg.key?.remoteJid || "";
         if (
@@ -964,7 +993,11 @@ async function startBot() {
           continue;
         }
 
-        const phone = jid.split("@")[0].replace(/\D/g, "");
+        const phoneSource =
+          typeof msg.key?.remoteJidAlt === "string" && msg.key.remoteJidAlt
+            ? msg.key.remoteJidAlt
+            : jid;
+        const phone = phoneSource.split("@")[0].replace(/\D/g, "");
         if (botConfig.ignoredNumbers.includes(phone)) {
           console.log(`[SKIP] ${phone}: in ignoredNumbers`);
           continue;
@@ -978,7 +1011,12 @@ async function startBot() {
         }
 
         const rawText = extractTextMessage(msg);
-        if (!rawText) continue;
+        if (!rawText) {
+          console.log(
+            `[SKIP] ${phone} (${type}): non-text message keys=[${Object.keys(msg.message).join(",")}]`
+          );
+          continue;
+        }
 
         let promptText = rawText;
         if (botConfig.botMode === "trigger") {
@@ -1007,16 +1045,29 @@ async function startBot() {
           { role: "user", text: promptText.slice(0, 2000) },
         ].slice(-MAX_TURNS);
 
-        console.log(`[IN] ${senderName || phone}: ${promptText}`);
+        console.log(`[IN] (${type}, mode=${botConfig.botMode}) ${senderName || phone}: ${promptText}`);
 
-        await sock.sendPresenceUpdate("composing", jid);
+        try {
+          await sock.sendPresenceUpdate("composing", jid);
+        } catch {
+          // Non-fatal: some @lid chats reject composing updates
+        }
         const reply = await askGemini(
           buildSystemPrompt(senderName, promptText),
           nextTurns
         );
-        await sleep(900 + Math.floor(Math.random() * 1100));
-        await sock.sendMessage(jid, { text: reply }, { quoted: msg });
-        await sock.sendPresenceUpdate("paused", jid);
+        await sleep(800 + Math.floor(Math.random() * 900));
+        try {
+          await sock.sendMessage(jid, { text: reply }, { quoted: msg });
+        } catch (quoteErr) {
+          console.warn("[Bot] quoted send failed, retrying plain:", quoteErr?.message || quoteErr);
+          await sock.sendMessage(jid, { text: reply });
+        }
+        try {
+          await sock.sendPresenceUpdate("paused", jid);
+        } catch {
+          // ignore
+        }
 
         repliedCount += 1;
         chatMemory.set(jid, {
