@@ -25,6 +25,7 @@ const ENV_PASSWORD_HASH = (process.env.ADMIN_PASSWORD_HASH || "").trim();
 const AUTH_DIR = (process.env.AUTH_DIR || "auth_info").trim();
 const CONFIG_FILE = path.resolve(AUTH_DIR, "bot-config.json");
 const CONTACTS_FILE = path.resolve(AUTH_DIR, "contacts.json");
+const MEMORY_FILE = path.resolve(AUTH_DIR, "memory.json");
 
 // Hash password using Node built-in scrypt (never keep raw ADMIN_PASSWORD in memory after startup!)
 const PASSWORD_SCRYPT_RECORD = (() => {
@@ -73,12 +74,67 @@ const ALLOWED_ORIGINS = [
   /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i,
 ];
 
-const MEMORY_TTL_MS = 60 * 60 * 1000; // 1 hour personal conversation memory (RAM only)
-const MAX_TURNS = 16;
+const MEMORY_TTL_MS = 24 * 60 * 60 * 1000; // 24-hour persistent conversation memory
+const MAX_TURNS = 24;
+const MAX_MEMORY_CHATS = 200;
 const COOLDOWN_MS = 2500;
 
 const chatMemory = new Map();
 const lastReplyAt = new Map();
+let memorySaveTimer = null;
+
+function loadChatMemory() {
+  try {
+    if (!fs.existsSync(MEMORY_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(MEMORY_FILE, "utf8"));
+    const now = Date.now();
+    if (raw && typeof raw === "object") {
+      for (const [jid, entry] of Object.entries(raw)) {
+        if (
+          entry &&
+          typeof entry.savedAt === "number" &&
+          now - entry.savedAt < MEMORY_TTL_MS &&
+          Array.isArray(entry.turns)
+        ) {
+          const cleanTurns = entry.turns
+            .filter(
+              (t) =>
+                t &&
+                (t.role === "user" || t.role === "model") &&
+                typeof t.text === "string"
+            )
+            .slice(-MAX_TURNS);
+          if (cleanTurns.length > 0) {
+            chatMemory.set(jid, { savedAt: entry.savedAt, turns: cleanTurns });
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore corrupt memory file
+  }
+}
+
+function scheduleSaveMemory() {
+  if (memorySaveTimer) return;
+  memorySaveTimer = setTimeout(() => {
+    memorySaveTimer = null;
+    try {
+      fs.mkdirSync(path.resolve(AUTH_DIR), { recursive: true });
+      const now = Date.now();
+      const fresh = Array.from(chatMemory.entries())
+        .filter(([, v]) => now - v.savedAt < MEMORY_TTL_MS)
+        .sort((a, b) => b[1].savedAt - a[1].savedAt)
+        .slice(0, MAX_MEMORY_CHATS);
+      const obj = Object.fromEntries(fresh);
+      fs.writeFileSync(MEMORY_FILE, JSON.stringify(obj), "utf8");
+    } catch {
+      // ignore disk errors
+    }
+  }, 2000);
+}
+
+loadChatMemory();
 const contactsMap = new Map(); // jid/phone -> { name (saved contact), notify (profile name) }
 let contactsSaveTimer = null;
 
@@ -310,8 +366,9 @@ function buildSystemPrompt(senderName, userText) {
     "AVOID: Don't write long paragraphs, 'Haha!', 'Thoda relax karo', 'Main yahin hoon!', 'Jab bhi kaam ho yaad kar lena', or heavy emoji spam (0 or max 1 subtle emoji rarely).",
     "Natural balanced examples: 'Hi' -> 'Hey, bolo.' | 'Mast hu' -> 'Badhiya hai bhai, sab sahi?' | 'Kuchh nahi' -> 'Achha sahi hai, kuch ho to batana.' | 'Okay' -> 'Theek hai bhai.' | 'Okay by' -> 'Bye bhai, milte hain.'",
     "Read the FULL message (including [Replying to: ...] context and earlier chat history) carefully before replying. Match their language naturally (Hindi, Hinglish, or English). Use single *bold* asterisks if needed (never double **).",
-    "MONEY / UDHAAR / PAISE RULE: If someone asks for money, loan, payment, or udhaar: do NOT promise money. If details are missing, politely ask in 1 short line: 'Achha, kitne chahiye, kis kaam ke liye, aur kab tak lautaoge? Bata do, Chetan ko bol dunga.' Once they give details, reply: 'Theek hai, Chetan ko inform kar deta hoon.'",
-    "URGENT / ROOM RENT / BILLS / IMPORTANT WORK RULE: If someone mentions room rent, landlord, electricity/water bill, deadline, call back, or urgent work: acknowledge warmly and simply — 'Theek hai, Chetan ko bol deta hoon — kar denge.'",
+    "MEMORY & CONTINUITY (CRITICAL): Carefully read EVERY previous message in the conversation history before replying. Remember details the person ALREADY shared (name, amount, reason, time, topic, urgency). NEVER re-ask a question whose answer is already in the chat history! Respond smoothly as a continuation of the ongoing chat.",
+    "MONEY / UDHAAR / PAISE RULE: Track 3 details across the FULL chat history: (1) Amount (kitne), (2) Reason (kyu chahiye), (3) Return time (kab tak wapas). Ask ONLY for whichever detail(s) are STILL MISSING, in 1 natural casual line: e.g. if amount + time are already known & reason missing -> 'Achha theek hai, kis kaam ke liye chahiye?' | if amount + reason known & time missing -> 'Achha theek hai, kab tak de doge wapas?' | if only amount known -> 'Achha theek hai, kyu chahiye aur kab tak lauta doge?' | if none given yet -> 'Achha, kitne chahiye, kis kaam ke liye, aur kab tak lautaoge?' Once all 3 are known (even across multiple messages!), DO NOT ask again — give 1 crisp recap: 'Theek hai, note kar liya — [amount], [time], [reason]. Chetan ko forward kar deta hoon, dekh lenge.' NEVER promise money or say 'arrange kar dega' or 'bol diya' falsely!",
+    "URGENT / ROOM RENT / BILLS / IMPORTANT WORK RULE: If someone mentions room rent, landlord, electricity/water bill, deadline, call back, or urgent work: acknowledge calmly and honestly — 'Theek hai, maine note kar liya hai. Chetan free hote hi khud dekh lenge.' (Never over-promise.)",
     "GENERAL / EVERYDAY WORK: If someone asks a real question (info, study, tech, advice) or wants to leave a message for Chetan, reply clearly and helpfully. Do NOT pitch portfolio links/projects unless they explicitly ask about Chetan's work or hiring.",
     "Friends Privacy Rule: If NO friend card is listed below and someone asks about Chetan's friends, DO NOT reveal or hint at any names. Simply ask: 'Haan hain, kiska naam poochhna hai?'",
     matchedFriends
@@ -899,6 +956,7 @@ function startPrivateServer() {
       latestQrDataUrl = "";
       connectedUser = "";
       contactsMap.clear();
+      chatMemory.clear();
       connectionState = "reconnecting";
       if ((req.headers.accept || "").includes("application/json")) {
         res.writeHead(200, { "Content-Type": "application/json" });
@@ -1113,6 +1171,7 @@ async function startBot() {
           savedAt: Date.now(),
           turns: [...nextTurns, { role: "model", text: reply }].slice(-MAX_TURNS),
         });
+        scheduleSaveMemory();
 
         console.log(`[OUT] -> ${senderName || phone}: ${reply.slice(0, 80)}...`);
       } catch (err) {
