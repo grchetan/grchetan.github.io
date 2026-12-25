@@ -173,6 +173,12 @@ export function LiquidImage({
           texture.minFilter = THREE.LinearMipmapLinearFilter;
           texture.magFilter = THREE.LinearFilter;
 
+          // Lock container to the image's exact original natural aspect ratio (no stretching/squishing)
+          const imgObj = texture.image as { width?: number; height?: number } | undefined;
+          if (container && imgObj?.width && imgObj?.height) {
+            container.style.aspectRatio = `${imgObj.width} / ${imgObj.height}`;
+          }
+
           material = new THREE.ShaderMaterial({
             uniforms: {
               uTexture: { value: texture },

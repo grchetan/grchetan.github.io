@@ -313,7 +313,7 @@ export function SignalRush({
   return (
     <div
       className={cn(
-        "relative overflow-hidden rounded-[1.75rem] border p-4 backdrop-blur-xl transition-all duration-300 sm:p-6",
+        "relative mx-auto w-full max-w-[34rem] select-none overflow-hidden rounded-[1.75rem] border p-3.5 backdrop-blur-xl transition-all duration-300 sm:p-5",
         "bg-gradient-to-b from-sky-50/90 via-white/80 to-indigo-50/75 border-sky-300/45 shadow-[0_18px_48px_-20px_rgba(14,165,233,0.28)]",
         "dark:from-[#0b1628]/95 dark:via-[#0f172a]/92 dark:to-[#0d1224]/95 dark:border-sky-400/25 dark:shadow-[0_22px_60px_-20px_rgba(14,165,233,0.35)]",
         frostHot &&
@@ -355,32 +355,39 @@ export function SignalRush({
         ) : null}
       </div>
 
-      {/* hud */}
-      <div className="relative z-10 mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      {/* hud — compact single row on mobile & desktop so full 4x4 board always fits in viewport */}
+      <div className="relative z-10 mb-3 grid grid-cols-4 gap-1.5 sm:gap-2">
         {[
           { label: "Score", value: score.toLocaleString(), icon: Sparkles },
           { label: "Combo", value: `x${combo}`, icon: Zap },
-          { label: "Accuracy", value: `${accuracy}%`, icon: null },
+          { label: "Acc", value: `${accuracy}%`, icon: null },
           { label: "Time", value: `${left}s`, icon: null },
         ].map((s) => (
           <div
             key={s.label}
             className={cn(
-              "rounded-2xl border px-3 py-2 backdrop-blur-sm transition-colors",
+              "rounded-xl border px-2 py-1.5 text-center backdrop-blur-sm transition-colors sm:rounded-2xl sm:px-3 sm:py-2 sm:text-left",
               s.label === "Combo" && frostHot
                 ? "border-cyan-400/55 bg-cyan-400/12 dark:border-cyan-300/45 dark:bg-cyan-400/15"
                 : "border-sky-300/35 bg-white/75 dark:border-sky-200/12 dark:bg-white/[0.04]",
             )}
           >
-            <p className="font-mono text-[0.6rem] uppercase tracking-[0.18em] text-ink-soft">{s.label}</p>
-            <p className="font-display text-xl leading-tight text-ink">{s.value}</p>
+            <p className="font-mono text-[0.54rem] uppercase tracking-[0.14em] text-ink-soft sm:text-[0.6rem] sm:tracking-[0.18em]">
+              {s.label}
+            </p>
+            <p className="truncate font-display text-[1rem] leading-tight text-ink sm:text-xl">
+              {s.value}
+            </p>
           </div>
         ))}
       </div>
 
-      {/* board */}
-      <div className="relative z-10">
-        <div className="grid grid-cols-4 gap-2 sm:gap-3">
+      {/* board — auto-scales cleanly to both width and viewport height (fits 100% on laptop & phone) */}
+      <div
+        className="relative z-10 mx-auto w-full"
+        style={{ maxWidth: "min(100%, 420px, max(240px, calc(100dvh - 18.5rem)))" }}
+      >
+        <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
           {tiles.map((i) => {
             const cell = cells.find((c) => c.index === i);
             const hit = flash?.index === i ? flash : null;

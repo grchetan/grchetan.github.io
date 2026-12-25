@@ -316,7 +316,7 @@ export function EntryShowcase({ entries, isLoading, className }: { entries: Entr
                 whileInView={{ opacity: 1, y: 0, rotate: flip ? -2.2 : 2.2, scale: 1 }}
                 viewport={{ once: true, margin: "-70px" }}
                 transition={{ duration: reduced ? 0 : 1, ease: [0.16, 1, 0.3, 1] }}
-                className={cn("will-change-transform", isApp ? "max-w-[340px] w-full" : "w-full")}
+                className={cn("will-change-transform w-full", isApp ? "lg:max-w-[380px]" : "")}
                 {...(reduced ? {} : { whileHover: { rotate: 0, y: -6 } })}
               >
                 <Link
@@ -336,10 +336,10 @@ export function EntryShowcase({ entries, isLoading, className }: { entries: Entr
                       src={cover}
                       alt={`${entry.title} preview`}
                       className={cn(
-                        "mx-auto rounded-[calc(var(--radius-lg)-0.35rem)] object-contain transition-transform duration-700 ease-out",
-                        isApp ? "max-h-[560px] aspect-[9/18.5] w-auto" : "max-h-[480px] w-auto"
+                        "block mx-auto h-auto w-full rounded-[calc(var(--radius-lg)-0.35rem)] object-contain transition-transform duration-700 ease-out",
+                        isApp ? "max-h-[560px]" : "max-h-[480px]"
                       )}
-                      skeletonHeight={isApp ? "min-h-[400px]" : "min-h-[300px]"}
+                      skeletonHeight={isApp ? "min-h-[260px]" : "min-h-[220px]"}
                     />
                   </AnimatedBorderTrail>
                 </Link>
@@ -443,10 +443,10 @@ export function EntryDetail({ entry, backTo, backLabel }: { entry: Entry; backTo
                 alt={`${entry.title} screen ${i + 1}`}
                 liquid={false}
                 className={cn(
-                  "mx-auto h-auto rounded-[calc(var(--radius-lg)-0.35rem)] object-contain",
-                  entry.kind === "app" ? "max-h-[580px] aspect-[9/18.5] w-full" : "max-h-[640px] w-auto"
+                  "block mx-auto h-auto w-full rounded-[calc(var(--radius-lg)-0.35rem)] object-contain",
+                  entry.kind === "app" ? "max-h-[580px]" : "max-h-[640px]"
                 )}
-                skeletonHeight={entry.kind === "app" ? "min-h-[420px]" : "min-h-[320px]"}
+                skeletonHeight={entry.kind === "app" ? "min-h-[260px]" : "min-h-[220px]"}
               />
             </motion.figure>
           ))}
