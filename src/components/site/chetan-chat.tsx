@@ -372,6 +372,7 @@ function ChatBuddy({
   excited = false,
   thinking = false,
   hovering = false,
+  typing = false,
 }: {
   size?: number;
   eyeOffset?: { x: number; y: number };
@@ -379,20 +380,23 @@ function ChatBuddy({
   excited?: boolean;
   thinking?: boolean;
   hovering?: boolean;
+  typing?: boolean;
 }) {
   const uid = useId();
   const visorId = `${uid}-visor`;
   const glowId = `${uid}-glow`;
   const irisId = `${uid}-iris`;
+  const hatId = `${uid}-hat`;
+  const scarfId = `${uid}-scarf`;
 
-  // Big clear eye & pupil parallax so cursor following is unmistakable from anywhere on screen
+  // Big clear eye & pupil parallax so cursor & typing tracking is unmistakable on laptop & phone
   const headX = eyeOffset.x * 0.42;
-  const headY = eyeOffset.y * 0.34;
+  const headY = eyeOffset.y * 0.34 + (typing ? 1.5 : 0);
   const headRotate = eyeOffset.x * 1.45;
   const leftEyeX = 19.5 + eyeOffset.x * 0.85;
-  const leftEyeY = 25 + eyeOffset.y * 0.78;
+  const leftEyeY = 26 + eyeOffset.y * 0.78;
   const rightEyeX = 36.5 + eyeOffset.x * 0.85;
-  const rightEyeY = 25 + eyeOffset.y * 0.78;
+  const rightEyeY = 26 + eyeOffset.y * 0.78;
   const pupilDx = eyeOffset.x * 0.62;
   const pupilDy = eyeOffset.y * 0.52;
 
@@ -400,77 +404,165 @@ function ChatBuddy({
     <motion.svg
       width={size}
       height={size}
-      viewBox="0 0 56 56"
+      viewBox="0 -8 56 64"
       fill="none"
       aria-hidden="true"
       className="select-none overflow-visible"
       animate={
         excited
-          ? { scale: [1, 1.14, 0.96, 1], rotate: [0, -8, 8, 0] }
+          ? { scale: [1, 1.15, 0.96, 1], rotate: [0, -8, 8, 0] }
           : thinking
-            ? { y: [0, -1.5, 0], rotate: [-3, 3, -3] }
-            : { x: headX, y: headY, rotate: headRotate, scale: hovering ? 1.05 : 1 }
+            ? { y: [0, -1.8, 0], rotate: [-4, 4, -4] }
+            : typing
+              ? { y: [0, 1.8, 0], rotate: headRotate * 1.1, scale: 1.04 }
+              : { x: headX, y: headY, rotate: headRotate, scale: hovering ? 1.05 : 1 }
       }
       transition={
         excited
-          ? { duration: 0.45, ease: [0.16, 1, 0.3, 1] }
+          ? { duration: 0.48, ease: [0.16, 1, 0.3, 1] }
           : thinking
-            ? { duration: 1.4, repeat: Infinity, ease: "easeInOut" }
-            : { type: "spring", stiffness: 260, damping: 20, mass: 0.5 }
+            ? { duration: 1.25, repeat: Infinity, ease: "easeInOut" }
+            : typing
+              ? { duration: 0.18, ease: "easeOut" }
+              : { type: "spring", stiffness: 260, damping: 20, mass: 0.5 }
       }
     >
       <defs>
         <linearGradient id={visorId} x1="6" y1="6" x2="50" y2="50" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#1e1b38" />
-          <stop offset="100%" stopColor="#0b0f1f" />
+          <stop offset="0%" stopColor="#17203d" />
+          <stop offset="100%" stopColor="#090d1f" />
         </linearGradient>
         <linearGradient id={glowId} x1="8" y1="8" x2="48" y2="48" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#a78bfa" />
+          <stop offset="0%" stopColor="#bae6fd" />
           <stop offset="50%" stopColor="#60a5fa" />
           <stop offset="100%" stopColor="#38bdf8" />
         </linearGradient>
         <linearGradient id={irisId} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#7c3aed" />
+          <stop offset="0%" stopColor="#0ea5e9" />
+          <stop offset="100%" stopColor="#6366f1" />
+        </linearGradient>
+        <linearGradient id={hatId} x1="12" y1="-6" x2="44" y2="14" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ef4444" />
+          <stop offset="60%" stopColor="#dc2626" />
+          <stop offset="100%" stopColor="#991b1b" />
+        </linearGradient>
+        <linearGradient id={scarfId} x1="10" y1="42" x2="46" y2="52" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#ef4444" />
+          <stop offset="50%" stopColor="#dc2626" />
           <stop offset="100%" stopColor="#0284c7" />
         </linearGradient>
       </defs>
 
-      {/* Wide rounded visor face for big expressive eyes */}
+      {/* Cozy Winter Scarf wrapped under the chin */}
+      <g>
+        {/* Scarf hanging tail */}
+        <motion.path
+          d="M36 45 L42 54 L35 55 L32 46 Z"
+          fill="#dc2626"
+          stroke="#7f1d1d"
+          strokeWidth="0.8"
+          animate={{ rotate: thinking || excited || typing ? [-5, 5, -5] : [-2, 2, -2] }}
+          transition={{ duration: typing ? 0.5 : 2.8, repeat: Infinity, ease: "easeInOut" }}
+          style={{ transformOrigin: "34px 46px" }}
+        />
+        <line x1="35" y1="51.2" x2="40" y2="50.5" stroke="#f8fafc" strokeWidth="1.8" strokeLinecap="round" />
+        {/* Main scarf collar */}
+        <rect
+          x="13"
+          y="41.5"
+          width="30"
+          height="7.5"
+          rx="3.75"
+          fill={`url(#${scarfId})`}
+          stroke="#f8fafc"
+          strokeWidth="1"
+          strokeOpacity="0.5"
+        />
+        {/* Crisp white knitted stripe across scarf */}
+        <line x1="18" y1="45.2" x2="23" y2="45.2" stroke="#f8fafc" strokeWidth="1.6" strokeLinecap="round" opacity="0.9" />
+        <line x1="27" y1="45.2" x2="32" y2="45.2" stroke="#bae6fd" strokeWidth="1.6" strokeLinecap="round" opacity="0.9" />
+      </g>
+
+      {/* Wide rounded visor face with crisp frosty border */}
       <rect
         x="4"
-        y="6"
+        y="8"
         width="48"
-        height="44"
-        rx="21"
+        height="40"
+        rx="20"
         fill={`url(#${visorId})`}
         stroke={`url(#${glowId})`}
-        strokeWidth={hovering || excited ? "2" : "1.6"}
-        strokeOpacity={hovering || excited ? 0.98 : 0.55}
+        strokeWidth={hovering || excited || typing ? "2.1" : "1.7"}
+        strokeOpacity={hovering || excited || typing ? 0.98 : 0.72}
       />
 
-      {/* Rosy cheeks on hover / click */}
+      {/* Cozy Red Winter Topi / Santa Beanie sitting on top of head */}
+      <g>
+        {/* Hat body swooping playfully to the right */}
+        <path
+          d="M11 11 C13 -4, 34 -7, 45 2 C48 4.5, 49 7, 46 9 L44 12 L12 12 Z"
+          fill={`url(#${hatId})`}
+          stroke="#7f1d1d"
+          strokeWidth="0.9"
+        />
+        {/* Subtle frosty highlight curve on hat */}
+        <path
+          d="M17 6 C21 -1, 32 -1.5, 38 2"
+          stroke="#fca5a5"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+          opacity="0.55"
+        />
+        {/* Fluffy white winter trim cuff */}
+        <rect
+          x="8.5"
+          y="7.5"
+          width="39"
+          height="6.8"
+          rx="3.4"
+          fill="#f8fafc"
+          stroke="#cbd5e1"
+          strokeWidth="0.8"
+        />
+        {/* Bouncing fluffy pom-pom */}
+        <motion.circle
+          cx="47.5"
+          cy="4.5"
+          r="4.2"
+          fill="#f8fafc"
+          stroke="#bae6fd"
+          strokeWidth="0.9"
+          animate={
+            excited || typing
+              ? { y: [0, -2.5, 0], x: [0, 1, 0] }
+              : { y: [0, -0.8, 0] }
+          }
+          transition={{ duration: typing ? 0.25 : excited ? 0.35 : 2.2, repeat: typing ? 0 : Infinity }}
+        />
+      </g>
+
+      {/* Rosy cold-weather cheeks */}
       <ellipse
         cx="12.5"
         cy="34.5"
-        rx="3.8"
-        ry="2.2"
-        fill="#f472b6"
-        opacity={hovering || excited ? 0.6 : 0.22}
-        style={{ transition: "opacity 220ms ease" }}
+        rx="4"
+        ry="2.3"
+        fill="#fb7185"
+        opacity={hovering || excited || typing ? 0.65 : 0.34}
+        style={{ transition: "opacity 200ms ease" }}
       />
       <ellipse
         cx="43.5"
         cy="34.5"
-        rx="3.8"
-        ry="2.2"
-        fill="#f472b6"
-        opacity={hovering || excited ? 0.6 : 0.22}
-        style={{ transition: "opacity 220ms ease" }}
+        rx="4"
+        ry="2.3"
+        fill="#fb7185"
+        opacity={hovering || excited || typing ? 0.65 : 0.34}
+        style={{ transition: "opacity 200ms ease" }}
       />
 
       {/* Eyes */}
       {excited ? (
-        // Playful happy ^ ^ arcs on click/tap
         <>
           <path
             d={`M${leftEyeX - 5} ${leftEyeY + 2} Q${leftEyeX} ${leftEyeY - 5.2} ${leftEyeX + 5} ${leftEyeY + 2}`}
@@ -488,7 +580,6 @@ function ChatBuddy({
           />
         </>
       ) : blinking ? (
-        // Natural blink lines
         <>
           <line
             x1={leftEyeX - 5}
@@ -510,7 +601,6 @@ function ChatBuddy({
           />
         </>
       ) : (
-        // Big high-contrast glossy eyes with violet-sky iris & live dark pupil
         <>
           {[
             { ex: leftEyeX, ey: leftEyeY },
@@ -529,30 +619,26 @@ function ChatBuddy({
                   : { duration: 0.2 }
               }
             >
-              {/* Crisp bright sclera */}
               <ellipse
                 cx={ex}
                 cy={ey}
-                rx={hovering ? 6.4 : 6.0}
-                ry={thinking ? 5.2 : hovering ? 6.9 : 6.4}
+                rx={hovering || typing ? 6.4 : 6.0}
+                ry={thinking ? 5.2 : hovering || typing ? 6.9 : 6.4}
                 fill="#f8fafc"
                 style={{ transition: "rx 160ms ease, ry 160ms ease" }}
               />
-              {/* Vivid iris ring */}
               <circle
                 cx={ex + pupilDx * 0.85}
                 cy={ey + pupilDy * 0.85}
                 r="3.45"
                 fill={`url(#${irisId})`}
               />
-              {/* Deep dark pupil */}
               <circle
                 cx={ex + pupilDx}
                 cy={ey + pupilDy}
                 r="2.15"
                 fill="#090915"
               />
-              {/* Specular catchlight sparkle */}
               <circle
                 cx={ex + pupilDx - 1.1}
                 cy={ey + pupilDy - 1.2}
@@ -567,17 +653,17 @@ function ChatBuddy({
       {/* Expressive mouth */}
       {excited ? (
         <path
-          d="M22.5 36.2 Q28 43 33.5 36.2"
+          d="M22.5 35.8 Q28 42.2 33.5 35.8"
           stroke="#e0f2fe"
           strokeWidth="2.6"
           strokeLinecap="round"
           fill="none"
         />
       ) : thinking ? (
-        <circle cx="28" cy="38" r="2.4" fill="#bae6fd" />
-      ) : hovering ? (
+        <circle cx="28" cy="37.4" r="2.3" fill="#bae6fd" />
+      ) : hovering || typing ? (
         <path
-          d="M23 36.8 Q28 41.6 33 36.8"
+          d="M23 36.2 Q28 40.6 33 36.2"
           stroke="#e0f2fe"
           strokeWidth="2.4"
           strokeLinecap="round"
@@ -585,8 +671,8 @@ function ChatBuddy({
         />
       ) : (
         <path
-          d="M24 37.2 Q28 40.2 32 37.2"
-          stroke="#cbd5f5"
+          d="M24 36.6 Q28 39.4 32 36.6"
+          stroke="#bae6fd"
           strokeWidth="2.2"
           strokeLinecap="round"
           fill="none"
@@ -734,13 +820,13 @@ function RichMessage({ content }: { content: string }) {
   }
 
   return (
-    <div className="space-y-2.5 text-[0.835rem] leading-[1.6] text-ink/90 dark:text-white/90">
+    <div className="space-y-3 text-[0.855rem] leading-[1.7] tracking-[-0.005em] text-ink/90 dark:text-white/92">
       {blocks.map((block, bIdx) => {
         if (block.type === "h") {
           return (
             <p
               key={`b-${bIdx}`}
-              className="pt-0.5 text-[0.8rem] font-semibold tracking-tight text-violet-700 dark:text-violet-300"
+              className="pt-0.5 text-[0.8rem] font-semibold uppercase tracking-[0.04em] text-sky-700 dark:text-sky-300"
             >
               {renderInline(block.text, `h-${bIdx}`)}
             </p>
@@ -749,12 +835,12 @@ function RichMessage({ content }: { content: string }) {
 
         if (block.type === "ul") {
           return (
-            <ul key={`b-${bIdx}`} className="space-y-1.5 pl-0.5">
+            <ul key={`b-${bIdx}`} className="space-y-2 pl-0.5">
               {block.items.map((item, iIdx) => (
-                <li key={`li-${bIdx}-${iIdx}`} className="flex items-start gap-2">
+                <li key={`li-${bIdx}-${iIdx}`} className="flex items-start gap-2.5">
                   <span
                     aria-hidden="true"
-                    className="mt-[0.5rem] size-1.5 shrink-0 rounded-full bg-gradient-to-br from-violet-500 to-sky-400"
+                    className="mt-[0.55rem] size-1.5 shrink-0 rotate-45 rounded-[1px] bg-gradient-to-br from-sky-400 to-indigo-500"
                   />
                   <span className="min-w-0 flex-1">
                     {renderInline(item, `ul-${bIdx}-${iIdx}`)}
@@ -767,10 +853,10 @@ function RichMessage({ content }: { content: string }) {
 
         if (block.type === "ol") {
           return (
-            <ol key={`b-${bIdx}`} className="space-y-1.5 pl-0.5">
+            <ol key={`b-${bIdx}`} className="space-y-2 pl-0.5">
               {block.items.map((item, iIdx) => (
-                <li key={`ol-${bIdx}-${iIdx}`} className="flex items-start gap-2">
-                  <span className="mt-0.5 grid size-4.5 shrink-0 place-items-center rounded-md bg-violet-500/12 font-mono text-[0.65rem] font-bold text-violet-700 dark:bg-violet-400/15 dark:text-violet-200">
+                <li key={`ol-${bIdx}-${iIdx}`} className="flex items-start gap-2.5">
+                  <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-md border border-sky-400/30 bg-sky-500/10 font-mono text-[0.65rem] font-bold text-sky-700 dark:border-sky-300/25 dark:bg-sky-400/15 dark:text-sky-200">
                     {iIdx + 1}
                   </span>
                   <span className="min-w-0 flex-1">
@@ -783,10 +869,9 @@ function RichMessage({ content }: { content: string }) {
         }
 
         return (
-          <p key={`b-${bIdx}`} className="break-words">
+          <p key={`b-${bIdx}`} className="space-y-1.5 break-words">
             {block.lines.map((l, lIdx) => (
-              <span key={`p-${bIdx}-${lIdx}`}>
-                {lIdx > 0 ? <br /> : null}
+              <span key={`p-${bIdx}-${lIdx}`} className={lIdx > 0 ? "block pt-1" : "block"}>
                 {renderInline(l, `p-${bIdx}-${lIdx}`)}
               </span>
             ))}
@@ -1141,10 +1226,12 @@ export function ChetanChatWidget() {
     }
   }, [open]);
 
-  // Mascot interactivity (blink, pointer eye tracking, hover prompt & click wink)
+  // Mascot interactivity (blink, pointer & typing eye tracking, mobile idle look, wink)
   const [hovering, setHovering] = useState(false);
   const [blinking, setBlinking] = useState(false);
   const [excited, setExcited] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false);
+  const [typingPulse, setTypingPulse] = useState(false);
   const [greetingIdx, setGreetingIdx] = useState(0);
   const [eyeOffset, setEyeOffset] = useState({ x: 0, y: 0 });
 
@@ -1153,6 +1240,7 @@ export function ChetanChatWidget() {
   const fabRef = useRef<HTMLButtonElement>(null);
   const headerBuddyRef = useRef<HTMLButtonElement>(null);
   const winkTimerRef = useRef<number | null>(null);
+  const typingTimerRef = useRef<number | null>(null);
 
   const projectsQ = useEntries("project");
   const appsQ = useEntries("app");
@@ -1220,13 +1308,45 @@ export function ChetanChatWidget() {
       if (blinkTimeout) window.clearTimeout(blinkTimeout);
       if (openTimeout) window.clearTimeout(openTimeout);
       if (winkTimerRef.current) window.clearTimeout(winkTimerRef.current);
+      if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
     };
   }, []);
 
-  // Live full-screen eye tracking toward pointer (both closed launcher & open header mascot)
+  // Typing eye-tracking: works identically on mobile keyboards & desktop!
+  useEffect(() => {
+    if (!open || !inputFocused) return;
+    const progress = Math.min(1, input.length / 26);
+    setEyeOffset({
+      x: -2.4 + progress * 4.8,
+      y: 2.8,
+    });
+  }, [open, inputFocused, input.length]);
+
+  // Lively idle glance animation for mobile/touch users (no mouse pointer)
   useEffect(() => {
     const finePointer = window.matchMedia?.("(pointer: fine)").matches ?? false;
-    if (!finePointer) return;
+    if (finePointer || inputFocused || busy) return undefined;
+    const glances = [
+      { x: 0, y: 0 },
+      { x: 2.6, y: -0.6 },
+      { x: -2.6, y: 0.4 },
+      { x: 1.4, y: 2.0 },
+      { x: 0, y: -1.1 },
+    ];
+    let idx = 0;
+    const interval = window.setInterval(() => {
+      idx = (idx + 1) % glances.length;
+      const g = glances[idx];
+      if (g) setEyeOffset(g);
+    }, 2400);
+    return () => window.clearInterval(interval);
+  }, [inputFocused, busy]);
+
+  // Live full-screen eye tracking toward pointer (when not actively typing)
+  useEffect(() => {
+    if (inputFocused) return undefined;
+    const finePointer = window.matchMedia?.("(pointer: fine)").matches ?? false;
+    if (!finePointer) return undefined;
 
     let raf = 0;
     const onMove = (e: PointerEvent) => {
@@ -1411,6 +1531,7 @@ export function ChetanChatWidget() {
         data.meta,
         wantLeadForm
       );
+      triggerExcited();
     } catch {
       const wantLeadForm = LEAD_INTENT_RE.test(text);
       const local = buildLocalFallback(text);
@@ -1473,23 +1594,23 @@ export function ChetanChatWidget() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.96 }}
             transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed inset-x-3 bottom-20 z-[90] flex max-h-[72dvh] flex-col overflow-hidden overscroll-contain rounded-[1.35rem] border border-violet-500/25 bg-white/95 shadow-[0_24px_60px_-18px_rgba(15,23,42,0.28)] backdrop-blur-xl sm:inset-x-auto sm:bottom-22 sm:left-6 sm:h-[31rem] sm:w-[24rem] dark:border-white/14 dark:bg-[#11101d]/95 dark:shadow-[0_28px_70px_-16px_rgba(0,0,0,0.82),0_0_32px_-12px_rgba(139,92,246,0.3)]"
+            className="fixed inset-x-3 bottom-20 z-[90] flex max-h-[72dvh] flex-col overflow-hidden overscroll-contain rounded-[1.35rem] border border-sky-300/45 bg-white/95 shadow-[0_24px_60px_-18px_rgba(14,165,233,0.22),0_12px_30px_-16px_rgba(15,23,42,0.24)] backdrop-blur-xl sm:inset-x-auto sm:bottom-22 sm:left-6 sm:h-[31rem] sm:w-[24rem] dark:border-sky-300/22 dark:bg-[#0d1324]/95 dark:shadow-[0_28px_70px_-16px_rgba(0,0,0,0.85),0_0_32px_-10px_rgba(56,189,248,0.28)]"
           >
-            {/* Top twilight hairline */}
+            {/* Frosty ice hairline accent */}
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-violet-500 via-fuchsia-400 to-sky-400"
+              className="pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-sky-300 via-white to-cyan-400"
             />
 
             {/* Header */}
-            <div className="flex items-center justify-between gap-2 border-b border-ink/10 px-4 py-3 dark:border-white/10">
+            <div className="relative flex items-center justify-between gap-2 overflow-hidden border-b border-sky-200/60 bg-gradient-to-r from-sky-50/80 via-white/60 to-indigo-50/60 px-4 py-3 dark:border-sky-300/15 dark:from-sky-950/50 dark:via-[#0f172a]/50 dark:to-indigo-950/35">
               <div className="flex min-w-0 items-center gap-2.5">
                 <button
                   ref={headerBuddyRef}
                   type="button"
                   onClick={triggerExcited}
                   aria-label="NIRVAAN mascot"
-                  className="relative grid size-11 shrink-0 cursor-pointer place-items-center rounded-full border border-ink/10 bg-white shadow-xs transition-transform active:scale-95 dark:border-white/12 dark:bg-[#1a182d]"
+                  className="relative grid size-11 shrink-0 cursor-pointer place-items-center rounded-full border border-sky-300/45 bg-white shadow-xs transition-transform active:scale-95 dark:border-sky-300/25 dark:bg-[#131b31]"
                 >
                   <ChatBuddy
                     size={40}
@@ -1498,8 +1619,9 @@ export function ChetanChatWidget() {
                     excited={excited}
                     thinking={busy}
                     hovering={open}
+                    typing={typingPulse}
                   />
-                  <span className="absolute bottom-0 right-0 size-2.5 rounded-full border-2 border-white bg-emerald-400 dark:border-[#11101d]" />
+                  <span className="absolute bottom-0 right-0 size-2.5 rounded-full border-2 border-white bg-emerald-400 dark:border-[#0d1324]" />
                 </button>
                 <div className="min-w-0">
                   <p className="truncate text-[0.9rem] font-semibold leading-tight text-ink">
@@ -1512,7 +1634,9 @@ export function ChetanChatWidget() {
                         : waitPhase === "slow"
                           ? "Slow network · working…"
                           : "Typing reply…"
-                      : "Portfolio Assistant · Online"}
+                      : typingPulse
+                        ? "Watching you type…"
+                        : "❄ Winter Edition · Online"}
                   </p>
                 </div>
               </div>
@@ -1561,10 +1685,10 @@ export function ChetanChatWidget() {
                   >
                     <div
                       className={cn(
-                        "break-words rounded-2xl px-3.5 py-2.5",
+                        "break-words rounded-2xl",
                         isUser
-                          ? "max-w-[82%] whitespace-pre-wrap rounded-br-sm bg-gradient-to-br from-violet-600 to-indigo-600 text-[0.84rem] leading-relaxed text-white shadow-sm"
-                          : "max-w-[92%] rounded-bl-sm border border-ink/8 bg-paper-tint/90 text-ink shadow-[0_2px_10px_-6px_rgba(15,23,42,0.12)] dark:border-white/10 dark:bg-white/[0.06]"
+                          ? "max-w-[82%] whitespace-pre-wrap rounded-br-sm bg-gradient-to-br from-sky-600 via-indigo-600 to-violet-600 px-3.5 py-2.5 text-[0.84rem] leading-relaxed text-white shadow-sm"
+                          : "max-w-[92%] rounded-bl-sm border border-sky-200/80 border-l-2 border-l-sky-400/75 bg-white/95 px-4 py-3 text-ink shadow-[0_4px_14px_-8px_rgba(14,165,233,0.22)] dark:border-sky-300/18 dark:border-l-sky-400/70 dark:bg-white/[0.055]"
                       )}
                     >
                       {isUser ? m.content : <RichMessage content={m.content} />}
@@ -1664,16 +1788,26 @@ export function ChetanChatWidget() {
                 ref={inputRef}
                 type="text"
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onFocus={() => setInputFocused(true)}
+                onBlur={() => {
+                  setInputFocused(false);
+                  setTypingPulse(false);
+                }}
+                onChange={(e) => {
+                  setInput(e.target.value);
+                  setTypingPulse(true);
+                  if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
+                  typingTimerRef.current = window.setTimeout(() => setTypingPulse(false), 180);
+                }}
                 placeholder="Ask about Chetan's work…"
                 maxLength={500}
-                className="h-10 min-w-0 flex-1 rounded-xl border border-ink/12 bg-white px-3 text-[0.9rem] sm:text-[0.83rem] text-ink outline-none transition-colors placeholder:text-ink-soft/55 focus:border-violet-500/70 dark:border-white/12 dark:bg-[#0d0b17] dark:focus:border-violet-400/70"
+                className="h-10 min-w-0 flex-1 rounded-xl border border-sky-300/45 bg-white px-3 text-[0.9rem] sm:text-[0.83rem] text-ink outline-none transition-colors placeholder:text-ink-soft/55 focus:border-sky-500/80 dark:border-sky-300/20 dark:bg-[#0a1020] dark:focus:border-sky-400/75"
               />
               <button
                 type="submit"
                 disabled={busy || !input.trim()}
                 aria-label="Send message"
-                className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-xl bg-gradient-to-br from-violet-600 via-indigo-600 to-sky-500 text-white shadow-sm transition-all hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
+                className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-xl bg-gradient-to-br from-sky-500 via-indigo-600 to-violet-600 text-white shadow-sm transition-all hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Send className="size-4" strokeWidth={2} />
               </button>
@@ -1759,6 +1893,7 @@ export function ChetanChatWidget() {
                   blinking={blinking}
                   excited={excited}
                   hovering={hovering}
+                  typing={typingPulse}
                 />
               </motion.span>
             )}
