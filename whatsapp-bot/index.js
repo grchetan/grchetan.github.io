@@ -1068,6 +1068,19 @@ function startPrivateServer() {
   });
 }
 
+const silentBaileysLogger = {
+  level: "silent",
+  trace() {},
+  debug() {},
+  info() {},
+  warn() {},
+  error() {},
+  fatal() {},
+  child() {
+    return this;
+  },
+};
+
 async function startBot() {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   const { version } = await fetchLatestBaileysVersion();
@@ -1075,8 +1088,17 @@ async function startBot() {
   const sock = makeWASocket({
     version,
     auth: state,
+    logger: silentBaileysLogger,
     printQRInTerminal: false,
     browser: ["NIRVAAN", "Chrome", "1.0.0"],
+    fireInitQueries: false,          // kills the 60s fetchProps timeout freeze!
+    syncFullHistory: false,
+    shouldSyncHistoryMessage: () => false,
+    emitOwnEvents: false,
+    markOnlineOnConnect: false,
+    keepAliveIntervalMs: 25000,
+    connectTimeoutMs: 25000,
+    defaultQueryTimeoutMs: 20000,
   });
   activeSock = sock;
 
@@ -1340,6 +1362,13 @@ function startKeepAlive() {
   setInterval(() => void ping(), intervalMs);
   console.log(`[KeepAlive] Active — pinging /health every 10 min.`);
 }
+
+process.on("unhandledRejection", (reason) => {
+  console.warn("[Runtime] unhandledRejection:", reason?.message || reason);
+});
+process.on("uncaughtException", (err) => {
+  console.error("[Runtime] uncaughtException:", err?.message || err);
+});
 
 async function bootstrap() {
   startPrivateServer();
