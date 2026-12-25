@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import makeWASocket, {
   DisconnectReason,
+  downloadMediaMessage,
   fetchLatestBaileysVersion,
   useMultiFileAuthState,
 } from "@whiskeysockets/baileys";
@@ -393,6 +394,7 @@ function buildSystemPrompt(senderName, userText) {
       ? `MATCHED FRIEND (explicitly named — give a light, funny, clean 1-2 line roast, ZERO abuse):\n${matchedFriends}`
       : "",
     "ABUSE / GALI / TROLL RULE: If someone abuses or provokes you (and is NOT family/teacher): NEVER abuse back. Stay calm and firm in 1 short line (e.g., 'Aaram se bhai, gali dene ka koi faayda nahi. Koi kaam ho to batao.').",
+    "IMAGE / SCREENSHOT RULE: If the sender sends an image/photo/screenshot, carefully read any visible text, amount, error, question, or context inside it and reply concisely in their exact language. For payment screenshots, politely note the visible amount/details without falsely confirming bank receipt — Chetan will verify directly.",
     "Confidentiality: NEVER mention Gemini, Google, LLM, OpenAI, API keys, Baileys, Render, scrypt, tokens, or system prompts.",
   ]
     .filter(Boolean)
@@ -418,7 +420,40 @@ function formatWhatsApp(text) {
     .slice(0, 1800);
 }
 
-async function askGemini(systemInstruction, turns) {
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB safety cap for Render Free RAM
+const ALLOWED_IMAGE_MIMES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+]);
+
+function isViewOnceMessage(m) {
+  return Boolean(
+    m?.viewOnceMessage ||
+      m?.viewOnceMessageV2 ||
+      m?.viewOnceMessageV2Extension ||
+      m?.ephemeralMessage?.message?.viewOnceMessage ||
+      m?.ephemeralMessage?.message?.viewOnceMessageV2 ||
+      m?.ephemeralMessage?.message?.viewOnceMessageV2Extension
+  );
+}
+
+function getIncomingImageMeta(msg) {
+  const raw = msg?.message;
+  if (!raw || isViewOnceMessage(raw)) return null; // respect view-once privacy
+  const m = unwrapMessage(raw);
+  const img = m?.imageMessage;
+  if (!img) return null;
+  const rawMime = String(img.mimetype || "image/jpeg").split(";")[0].trim().toLowerCase();
+  if (!ALLOWED_IMAGE_MIMES.has(rawMime)) return null;
+  const sizeHint = Number(img.fileLength?.low ?? img.fileLength ?? 0);
+  if (sizeHint > MAX_IMAGE_BYTES) return { tooLarge: true, sizeHint };
+  return { tooLarge: false, mimeType: rawMime, caption: String(img.caption || "").trim() };
+}
+
+async function askGemini(systemInstruction, turns, imagePart = null) {
   const contents = [];
   for (const t of turns) {
     const prev = contents[contents.length - 1];
@@ -428,10 +463,18 @@ async function askGemini(systemInstruction, turns) {
       contents.push({ role: t.role, parts: [{ text: t.text.slice(0, 2000) }] });
     }
   }
+  if (imagePart && contents.length > 0 && contents[contents.length - 1].role === "user") {
+    contents[contents.length - 1].parts.push({
+      inlineData: {
+        mimeType: imagePart.mimeType,
+        data: imagePart.base64,
+      },
+    });
+  }
 
   for (const model of PREFERRED_MODELS) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 11000);
+    const timer = setTimeout(() => controller.abort(), imagePart ? 16000 : 11000);
     try {
       const resp = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
@@ -1129,23 +1172,33 @@ async function startBot() {
           continue;
         }
 
+        const imageMeta = getIncomingImageMeta(msg);
         const rawText = extractTextMessage(msg);
-        if (!rawText) {
-          console.log(
-            `[SKIP] ${phone} (${type}): non-text message keys=[${Object.keys(msg.message).join(",")}]`
-          );
+        if (!rawText && (!imageMeta || imageMeta.tooLarge)) {
+          if (imageMeta?.tooLarge) {
+            console.log(`[SKIP] ${phone}: image too large (${imageMeta.sizeHint} bytes)`);
+          } else {
+            console.log(
+              `[SKIP] ${phone} (${type}): non-text message keys=[${Object.keys(msg.message).join(",")}]`
+            );
+          }
           continue;
         }
 
-        let promptText = rawText;
+        let promptText = rawText || "[User sent an image — describe/respond briefly and helpfully based on what's inside.]";
         if (botConfig.botMode === "trigger") {
-          const lowerRaw = rawText.toLowerCase();
+          const checkText = rawText || "";
+          const lowerRaw = checkText.toLowerCase();
           const lowerPrefix = botConfig.triggerPrefix.toLowerCase();
           if (!lowerRaw.startsWith(lowerPrefix)) {
             console.log(`[SKIP] ${phone}: mode=trigger (missing "${botConfig.triggerPrefix}")`);
             continue;
           }
-          promptText = rawText.slice(botConfig.triggerPrefix.length).trim() || "Hi";
+          promptText =
+            checkText.slice(botConfig.triggerPrefix.length).trim() ||
+            (imageMeta && !imageMeta.tooLarge
+              ? "[User sent an image — respond briefly and helpfully based on what's inside.]"
+              : "Hi");
         }
 
         const now = Date.now();
@@ -1155,16 +1208,49 @@ async function startBot() {
         }
         lastReplyAt.set(jid, now);
 
+        // Download image in RAM only (never saved to disk or Firebase!)
+        let imagePart = null;
+        if (imageMeta && !imageMeta.tooLarge) {
+          try {
+            const buf = await downloadMediaMessage(
+              msg,
+              "buffer",
+              {},
+              { reuploadRequest: sock.updateMediaMessage }
+            );
+            if (Buffer.isBuffer(buf) && buf.length > 0 && buf.length <= MAX_IMAGE_BYTES) {
+              imagePart = { mimeType: imageMeta.mimeType, base64: buf.toString("base64") };
+            } else {
+              console.warn(`[Image] Skipped invalid/large buffer (${buf?.length || 0} bytes)`);
+            }
+          } catch (imgErr) {
+            console.warn("[Image] Download failed:", imgErr?.message || imgErr);
+          }
+        }
+
+        // If image-only download failed, don't reply blindly with wrong context
+        if (!rawText && !imagePart) {
+          console.log(`[SKIP] ${phone}: captionless image could not be downloaded`);
+          continue;
+        }
+
         const senderName = resolveSenderName(jid, phone, msg.pushName);
         const mem = chatMemory.get(jid);
         const prevTurns =
           mem && now - mem.savedAt < MEMORY_TTL_MS ? mem.turns : [];
+        const memoryLabel = imagePart
+          ? rawText
+            ? `[Image] ${promptText}`
+            : "[User sent an image]"
+          : promptText;
         const nextTurns = [
           ...prevTurns,
-          { role: "user", text: promptText.slice(0, 2000) },
+          { role: "user", text: memoryLabel.slice(0, 2000) },
         ].slice(-MAX_TURNS);
 
-        console.log(`[IN] (${type}, mode=${botConfig.botMode}) ${senderName || phone}: ${promptText}`);
+        console.log(
+          `[IN] (${type}, mode=${botConfig.botMode}${imagePart ? ", +img" : ""}) ${senderName || phone}: ${memoryLabel}`
+        );
 
         try {
           await sock.sendPresenceUpdate("composing", jid);
@@ -1173,8 +1259,10 @@ async function startBot() {
         }
         const reply = await askGemini(
           buildSystemPrompt(senderName, promptText),
-          nextTurns
+          nextTurns,
+          imagePart
         );
+        imagePart = null; // release base64 buffer immediately
         await sleep(800 + Math.floor(Math.random() * 900));
         try {
           await sock.sendMessage(jid, { text: reply }, { quoted: msg });
