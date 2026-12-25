@@ -32,7 +32,13 @@ type BotStatus = {
 };
 
 const LEGACY_CREDS_KEY = "nirvaan_wa_admin_creds_v1";
-const SESSION_KEY = "nirvaan_wa_session_v2";
+const PREFS_KEY = "nirvaan_wa_prefs_v2"; // non-secret URL + username (persists permanently)
+const SESSION_KEY = "nirvaan_wa_session_v2"; // signed 24h Bearer token (NO plaintext password!)
+
+type SavedPrefs = {
+  url: string;
+  user: string;
+};
 
 type SavedSession = {
   url: string;
@@ -40,6 +46,32 @@ type SavedSession = {
   token: string;
   expiresAt: number;
 };
+
+function loadPrefs(): SavedPrefs {
+  if (typeof window === "undefined") {
+    return { url: "http://localhost:3001", user: "chetan" };
+  }
+  try {
+    const raw = window.localStorage.getItem(PREFS_KEY);
+    if (!raw) return { url: "http://localhost:3001", user: "chetan" };
+    const p = JSON.parse(raw) as Partial<SavedPrefs>;
+    return {
+      url: typeof p.url === "string" && p.url ? p.url : "http://localhost:3001",
+      user: typeof p.user === "string" && p.user ? p.user : "chetan",
+    };
+  } catch {
+    return { url: "http://localhost:3001", user: "chetan" };
+  }
+}
+
+function savePrefs(prefs: SavedPrefs) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function loadSession(): SavedSession | null {
   if (typeof window === "undefined") return null;
@@ -50,7 +82,9 @@ function loadSession(): SavedSession | null {
     // ignore
   }
   try {
-    const raw = window.sessionStorage.getItem(SESSION_KEY);
+    const raw =
+      window.localStorage.getItem(SESSION_KEY) ||
+      window.sessionStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const p = JSON.parse(raw) as Partial<SavedSession>;
     if (
@@ -61,6 +95,7 @@ function loadSession(): SavedSession | null {
       typeof p.expiresAt !== "number" ||
       Date.now() > p.expiresAt
     ) {
+      window.localStorage.removeItem(SESSION_KEY);
       window.sessionStorage.removeItem(SESSION_KEY);
       return null;
     }
@@ -78,8 +113,9 @@ function loadSession(): SavedSession | null {
 function saveSession(next: SavedSession | null) {
   if (typeof window === "undefined") return;
   try {
-    if (!next) window.sessionStorage.removeItem(SESSION_KEY);
-    else window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(next));
+    window.sessionStorage.removeItem(SESSION_KEY);
+    if (!next) window.localStorage.removeItem(SESSION_KEY);
+    else window.localStorage.setItem(SESSION_KEY, JSON.stringify(next));
   } catch {
     // ignore storage errors
   }
@@ -150,8 +186,11 @@ export function WhatsAppAdminPanel() {
     [],
   );
 
-  // Restore signed session token (never a plaintext password!)
+  // Restore saved Bot URL, username & signed 24h token (never a plaintext password!)
   useEffect(() => {
+    const prefs = loadPrefs();
+    setUrl(prefs.url);
+    setUser(prefs.user);
     const s = loadSession();
     if (!s) return;
     setUrl(s.url);
@@ -163,6 +202,7 @@ export function WhatsAppAdminPanel() {
   const connectAndFetch = useCallback(async () => {
     const base = cleanBase();
     if (token && !pass) {
+      savePrefs({ url: base, user: user.trim() });
       await fetchStatusWithToken(base, token, false);
       return;
     }
@@ -188,7 +228,8 @@ export function WhatsAppAdminPanel() {
         setError(loginData.error || `Sign-in failed (${loginResp.status})`);
         return;
       }
-      // Clear plaintext password from React memory immediately!
+      // Save non-secret URL/user permanently + signed 24h token (zero plaintext password!)
+      savePrefs({ url: base, user: user.trim() });
       setPass("");
       setToken(loginData.token);
       saveSession({
