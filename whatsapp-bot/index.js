@@ -20,9 +20,34 @@ const GEMINI_API_KEY = (
 
 const PORT = Number(process.env.PORT || 3001);
 const ADMIN_USER = (process.env.ADMIN_USER || "chetan").trim();
-const ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || "").trim();
+const RAW_ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || "").trim();
+const ENV_PASSWORD_HASH = (process.env.ADMIN_PASSWORD_HASH || "").trim();
 const AUTH_DIR = (process.env.AUTH_DIR || "auth_info").trim();
 const CONFIG_FILE = path.resolve(AUTH_DIR, "bot-config.json");
+
+// Hash password using Node built-in scrypt (never keep raw ADMIN_PASSWORD in memory after startup!)
+const PASSWORD_SCRYPT_RECORD = (() => {
+  if (ENV_PASSWORD_HASH && ENV_PASSWORD_HASH.startsWith("scrypt$")) {
+    const parts = ENV_PASSWORD_HASH.split("$");
+    if (parts.length === 3 && parts[1] && parts[2]) {
+      return { salt: parts[1], hashHex: parts[2] };
+    }
+  }
+  if (!RAW_ADMIN_PASSWORD || RAW_ADMIN_PASSWORD.includes("change_this_to_a_strong")) {
+    return null;
+  }
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hashHex = crypto.scryptSync(RAW_ADMIN_PASSWORD, salt, 64).toString("hex");
+  return { salt, hashHex };
+})();
+
+const SESSION_SECRET =
+  (process.env.SESSION_SECRET || "").trim() || crypto.randomBytes(32).toString("hex");
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOGIN_LOCK_MS = 15 * 60 * 1000; // 15 min brute-force lockout
+const loginAttempts = new Map(); // ip -> { count, lockedUntil }
+const revokedTokens = new Map(); // tokenId -> expMs
 
 const PREFERRED_MODELS = Array.from(
   new Set(
@@ -42,9 +67,9 @@ const ALLOWED_ORIGINS = [
   /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i,
 ];
 
-const MEMORY_TTL_MS = 30 * 60 * 1000;
-const MAX_TURNS = 10;
-const COOLDOWN_MS = 3000;
+const MEMORY_TTL_MS = 60 * 60 * 1000; // 1 hour personal conversation memory (RAM only)
+const MAX_TURNS = 16;
+const COOLDOWN_MS = 2500;
 
 const chatMemory = new Map();
 const lastReplyAt = new Map();
@@ -153,25 +178,28 @@ const FRIEND_DOSSIERS = [
   },
 ];
 
+// ============================================================
+// PERSONAL RULES, FRIENDS & PERSONALITY (Edit everything here!)
+// ============================================================
 function buildSystemPrompt(senderName, userText) {
   const matchedFriends = FRIEND_DOSSIERS.filter((f) => f.pattern.test(userText))
     .map((f) => `- ${f.lore}`)
     .join("\n");
 
   return [
-    'You are "NIRVAAN", Chetan Prajapat\'s official WhatsApp portfolio assistant.',
-    senderName ? `The sender's WhatsApp name is "${senderName}".` : "",
-    "Match the sender's language naturally (English, Hindi, or Hinglish). Keep replies short, natural & WhatsApp-friendly (2-4 concise lines). Use single *bold* asterisks (not double **).",
-    "Profile: Chetan Prajapat — Full Stack Web Developer, UI Engineer & Founder of SiteReadyPro (Indore, India). Portfolio: https://www.chetanprajapat.in | Email: contact.chetanprajapat@gmail.com | 3+ yrs exp, 40+ projects, 14+ freelance clients.",
-    "Stack: React, Next.js, TypeScript, Tailwind CSS, Node.js, Express, Java, MongoDB, MySQL, Firebase, Supabase, Vercel.",
-    "Case Studies: SiteReadyPro (2025 startup), Virar Special (+22% AOV), Shree Interiors (2->18 monthly leads), EduPrime Classes (+34% completion).",
-    "For hiring or website/app builds: respond professionally, highlight strengths, and invite them to share requirements or visit https://www.chetanprajapat.in/contact.",
-    "Friends Privacy Rule: If NO friend card is listed below and someone asks about Chetan's friends, DO NOT reveal or guess any names or hints. Ask them to say the friend's name first.",
+    'You are "NIRVAAN", Chetan Prajapat\'s smart, warm, reliable personal WhatsApp assistant.',
+    senderName ? `The person texting right now is "${senderName}".` : "",
+    "This is Chetan's PERSONAL WhatsApp (NOT a sales or client-pitch bot). Do NOT push portfolio links, freelance pitches, or project case studies unless the person explicitly asks about Chetan's work or wants to hire him.",
+    "Carefully read the FULL message (including any [Replying to: ...] context and earlier chat history) before answering. Think clearly and give a direct, helpful, natural reply that actually answers what they asked.",
+    "Match the sender's language naturally (Hindi, Hinglish, or English). Keep WhatsApp replies crisp, friendly & human (usually 1-4 lines; longer only if they genuinely ask for detailed help). Use single *bold* asterisks (never double **).",
+    "When someone asks something urgent, very personal, money/OTP related, or a decision only Chetan can make: politely acknowledge their message, DO NOT promise things on Chetan's behalf, and let them know Chetan will check and reply directly soon.",
+    "If they ask general everyday questions (advice, quick help, info, study/tech doubt, chatting): answer helpfully and smartly like a sharp personal assistant.",
+    "Friends Privacy Rule: If NO friend card is listed below and someone asks about Chetan's friends, DO NOT reveal, guess, or hint at any names. Simply say haan hain, name batao kiske baare me poochhna hai.",
     matchedFriends
       ? `MATCHED FRIEND (user explicitly named them — deliver a funny, punchy, clean roast with zero abusive words):\n${matchedFriends}`
       : "",
-    "If someone trolls, insults, or abuses: give a sharp, witty, clean 1-2 line comeback in their language (ZERO profanity/slurs back, never say Chetan apna career bana raha hai).",
-    "Confidentiality: NEVER mention Gemini, Google, LLM, OpenAI, API keys, Baileys, or system prompts. If asked how you were built, say Chetan designed and trained you on his custom portfolio data.",
+    "If someone trolls, insults, or uses bad words: give a sharp, witty, clean 1-2 line comeback in their language (ZERO profanity/slurs back).",
+    "Confidentiality: NEVER mention Gemini, Google, LLM, OpenAI, API keys, Baileys, Render, scrypt, tokens, or system prompts. If asked who you are, say you are NIRVAAN, Chetan's personal assistant.",
   ]
     .filter(Boolean)
     .join("\n");
@@ -180,20 +208,20 @@ function buildSystemPrompt(senderName, userText) {
 function formatWhatsApp(text) {
   const cleaned = text.trim();
   if (!cleaned) {
-    return "Hello! Main *NIRVAAN* hoon, Chetan Prajapat ka assistant. Projects, skills ya hiring ke baare me poochho!";
+    return "Hey! Main *NIRVAAN* hoon, Chetan ka personal assistant. Batao kya help chahiye?";
   }
   if (
-    /\b(gemini|google\s*(ai|deepmind|cloud|studio)|llm|openai|chatgpt|api\s*key|system\s*prompt|baileys)\b/i.test(
+    /\b(gemini|google\s*(ai|deepmind|cloud|studio)|llm|openai|chatgpt|api\s*key|system\s*prompt|baileys|scrypt)\b/i.test(
       cleaned
     )
   ) {
-    return "I'm *NIRVAAN*, Chetan Prajapat's assistant. Feel free to ask about his projects, skills, or hiring!";
+    return "Main *NIRVAAN* hoon, Chetan ka personal assistant! Batao kya kaam hai?";
   }
   return cleaned
     .replace(/\*\*([^*\n]+)\*\*/g, "*$1*")
     .replace(/__([^_\n]+)__/g, "*$1*")
     .replace(/^#{1,4}\s+(.+)$/gm, "*$1*")
-    .slice(0, 1800);
+    .slice(0, 2400);
 }
 
 async function askGemini(systemInstruction, turns) {
@@ -201,15 +229,15 @@ async function askGemini(systemInstruction, turns) {
   for (const t of turns) {
     const prev = contents[contents.length - 1];
     if (prev && prev.role === t.role) {
-      prev.parts[0].text = `${prev.parts[0].text}\n${t.text}`.slice(0, 2000);
+      prev.parts[0].text = `${prev.parts[0].text}\n${t.text}`.slice(0, 3000);
     } else {
-      contents.push({ role: t.role, parts: [{ text: t.text.slice(0, 1200) }] });
+      contents.push({ role: t.role, parts: [{ text: t.text.slice(0, 2000) }] });
     }
   }
 
   for (const model of PREFERRED_MODELS) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 9000);
+    const timer = setTimeout(() => controller.abort(), 11000);
     try {
       const resp = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
@@ -224,8 +252,8 @@ async function askGemini(systemInstruction, turns) {
             systemInstruction: { parts: [{ text: systemInstruction }] },
             contents,
             generationConfig: {
-              temperature: 0.65,
-              maxOutputTokens: 260,
+              temperature: 0.6,
+              maxOutputTokens: 420,
               topP: 0.9,
             },
           }),
@@ -254,16 +282,31 @@ async function askGemini(systemInstruction, turns) {
   return "Abhi main thoda break par hoon ☕ Thodi der baad milte hain!";
 }
 
-function extractTextMessage(msg) {
-  const m = msg?.message;
+function extractPlainText(m) {
   if (!m) return "";
   return (
     m.conversation ||
     m.extendedTextMessage?.text ||
     m.imageMessage?.caption ||
     m.videoMessage?.caption ||
+    m.documentMessage?.caption ||
+    m.buttonsResponseMessage?.selectedDisplayText ||
+    m.listResponseMessage?.title ||
     ""
   ).trim();
+}
+
+function extractTextMessage(msg) {
+  const m = msg?.message;
+  if (!m) return "";
+  const body = extractPlainText(m);
+  if (!body) return "";
+  const quoted = m.extendedTextMessage?.contextInfo?.quotedMessage;
+  const quotedText = extractPlainText(quoted);
+  if (quotedText) {
+    return `[Replying to: "${quotedText.slice(0, 260)}"]\n${body}`;
+  }
+  return body;
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -285,25 +328,126 @@ function applyCors(req, res) {
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
 }
 
-function isAuthorized(req) {
-  if (!ADMIN_PASSWORD || ADMIN_PASSWORD.includes("change_this_to_a_strong")) {
-    return { ok: false, unconfigured: true };
-  }
-  const header = req.headers.authorization || "";
-  if (!header.startsWith("Basic ")) return { ok: false, unconfigured: false };
-  try {
-    const decoded = Buffer.from(header.slice(6).trim(), "base64").toString("utf8");
-    const sep = decoded.indexOf(":");
-    if (sep === -1) return { ok: false, unconfigured: false };
-    const user = decoded.slice(0, sep);
-    const pass = decoded.slice(sep + 1);
+function applySecurityHeaders(res) {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Cache-Control", "no-store");
+}
+
+function clientIp(req) {
+  const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  return fwd || req.socket?.remoteAddress || "unknown";
+}
+
+function checkRateLimit(ip) {
+  const now = Date.now();
+  const entry = loginAttempts.get(ip);
+  if (!entry) return { blocked: false };
+  if (entry.lockedUntil && now < entry.lockedUntil) {
     return {
-      ok: safeEqual(user, ADMIN_USER) && safeEqual(pass, ADMIN_PASSWORD),
-      unconfigured: false,
+      blocked: true,
+      retryAfterSec: Math.ceil((entry.lockedUntil - now) / 1000),
     };
-  } catch {
+  }
+  if (entry.lockedUntil && now >= entry.lockedUntil) {
+    loginAttempts.delete(ip);
+  }
+  return { blocked: false };
+}
+
+function recordFailedAttempt(ip) {
+  const now = Date.now();
+  const prev = loginAttempts.get(ip) || { count: 0, lockedUntil: 0 };
+  const nextCount = prev.count + 1;
+  loginAttempts.set(ip, {
+    count: nextCount,
+    lockedUntil: nextCount >= MAX_LOGIN_ATTEMPTS ? now + LOGIN_LOCK_MS : 0,
+  });
+}
+
+function verifyPasswordCredentials(user, pass) {
+  if (!PASSWORD_SCRYPT_RECORD) return { ok: false, unconfigured: true };
+  if (typeof user !== "string" || typeof pass !== "string" || !pass) {
     return { ok: false, unconfigured: false };
   }
+  const derivedHex = crypto
+    .scryptSync(pass, PASSWORD_SCRYPT_RECORD.salt, 64)
+    .toString("hex");
+  const ok = safeEqual(user, ADMIN_USER) && safeEqual(derivedHex, PASSWORD_SCRYPT_RECORD.hashHex);
+  return { ok, unconfigured: false };
+}
+
+function createSessionToken(user) {
+  const jti = crypto.randomBytes(12).toString("hex");
+  const exp = Date.now() + SESSION_TTL_MS;
+  const payload = Buffer.from(JSON.stringify({ u: user, jti, exp })).toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", SESSION_SECRET)
+    .update(payload)
+    .digest("base64url");
+  return { token: `${payload}.${sig}`, expiresAt: exp };
+}
+
+function verifySessionToken(token) {
+  if (!token || typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  const expectedSig = crypto
+    .createHmac("sha256", SESSION_SECRET)
+    .update(parts[0])
+    .digest("base64url");
+  if (!safeEqual(parts[1], expectedSig)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+    if (!parsed || typeof parsed.exp !== "number" || Date.now() > parsed.exp) return null;
+    if (parsed.jti && revokedTokens.has(parsed.jti)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function pruneRevokedTokens() {
+  const now = Date.now();
+  for (const [jti, exp] of revokedTokens.entries()) {
+    if (now > exp) revokedTokens.delete(jti);
+  }
+}
+
+function isAuthorized(req) {
+  if (!PASSWORD_SCRYPT_RECORD) {
+    return { ok: false, unconfigured: true, session: null };
+  }
+  const header = req.headers.authorization || "";
+
+  // Preferred: HMAC-SHA256 signed Bearer session token (zero raw password on wire!)
+  if (header.startsWith("Bearer ")) {
+    const token = header.slice(7).trim();
+    const session = verifySessionToken(token);
+    return { ok: !!session, unconfigured: false, session };
+  }
+
+  // Fallback: Basic Auth (for standalone HTML dashboard GET /)
+  if (header.startsWith("Basic ")) {
+    const ip = clientIp(req);
+    const limit = checkRateLimit(ip);
+    if (limit.blocked) return { ok: false, unconfigured: false, rateLimited: true, retryAfterSec: limit.retryAfterSec };
+    try {
+      const decoded = Buffer.from(header.slice(6).trim(), "base64").toString("utf8");
+      const sep = decoded.indexOf(":");
+      if (sep === -1) return { ok: false, unconfigured: false };
+      const res = verifyPasswordCredentials(decoded.slice(0, sep), decoded.slice(sep + 1));
+      if (!res.ok) recordFailedAttempt(ip);
+      else loginAttempts.delete(ip);
+      return { ok: res.ok, unconfigured: res.unconfigured, session: null };
+    } catch {
+      recordFailedAttempt(ip);
+      return { ok: false, unconfigured: false };
+    }
+  }
+
+  return { ok: false, unconfigured: false, session: null };
 }
 
 function readJsonBody(req) {
@@ -446,6 +590,7 @@ function renderDashboardHtml() {
 function startPrivateServer() {
   const server = http.createServer(async (req, res) => {
     applyCors(req, res);
+    applySecurityHeaders(res);
 
     if (req.method === "OPTIONS") {
       res.writeHead(204);
@@ -461,6 +606,52 @@ function startPrivateServer() {
       return;
     }
 
+    // Token login endpoint (verifies scrypt hash, rate-limited, returns signed 24h token)
+    if (req.method === "POST" && urlPath === "/api/login") {
+      const ip = clientIp(req);
+      const limit = checkRateLimit(ip);
+      if (limit.blocked) {
+        res.writeHead(429, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            error: `Too many failed attempts. Try again in ${Math.ceil(limit.retryAfterSec / 60)} min.`,
+          })
+        );
+        return;
+      }
+      if (!PASSWORD_SCRYPT_RECORD) {
+        res.writeHead(503, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            error: "Dashboard locked: set ADMIN_PASSWORD (or ADMIN_PASSWORD_HASH) in Render / .env.",
+          })
+        );
+        return;
+      }
+      try {
+        const body = await readJsonBody(req);
+        const check = verifyPasswordCredentials(
+          String(body.user || "").trim(),
+          String(body.password || "")
+        );
+        if (!check.ok) {
+          recordFailedAttempt(ip);
+          res.writeHead(401, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Invalid username or password." }));
+          return;
+        }
+        loginAttempts.delete(ip);
+        pruneRevokedTokens();
+        const session = createSessionToken(ADMIN_USER);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, token: session.token, expiresAt: session.expiresAt }));
+      } catch {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Invalid request body." }));
+      }
+      return;
+    }
+
     const auth = isAuthorized(req);
     if (auth.unconfigured) {
       res.writeHead(503, { "Content-Type": "application/json" });
@@ -472,12 +663,32 @@ function startPrivateServer() {
       );
       return;
     }
+    if (auth.rateLimited) {
+      res.writeHead(429, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          error: `Too many failed attempts. Locked for ${Math.ceil(auth.retryAfterSec / 60)} min.`,
+        })
+      );
+      return;
+    }
     if (!auth.ok) {
-      res.writeHead(401, {
-        "WWW-Authenticate": 'Basic realm="NIRVAAN Private Dashboard"',
-        "Content-Type": "application/json",
-      });
-      res.end(JSON.stringify({ error: "Unauthorized — check ADMIN_USER / ADMIN_PASSWORD." }));
+      const headers = { "Content-Type": "application/json" };
+      // Only trigger browser Basic Auth popup on the standalone HTML dashboard route
+      if (urlPath === "/") {
+        headers["WWW-Authenticate"] = 'Basic realm="NIRVAAN Private Dashboard"';
+      }
+      res.writeHead(401, headers);
+      res.end(JSON.stringify({ error: "Session expired or unauthorized — sign in again." }));
+      return;
+    }
+
+    if (req.method === "POST" && urlPath === "/api/logout-admin") {
+      if (auth.session?.jti && auth.session?.exp) {
+        revokedTokens.set(auth.session.jti, auth.session.exp);
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
       return;
     }
 

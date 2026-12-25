@@ -31,23 +31,57 @@ type BotStatus = {
   config: BotConfig;
 };
 
-const CREDS_KEY = "nirvaan_wa_admin_creds_v1";
+const LEGACY_CREDS_KEY = "nirvaan_wa_admin_creds_v1";
+const SESSION_KEY = "nirvaan_wa_session_v2";
 
-function loadCreds(): { url: string; user: string; pass: string } {
-  if (typeof window === "undefined") {
-    return { url: "http://localhost:3001", user: "chetan", pass: "" };
+type SavedSession = {
+  url: string;
+  user: string;
+  token: string;
+  expiresAt: number;
+};
+
+function loadSession(): SavedSession | null {
+  if (typeof window === "undefined") return null;
+  // Purge legacy plaintext-password storage if it ever existed in this browser
+  try {
+    window.localStorage.removeItem(LEGACY_CREDS_KEY);
+  } catch {
+    // ignore
   }
   try {
-    const raw = window.localStorage.getItem(CREDS_KEY);
-    if (!raw) return { url: "http://localhost:3001", user: "chetan", pass: "" };
-    const p = JSON.parse(raw) as { url?: string; user?: string; pass?: string };
+    const raw = window.sessionStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as Partial<SavedSession>;
+    if (
+      typeof p.url !== "string" ||
+      !p.url ||
+      typeof p.token !== "string" ||
+      !p.token ||
+      typeof p.expiresAt !== "number" ||
+      Date.now() > p.expiresAt
+    ) {
+      window.sessionStorage.removeItem(SESSION_KEY);
+      return null;
+    }
     return {
-      url: typeof p.url === "string" && p.url ? p.url : "http://localhost:3001",
+      url: p.url,
       user: typeof p.user === "string" && p.user ? p.user : "chetan",
-      pass: typeof p.pass === "string" ? p.pass : "",
+      token: p.token,
+      expiresAt: p.expiresAt,
     };
   } catch {
-    return { url: "http://localhost:3001", user: "chetan", pass: "" };
+    return null;
+  }
+}
+
+function saveSession(next: SavedSession | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (!next) window.sessionStorage.removeItem(SESSION_KEY);
+    else window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
   }
 }
 
@@ -55,10 +89,11 @@ export function WhatsAppAdminPanel() {
   const [url, setUrl] = useState("http://localhost:3001");
   const [user, setUser] = useState("chetan");
   const [pass, setPass] = useState("");
+  const [token, setToken] = useState<string | null>(null);
   const [status, setStatus] = useState<BotStatus | null>(null);
   const [config, setConfig] = useState<BotConfig>({
     enabled: true,
-    botMode: "trigger",
+    botMode: "dm",
     triggerPrefix: "!ai",
     allowedNumbers: [],
     ignoredNumbers: [],
@@ -69,116 +104,156 @@ export function WhatsAppAdminPanel() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const c = loadCreds();
-    setUrl(c.url);
-    setUser(c.user);
-    setPass(c.pass);
-  }, []);
-
-  const authHeader = useCallback(() => {
-    const raw = `${user.trim()}:${pass}`;
-    try {
-      const bytes = new TextEncoder().encode(raw);
-      let bin = "";
-      for (const b of bytes) bin += String.fromCharCode(b);
-      return `Basic ${btoa(bin)}`;
-    } catch {
-      return `Basic ${btoa(raw)}`;
-    }
-  }, [user, pass]);
-
   const cleanBase = useCallback(
     () => url.trim().replace(/\/+$/, ""),
     [url],
   );
 
+  const fetchStatusWithToken = useCallback(
+    async (baseUrl: string, bearer: string, silent = false) => {
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+      try {
+        const resp = await fetch(`${baseUrl}/api/status`, {
+          headers: { Authorization: `Bearer ${bearer}` },
+        });
+        const data = (await resp.json().catch(() => ({}))) as Partial<BotStatus> & {
+          error?: string;
+        };
+        if (resp.status === 401) {
+          saveSession(null);
+          setToken(null);
+          setStatus(null);
+          if (!silent) setError("Session expired — please sign in again.");
+          return;
+        }
+        if (!resp.ok) {
+          if (!silent) setError(data.error || `Request failed (${resp.status})`);
+          return;
+        }
+        if (typeof data.connectionState === "string" && data.config) {
+          setStatus(data as BotStatus);
+          if (!silent) setConfig(data.config);
+        }
+      } catch {
+        if (!silent) {
+          setError(
+            "Could not reach the bot server. Check that your Render URL is live.",
+          );
+        }
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [],
+  );
+
+  // Restore signed session token (never a plaintext password!)
+  useEffect(() => {
+    const s = loadSession();
+    if (!s) return;
+    setUrl(s.url);
+    setUser(s.user);
+    setToken(s.token);
+    void fetchStatusWithToken(s.url, s.token, false);
+  }, [fetchStatusWithToken]);
+
   const connectAndFetch = useCallback(async () => {
-    if (!url.trim() || !pass) {
+    const base = cleanBase();
+    if (token && !pass) {
+      await fetchStatusWithToken(base, token, false);
+      return;
+    }
+    if (!base || !pass) {
       setError("Enter your Bot Server URL and ADMIN_PASSWORD first.");
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      try {
-        window.localStorage.setItem(
-          CREDS_KEY,
-          JSON.stringify({ url: cleanBase(), user: user.trim(), pass }),
-        );
-      } catch {
-        // ignore storage quota / privacy mode errors
-      }
-      const resp = await fetch(`${cleanBase()}/api/status`, {
-        headers: { Authorization: authHeader() },
+      const loginResp = await fetch(`${base}/api/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user: user.trim(), password: pass }),
       });
-      const data = (await resp.json().catch(() => ({}))) as Partial<BotStatus> & {
+      const loginData = (await loginResp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        token?: string;
+        expiresAt?: number;
         error?: string;
       };
-      if (!resp.ok) {
-        setError(data.error || `Request failed (${resp.status})`);
-        setStatus(null);
+      if (!loginResp.ok || !loginData.token || !loginData.expiresAt) {
+        setError(loginData.error || `Sign-in failed (${loginResp.status})`);
         return;
       }
-      if (typeof data.connectionState !== "string" || !data.config) {
-        setError("Unexpected response from bot server. Check the URL.");
-        setStatus(null);
-        return;
-      }
-      const nextStatus = data as BotStatus;
-      setStatus(nextStatus);
-      setConfig(nextStatus.config);
+      // Clear plaintext password from React memory immediately!
+      setPass("");
+      setToken(loginData.token);
+      saveSession({
+        url: base,
+        user: user.trim(),
+        token: loginData.token,
+        expiresAt: loginData.expiresAt,
+      });
+      await fetchStatusWithToken(base, loginData.token, false);
     } catch {
       setError(
-        "Could not reach the bot server. Check that npm start (or Render URL) is running.",
+        "Could not reach the bot server. Check your Bot Server URL (no trailing slash).",
       );
-      setStatus(null);
     } finally {
       setLoading(false);
     }
-  }, [url, user, pass, cleanBase, authHeader]);
+  }, [cleanBase, token, pass, user, fetchStatusWithToken]);
 
-  const pollStatus = useCallback(async () => {
-    if (!url.trim() || !pass) return;
-    try {
-      const resp = await fetch(`${cleanBase()}/api/status`, {
-        headers: { Authorization: authHeader() },
-      });
-      if (!resp.ok) return;
-      const data = (await resp.json().catch(() => ({}))) as Partial<BotStatus>;
-      if (typeof data.connectionState === "string" && data.config) {
-        setStatus(data as BotStatus);
+  async function signOutPanel() {
+    const base = cleanBase();
+    const activeToken = token;
+    saveSession(null);
+    setToken(null);
+    setStatus(null);
+    setPass("");
+    if (activeToken && base) {
+      try {
+        await fetch(`${base}/api/logout-admin`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${activeToken}` },
+        });
+      } catch {
+        // ignore
       }
-    } catch {
-      // silent background poll
     }
-  }, [url, pass, cleanBase, authHeader]);
+    toast.success("Admin bot session locked.");
+  }
 
   // Auto-refresh QR / linking state every 3s while connecting or waiting to scan
   useEffect(() => {
     const st = status?.connectionState;
     if (
-      st !== "starting" &&
-      st !== "reconnecting" &&
-      st !== "qr" &&
-      st !== "logged_out"
+      !token ||
+      (st !== "starting" &&
+        st !== "reconnecting" &&
+        st !== "qr" &&
+        st !== "logged_out")
     ) {
       return;
     }
     const id = window.setInterval(() => {
-      void pollStatus();
+      void fetchStatusWithToken(cleanBase(), token, true);
     }, 3000);
     return () => window.clearInterval(id);
-  }, [status?.connectionState, pollStatus]);
+  }, [status?.connectionState, token, cleanBase, fetchStatusWithToken]);
 
   async function saveConfig() {
+    if (!token) return;
     setSaving(true);
     try {
       const resp = await fetch(`${cleanBase()}/api/config`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: authHeader(),
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(config),
       });
@@ -187,6 +262,13 @@ export function WhatsAppAdminPanel() {
         config?: BotConfig;
         error?: string;
       };
+      if (resp.status === 401) {
+        saveSession(null);
+        setToken(null);
+        setStatus(null);
+        toast.error("Session expired — sign in again.");
+        return;
+      }
       if (!resp.ok || !data.ok) {
         toast.error(data.error || "Could not save settings.");
         return;
@@ -201,12 +283,13 @@ export function WhatsAppAdminPanel() {
   }
 
   async function disconnectAndRelink() {
+    if (!token) return;
     if (!window.confirm("Disconnect WhatsApp and generate a fresh QR code?")) return;
     try {
       const resp = await fetch(`${cleanBase()}/logout`, {
         method: "POST",
         headers: {
-          Authorization: authHeader(),
+          Authorization: `Bearer ${token}`,
           Accept: "application/json",
         },
       });
@@ -220,7 +303,10 @@ export function WhatsAppAdminPanel() {
           : null,
       );
       toast.success("Logged out! Generating a fresh QR code automatically...");
-      window.setTimeout(() => void pollStatus(), 2000);
+      window.setTimeout(
+        () => void fetchStatusWithToken(cleanBase(), token, true),
+        2000,
+      );
     } catch {
       toast.error("Failed to reach bot server.");
     }
@@ -267,11 +353,11 @@ export function WhatsAppAdminPanel() {
               </h2>
             </div>
             <p className="mt-0.5 text-[0.75rem] text-ink-soft">
-              Private live control — edit numbers, mode &amp; scan QR without touching <code className="font-mono text-[0.7rem]">.env</code>. Credentials stay only in your browser.
+              Secured with <strong>scrypt hash + signed 24h token</strong>. Your password is never saved in browser storage.
             </p>
           </div>
           <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-1 text-[0.68rem] font-semibold text-emerald-700 dark:text-emerald-300">
-            <ShieldCheck className="size-3.5" /> Auth Locked
+            <ShieldCheck className="size-3.5" /> Scrypt + Token
           </span>
         </div>
 
@@ -323,8 +409,17 @@ export function WhatsAppAdminPanel() {
             ) : (
               <RefreshCw className="size-3.5" />
             )}
-            {status ? "Refresh Status" : "Connect to Bot"}
+            {token ? "Refresh Status" : "Connect & Sign In"}
           </button>
+          {token ? (
+            <button
+              type="button"
+              onClick={() => void signOutPanel()}
+              className="press-btn-outline"
+            >
+              Lock Session
+            </button>
+          ) : null}
           {status ? (
             <span
               className={cn(
