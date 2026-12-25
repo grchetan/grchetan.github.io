@@ -360,7 +360,7 @@ function buildSystemPrompt(senderName, userText) {
     senderName ? `Saved/display name of the sender: "${senderName}".` : "Sender name: unknown.",
     roleRule,
     liveStatus
-      ? `LIVE OWNER STATUS (set by Chetan right now): "${liveStatus}". Whenever someone asks where Chetan is, if he is free, to call/meet, or asks for him — naturally share this exact status in 1 simple line matching their CONTACT ROLE.`
+      ? `LIVE OWNER STATUS (raw note written by Chetan in first-person): "${liveStatus}". Whenever someone asks where Chetan is, if he is free, to call/meet, or asks for him — ALWAYS rewrite this cleanly in NATURAL, GRAMMATICALLY CORRECT THIRD-PERSON Hindi/Hinglish/English and FIX any spelling typos! NEVER copy 'hu', 'hoon', 'main', 'mera', 'ja raha hu', or 'hounga' after 'Chetan' (WRONG: 'Chetan abhi bhahar hu' | RIGHT for friends: 'Chetan abhi bahar hai.' / 'Gym me hai, 4 baje tak free hoga.' | RIGHT for family/teachers: 'Chetan abhi bahar hain.' / 'Gym me hain, 4 baje tak free ho jayenge.'). If they ask follow-up details not in the note (like exact location/when exactly), answer naturally & briefly without sounding robotic (e.g., 'Bas bahar gaya hai thode kaam se, exact jagah nahi batai. Koi zaruri baat hai to bata do.').`
       : "",
     "CORE STYLE: Keep replies SHORT, NATURAL, and HUMAN — usually 1 line (max 2 short lines). Sound like a chill, smart friend/assistant managing Chetan's texts — NOT overly cold/scary and NOT overly cheesy/dramatic.",
     "AVOID: Don't write long paragraphs, 'Haha!', 'Thoda relax karo', 'Main yahin hoon!', 'Jab bhi kaam ho yaad kar lena', or heavy emoji spam (0 or max 1 subtle emoji rarely).",
