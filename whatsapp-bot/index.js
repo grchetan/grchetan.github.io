@@ -10,6 +10,7 @@ import makeWASocket, {
 } from "@whiskeysockets/baileys";
 import { Boom } from "@hapi/boom";
 import QRCode from "qrcode";
+import { createCloudStore } from "./cloud-store.js";
 
 // Dedicated key name so website (GEMINI_API_KEY) and WhatsApp bot (WHATSAPP_GEMINI_API_KEY) stay 100% separate!
 const GEMINI_API_KEY = (
@@ -26,6 +27,7 @@ const AUTH_DIR = (process.env.AUTH_DIR || "auth_info").trim();
 const CONFIG_FILE = path.resolve(AUTH_DIR, "bot-config.json");
 const CONTACTS_FILE = path.resolve(AUTH_DIR, "contacts.json");
 const MEMORY_FILE = path.resolve(AUTH_DIR, "memory.json");
+const cloudStore = createCloudStore(AUTH_DIR);
 
 // Hash password using Node built-in scrypt (never keep raw ADMIN_PASSWORD in memory after startup!)
 const PASSWORD_SCRYPT_RECORD = (() => {
@@ -128,6 +130,7 @@ function scheduleSaveMemory() {
         .slice(0, MAX_MEMORY_CHATS);
       const obj = Object.fromEntries(fresh);
       fs.writeFileSync(MEMORY_FILE, JSON.stringify(obj), "utf8");
+      cloudStore.scheduleSave(5000);
     } catch {
       // ignore disk errors
     }
@@ -171,6 +174,7 @@ function scheduleSaveContacts() {
         count += 1;
       }
       fs.writeFileSync(CONTACTS_FILE, JSON.stringify(obj), "utf8");
+      cloudStore.scheduleSave(5000);
     } catch {
       // ignore disk write errors
     }
@@ -277,6 +281,7 @@ function saveBotConfig(next) {
   try {
     fs.mkdirSync(path.resolve(AUTH_DIR), { recursive: true });
     fs.writeFileSync(CONFIG_FILE, JSON.stringify(next, null, 2), "utf8");
+    cloudStore.scheduleSave(1500);
   } catch (err) {
     console.warn("[Config] Could not persist bot-config.json:", err?.message || err);
   }
@@ -968,6 +973,7 @@ function startPrivateServer() {
       connectedUser = "";
       contactsMap.clear();
       chatMemory.clear();
+      void cloudStore.saveNow(); // persist cleared session (keeps bot-config.json!)
       connectionState = "reconnecting";
       if ((req.headers.accept || "").includes("application/json")) {
         res.writeHead(200, { "Content-Type": "application/json" });
@@ -1014,7 +1020,10 @@ async function startBot() {
   });
   activeSock = sock;
 
-  sock.ev.on("creds.update", saveCreds);
+  sock.ev.on("creds.update", async () => {
+    await saveCreds();
+    cloudStore.scheduleSave(2500);
+  });
 
   // Sync saved phone contact names (c.name) & WhatsApp profile names (c.notify)
   sock.ev.on("messaging-history.set", ({ contacts }) => {
@@ -1222,6 +1231,17 @@ function startKeepAlive() {
   console.log(`[KeepAlive] Active — pinging /health every 10 min.`);
 }
 
-startPrivateServer();
-startKeepAlive();
-void startBot();
+async function bootstrap() {
+  startPrivateServer();
+  startKeepAlive();
+  const restored = await cloudStore.restore();
+  if (restored) {
+    botConfig = loadBotConfig();
+    loadContacts();
+    loadChatMemory();
+    console.log(`[CloudStore] Reloaded config (mode=${botConfig.botMode}), ${contactsMap.size} contacts, ${chatMemory.size} chats.`);
+  }
+  await startBot();
+}
+
+void bootstrap();
