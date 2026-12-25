@@ -24,6 +24,7 @@ const RAW_ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || "").trim();
 const ENV_PASSWORD_HASH = (process.env.ADMIN_PASSWORD_HASH || "").trim();
 const AUTH_DIR = (process.env.AUTH_DIR || "auth_info").trim();
 const CONFIG_FILE = path.resolve(AUTH_DIR, "bot-config.json");
+const CONTACTS_FILE = path.resolve(AUTH_DIR, "contacts.json");
 
 // Hash password using Node built-in scrypt (never keep raw ADMIN_PASSWORD in memory after startup!)
 const PASSWORD_SCRYPT_RECORD = (() => {
@@ -73,6 +74,88 @@ const COOLDOWN_MS = 2500;
 
 const chatMemory = new Map();
 const lastReplyAt = new Map();
+const contactsMap = new Map(); // jid/phone -> { name (saved contact), notify (profile name) }
+let contactsSaveTimer = null;
+
+function loadContacts() {
+  try {
+    if (!fs.existsSync(CONTACTS_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(CONTACTS_FILE, "utf8"));
+    if (raw && typeof raw === "object") {
+      for (const [k, v] of Object.entries(raw)) {
+        if (v && typeof v === "object") {
+          contactsMap.set(k, {
+            name: typeof v.name === "string" ? v.name : "",
+            notify: typeof v.notify === "string" ? v.notify : "",
+          });
+        }
+      }
+    }
+  } catch {
+    // ignore corrupt contacts file
+  }
+}
+
+function scheduleSaveContacts() {
+  if (contactsSaveTimer) return;
+  contactsSaveTimer = setTimeout(() => {
+    contactsSaveTimer = null;
+    try {
+      fs.mkdirSync(path.resolve(AUTH_DIR), { recursive: true });
+      const obj = {};
+      let count = 0;
+      for (const [k, v] of contactsMap.entries()) {
+        if (count >= 3000) break;
+        obj[k] = v;
+        count += 1;
+      }
+      fs.writeFileSync(CONTACTS_FILE, JSON.stringify(obj), "utf8");
+    } catch {
+      // ignore disk write errors
+    }
+  }, 1500);
+}
+
+function upsertContacts(list) {
+  if (!Array.isArray(list) || list.length === 0) return;
+  let changed = false;
+  for (const c of list) {
+    const id = typeof c?.id === "string" ? c.id : "";
+    if (!id || id.endsWith("@g.us") || id.endsWith("@newsletter")) continue;
+    const phoneKey = id.split("@")[0].replace(/\D/g, "");
+    const savedName = typeof c.name === "string" ? c.name.trim() : "";
+    const notifyName = typeof c.notify === "string" ? c.notify.trim() : "";
+    if (!savedName && !notifyName) continue;
+
+    for (const key of [id, phoneKey].filter(Boolean)) {
+      const prev = contactsMap.get(key) || { name: "", notify: "" };
+      const next = {
+        name: savedName || prev.name,
+        notify: notifyName || prev.notify,
+      };
+      if (next.name !== prev.name || next.notify !== prev.notify) {
+        contactsMap.set(key, next);
+        changed = true;
+      }
+    }
+  }
+  if (changed) scheduleSaveContacts();
+}
+
+function resolveSenderName(jid, phone, pushName) {
+  const byJid = contactsMap.get(jid);
+  const byPhone = phone ? contactsMap.get(phone) : undefined;
+  return (
+    byJid?.name ||
+    byPhone?.name ||
+    (pushName || "").trim() ||
+    byJid?.notify ||
+    byPhone?.notify ||
+    ""
+  );
+}
+
+loadContacts();
 
 function cleanPhoneList(input) {
   const arr = Array.isArray(input)
@@ -754,6 +837,7 @@ function startPrivateServer() {
       }
       latestQrDataUrl = "";
       connectedUser = "";
+      contactsMap.clear();
       connectionState = "reconnecting";
       if ((req.headers.accept || "").includes("application/json")) {
         res.writeHead(200, { "Content-Type": "application/json" });
@@ -801,6 +885,20 @@ async function startBot() {
   activeSock = sock;
 
   sock.ev.on("creds.update", saveCreds);
+
+  // Sync saved phone contact names (c.name) & WhatsApp profile names (c.notify)
+  sock.ev.on("messaging-history.set", ({ contacts }) => {
+    if (contacts?.length) {
+      upsertContacts(contacts);
+      console.log(`[Contacts] Synced ${contactsMap.size} entries from history.`);
+    }
+  });
+  sock.ev.on("contacts.upsert", (contacts) => {
+    upsertContacts(contacts);
+  });
+  sock.ev.on("contacts.update", (contacts) => {
+    upsertContacts(contacts);
+  });
 
   sock.ev.on("connection.update", async (update) => {
     if (sock !== activeSock) return;
@@ -885,13 +983,13 @@ async function startBot() {
         if (now - (lastReplyAt.get(jid) || 0) < COOLDOWN_MS) continue;
         lastReplyAt.set(jid, now);
 
-        const senderName = (msg.pushName || "").trim();
+        const senderName = resolveSenderName(jid, phone, msg.pushName);
         const mem = chatMemory.get(jid);
         const prevTurns =
           mem && now - mem.savedAt < MEMORY_TTL_MS ? mem.turns : [];
         const nextTurns = [
           ...prevTurns,
-          { role: "user", text: promptText.slice(0, 1000) },
+          { role: "user", text: promptText.slice(0, 2000) },
         ].slice(-MAX_TURNS);
 
         console.log(`[IN] ${senderName || phone}: ${promptText}`);
