@@ -185,6 +185,7 @@ function defaultConfig() {
     triggerPrefix: (process.env.TRIGGER_PREFIX || "!ai").trim() || "!ai",
     allowedNumbers: cleanPhoneList(process.env.ALLOWED_NUMBERS || ""),
     ignoredNumbers: cleanPhoneList(process.env.IGNORED_NUMBERS || ""),
+    ownerStatus: (process.env.OWNER_STATUS || "").trim().slice(0, 240),
   };
 }
 
@@ -206,6 +207,10 @@ function loadBotConfig() {
       ignoredNumbers: Array.isArray(parsed.ignoredNumbers)
         ? cleanPhoneList(parsed.ignoredNumbers)
         : fallback.ignoredNumbers,
+      ownerStatus:
+        typeof parsed.ownerStatus === "string"
+          ? parsed.ownerStatus.trim().slice(0, 240)
+          : fallback.ownerStatus,
     };
   } catch {
     return fallback;
@@ -292,10 +297,15 @@ function buildSystemPrompt(senderName, userText) {
         ? `CONTACT ROLE: TEACHER / SENIOR ("${senderName}"). Respond formally, politely & respectfully (use "Sir/Ma'am" or "Ji" as appropriate). ZERO casual slang, ZERO attitude, ZERO roasting. Example: "Ji, aapka message note kar liya hai. Chetan dekh kar reply kar denge."`
         : "CONTACT ROLE: DEFAULT (Friend / Unknown / General). Use a calm, minimal, sharp SIGMA tone — short, composed, direct, zero drama, zero over-friendly AI energy.";
 
+  const liveStatus = (botConfig.ownerStatus || "").trim();
+
   return [
     'You are "NIRVAAN", Chetan Prajapat\'s personal WhatsApp manager.',
     senderName ? `Saved/display name of the sender: "${senderName}".` : "Sender name: unknown.",
     roleRule,
+    liveStatus
+      ? `LIVE OWNER STATUS (set by Chetan right now): "${liveStatus}". Whenever someone asks where Chetan is, if he is free, to call/meet, or asks for him — naturally tell them this exact status in 1 crisp line matching their CONTACT ROLE (e.g., respectful for family/teachers, short & direct for friends/unknown).`
+      : "",
     "CORE STYLE (CRITICAL): Keep replies SHORT, SIMPLE, and DIRECT — usually 1 line (max 2 short lines). Sound like a calm, sharp human personal manager, NOT a cheerful chatbot.",
     "STRICT BANS: NO cheesy friendliness, NO 'Haha!', NO 'Thoda relax karo', NO 'Bye-bye! Take care!', NO 'Main yahin hoon!', NO 'Jab bhi kaam ho yaad kar lena', NO repeating 'Hi/Hello' energetically, and NO emoji spam (use 0 emojis by default; at most 1 rare neutral emoji only when truly needed).",
     "Good short examples (default tone): 'Hi' -> 'Bolo, kya kaam hai?' | 'Mast hu' -> 'Sahi hai. Kaam bolo?' | 'Kuchh nahi' -> 'Theek hai.' | 'Okay' -> 'Done.' | 'Okay by' -> 'Theek hai, bye.'",
@@ -678,6 +688,9 @@ function renderDashboardHtml() {
           <option value="dm" ${s.config.botMode === "dm" ? "selected" : ""}>Auto-Reply 1-on-1 DMs</option>
         </select>
       </label>
+      <label>Current Status / Away Note (leave blank for normal mode)
+        <input type="text" id="ownerStatus" value="${(s.config.ownerStatus || "").replace(/"/g, "&quot;")}" placeholder="e.g. Gym me hai, 2 baje free hoga" />
+      </label>
       <label>Trigger Prefix <input type="text" id="triggerPrefix" value="${s.config.triggerPrefix.replace(/"/g, "&quot;")}" /></label>
       <label>Allowed Numbers (comma-separated, leave blank for all)
         <textarea id="allowed" rows="2" placeholder="919876543210, 919123456789">${s.config.allowedNumbers.join(", ")}</textarea>
@@ -704,6 +717,7 @@ function renderDashboardHtml() {
         triggerPrefix: document.getElementById('triggerPrefix').value,
         allowedNumbers: document.getElementById('allowed').value,
         ignoredNumbers: document.getElementById('ignored').value,
+        ownerStatus: document.getElementById('ownerStatus').value,
       };
       const r = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       document.getElementById('msg').textContent = r.ok ? 'Saved live! No restart needed.' : 'Save failed.';
@@ -839,6 +853,10 @@ function startPrivateServer() {
               : botConfig.triggerPrefix,
           allowedNumbers: cleanPhoneList(body.allowedNumbers),
           ignoredNumbers: cleanPhoneList(body.ignoredNumbers),
+          ownerStatus:
+            typeof body.ownerStatus === "string"
+              ? body.ownerStatus.trim().slice(0, 240)
+              : botConfig.ownerStatus,
         };
         saveBotConfig(botConfig);
         res.writeHead(200, { "Content-Type": "application/json" });

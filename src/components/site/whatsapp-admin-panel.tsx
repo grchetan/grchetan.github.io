@@ -19,6 +19,7 @@ type BotConfig = {
   triggerPrefix: string;
   allowedNumbers: string[];
   ignoredNumbers: string[];
+  ownerStatus?: string;
 };
 
 type BotStatus = {
@@ -133,6 +134,7 @@ export function WhatsAppAdminPanel() {
     triggerPrefix: "!ai",
     allowedNumbers: [],
     ignoredNumbers: [],
+    ownerStatus: "",
   });
   const [allowedInput, setAllowedInput] = useState("");
   const [ignoredInput, setIgnoredInput] = useState("");
@@ -171,7 +173,12 @@ export function WhatsAppAdminPanel() {
         }
         if (typeof data.connectionState === "string" && data.config) {
           setStatus(data as BotStatus);
-          if (!silent) setConfig(data.config);
+          if (!silent) {
+            setConfig({
+              ...data.config,
+              ownerStatus: typeof data.config.ownerStatus === "string" ? data.config.ownerStatus : "",
+            });
+          }
         }
       } catch {
         if (!silent) {
@@ -314,7 +321,12 @@ export function WhatsAppAdminPanel() {
         toast.error(data.error || "Could not save settings.");
         return;
       }
-      if (data.config) setConfig(data.config);
+      if (data.config) {
+        setConfig({
+          ...data.config,
+          ownerStatus: typeof data.config.ownerStatus === "string" ? data.config.ownerStatus : "",
+        });
+      }
       toast.success("WhatsApp bot settings saved live!");
     } catch {
       toast.error("Failed to reach bot server.");
@@ -570,6 +582,66 @@ export function WhatsAppAdminPanel() {
                 <Power className="size-3.5" />
                 {config.enabled ? "Bot ON" : "Bot PAUSED"}
               </button>
+            </div>
+
+            {/* Live Owner Status / Away Note (Phone-friendly, instant!) */}
+            <div className="space-y-2 rounded-xl border border-ink/10 bg-paper p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="label !mb-0">
+                  Live Status / Away Note
+                </span>
+                <span
+                  className={cn(
+                    "rounded-md border px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider",
+                    (config.ownerStatus || "").trim()
+                      ? "border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300"
+                      : "border-ink/12 bg-paper text-ink-soft",
+                  )}
+                >
+                  {(config.ownerStatus || "").trim() ? "Active" : "Normal Mode"}
+                </span>
+              </div>
+              <p className="text-[0.72rem] text-ink-soft">
+                Short note daalo (jaise <em>&ldquo;Gym me hoon, 2 baje free hounga&rdquo;</em>) — AI sabko role ke hisab se bata dega. Khaali chhod doge to normal mode chalega.
+              </p>
+              <input
+                type="text"
+                value={config.ownerStatus || ""}
+                onChange={(e) =>
+                  setConfig((prev) => ({
+                    ...prev,
+                    ownerStatus: e.target.value,
+                  }))
+                }
+                placeholder="e.g. Gym me hoon, 2 baje free hounga"
+                maxLength={240}
+                className="admin-field !mt-1"
+              />
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {[
+                  { label: "Clear", val: "" },
+                  { label: "Gym me hoon", val: "Gym me hai, thodi der me free hoga." },
+                  { label: "Kaam me busy", val: "Kaam me busy hai, free hote hi reply karega." },
+                  { label: "College me hoon", val: "College me hai, shaam tak free hoga." },
+                  { label: "So raha hoon", val: "Abhi so raha hai, uth kar reply karega." },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() =>
+                      setConfig((prev) => ({ ...prev, ownerStatus: preset.val }))
+                    }
+                    className={cn(
+                      "cursor-pointer rounded-md border px-2 py-1 text-[0.68rem] font-medium transition-colors",
+                      preset.val === ""
+                        ? "border-rose-500/25 text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
+                        : "border-ink/12 bg-paper text-ink-soft hover:border-ink/30 hover:text-ink",
+                    )}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
