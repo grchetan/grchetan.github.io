@@ -116,25 +116,53 @@ function Home() {
       <Testimonials figure="08" tint />
       <Process figure="09" tint={false} />
 
-      <Section id="cta" tint>
-        <div className="plate p-8 sm:p-12">
-          <span className="label">Get in Touch</span>
-          <h2 className="mt-5 max-w-2xl text-[clamp(2rem,5vw,3.4rem)]">
-            Have a project in mind? <span className="chrome-text">Let's build it.</span>
-          </h2>
-          <p className="mt-5 max-w-xl text-[1rem] leading-[1.8] text-ink-soft">
-            Whether you need a full-stack web application, a modern website, or technical consulting, I am available to help.
-          </p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <Link to="/contact" className="press-btn">
-              Get in Touch <ArrowRight className="size-3.5" strokeWidth={1.5} />
-            </Link>
-            <Link to="/about" className="press-btn-outline">
-              About Me
-            </Link>
+      <section
+        id="cta"
+        className="group/cta relative z-10 m-0 w-full overflow-hidden rounded-none border-y border-neutral-900/15 bg-neutral-950 text-white dark:border-white/15 dark:bg-[#0b0a14]"
+      >
+        {/* Subtle hairline top accent */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent"
+        />
+
+        {/* Architectural subtle grid texture */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:linear-gradient(to_right,#fff_1px,transparent_1px),linear-gradient(to_bottom,#fff_1px,transparent_1px)] [background-size:48px_48px]"
+        />
+
+        {/* Soft drifting ambient light beam on hover */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-24 -top-24 size-80 rounded-full bg-white/[0.06] blur-3xl transition-transform duration-700 ease-out group-hover/cta:-translate-x-10 group-hover/cta:translate-y-6"
+        />
+
+        <div className="relative mx-auto flex w-full max-w-[84rem] flex-col items-start justify-between gap-6 px-5 py-12 sm:px-8 sm:py-14 md:flex-row md:items-center lg:px-14 lg:py-16">
+          <div className="min-w-0">
+            <span className="font-mono text-[0.65rem] uppercase tracking-[0.26em] text-white/55">
+              Get in Touch
+            </span>
+            <h2 className="mt-3 text-[clamp(1.65rem,3.6vw,2.75rem)] font-bold leading-tight tracking-tight text-white">
+              Have a project in mind?
+            </h2>
+            <p className="mt-2 max-w-xl text-[0.95rem] leading-relaxed text-white/70">
+              Available for full-stack development, web applications, and technical consulting.
+            </p>
           </div>
+
+          <Link
+            to="/contact"
+            className="group/btn inline-flex shrink-0 items-center gap-3 rounded-none border border-white bg-white px-7 py-3.5 font-mono text-[0.72rem] font-semibold uppercase tracking-[0.2em] text-neutral-950 transition-all duration-300 hover:-translate-y-0.5 hover:bg-transparent hover:text-white"
+          >
+            Get in Touch
+            <ArrowRight
+              className="size-4 transition-transform duration-300 group-hover/btn:translate-x-1"
+              strokeWidth={1.75}
+            />
+          </Link>
         </div>
-      </Section>
+      </section>
     </SiteShell>
   );
 }

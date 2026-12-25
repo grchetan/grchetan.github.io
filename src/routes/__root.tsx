@@ -82,13 +82,14 @@ function RootComponent() {
 
   useEffect(() => {
     const handleCopy = () => {
-      const selection = window.getSelection()?.toString().trim();
+      const selection = window.getSelection()?.toString().replace(/\s+/g, " ").trim();
       if (selection && selection.length > 0) {
-        const preview = selection.length > 30 ? `${selection.slice(0, 30)}...` : selection;
-        toast.success("Copied to clipboard!", {
-          description: `"${preview}"`,
+        const preview = selection.length > 34 ? `${selection.slice(0, 34)}…` : selection;
+        toast.success("Copied to clipboard", {
+          id: "clipboard-copy",
+          description: preview,
           position: "bottom-right",
-          duration: 3000,
+          duration: 2800,
         });
       }
     };
@@ -107,7 +108,7 @@ function RootComponent() {
         </ClickSpark>
         <NetworkStatusWatcher />
         <VersionWatcher />
-        <Toaster position="bottom-right" richColors />
+        <Toaster position="bottom-right" />
       </MotionPreferenceProvider>
     </QueryClientProvider>
   );
