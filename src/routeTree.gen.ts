@@ -19,6 +19,7 @@ import { Route as AdminRouteImport } from './routes/admin'
 import { Route as ArcadeRouteImport } from './routes/arcade'
 import { Route as CertificatesRouteImport } from './routes/certificates'
 import { Route as ContactRouteImport } from './routes/contact'
+import { Route as HiddenRouteImport } from './routes/hidden'
 import { Route as HireMeRouteImport } from './routes/hire-me'
 import { Route as RaceRouteImport } from './routes/race'
 import { Route as RecordRouteImport } from './routes/record'
@@ -81,6 +82,11 @@ const CertificatesRoute = CertificatesRouteImport.update({
 const ContactRoute = ContactRouteImport.update({
   id: '/contact',
   path: '/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HiddenRoute = HiddenRouteImport.update({
+  id: '/hidden',
+  path: '/hidden',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HireMeRoute = HireMeRouteImport.update({
@@ -160,6 +166,7 @@ export interface FileRoutesByFullPath {
   '/arcade': typeof ArcadeRoute
   '/certificates': typeof CertificatesRoute
   '/contact': typeof ContactRoute
+  '/hidden': typeof HiddenRoute
   '/hire-me': typeof HireMeRoute
   '/race': typeof RaceRoute
   '/record': typeof RecordRoute
@@ -185,6 +192,7 @@ export interface FileRoutesByTo {
   '/arcade': typeof ArcadeRoute
   '/certificates': typeof CertificatesRoute
   '/contact': typeof ContactRoute
+  '/hidden': typeof HiddenRoute
   '/hire-me': typeof HireMeRoute
   '/race': typeof RaceRoute
   '/record': typeof RecordRoute
@@ -211,6 +219,7 @@ export interface FileRoutesById {
   '/arcade': typeof ArcadeRoute
   '/certificates': typeof CertificatesRoute
   '/contact': typeof ContactRoute
+  '/hidden': typeof HiddenRoute
   '/hire-me': typeof HireMeRoute
   '/race': typeof RaceRoute
   '/record': typeof RecordRoute
@@ -238,6 +247,7 @@ export interface FileRouteTypes {
     | '/arcade'
     | '/certificates'
     | '/contact'
+    | '/hidden'
     | '/hire-me'
     | '/race'
     | '/record'
@@ -263,6 +273,7 @@ export interface FileRouteTypes {
     | '/arcade'
     | '/certificates'
     | '/contact'
+    | '/hidden'
     | '/hire-me'
     | '/race'
     | '/record'
@@ -288,6 +299,7 @@ export interface FileRouteTypes {
     | '/arcade'
     | '/certificates'
     | '/contact'
+    | '/hidden'
     | '/hire-me'
     | '/race'
     | '/record'
@@ -314,6 +326,7 @@ export interface RootRouteChildren {
   ArcadeRoute: typeof ArcadeRoute
   CertificatesRoute: typeof CertificatesRoute
   ContactRoute: typeof ContactRoute
+  HiddenRoute: typeof HiddenRoute
   HireMeRoute: typeof HireMeRoute
   RaceRoute: typeof RaceRoute
   RecordRoute: typeof RecordRoute
@@ -399,6 +412,13 @@ declare module '@tanstack/react-router' {
       path: '/contact'
       fullPath: '/contact'
       preLoaderRoute: typeof ContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/hidden': {
+      id: '/hidden'
+      path: '/hidden'
+      fullPath: '/hidden'
+      preLoaderRoute: typeof HiddenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/hire-me': {
@@ -506,6 +526,7 @@ const rootRouteChildren: RootRouteChildren = {
   ArcadeRoute: ArcadeRoute,
   CertificatesRoute: CertificatesRoute,
   ContactRoute: ContactRoute,
+  HiddenRoute: HiddenRoute,
   HireMeRoute: HireMeRoute,
   RaceRoute: RaceRoute,
   RecordRoute: RecordRoute,
