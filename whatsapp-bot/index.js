@@ -42,8 +42,13 @@ const PASSWORD_SCRYPT_RECORD = (() => {
   return { salt, hashHex };
 })();
 
+// Derive deterministic secret when SESSION_SECRET isn't set so 24h admin tokens survive Render restarts
 const SESSION_SECRET =
-  (process.env.SESSION_SECRET || "").trim() || crypto.randomBytes(32).toString("hex");
+  (process.env.SESSION_SECRET || "").trim() ||
+  crypto
+    .createHmac("sha256", `${RAW_ADMIN_PASSWORD || ENV_PASSWORD_HASH}|${GEMINI_API_KEY}`)
+    .update("nirvaan-wa-session-v2")
+    .digest("hex");
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOGIN_LOCK_MS = 15 * 60 * 1000; // 15 min brute-force lockout
@@ -173,10 +178,10 @@ function cleanPhoneList(input) {
 }
 
 function defaultConfig() {
-  const envMode = (process.env.BOT_MODE || "trigger").trim().toLowerCase();
+  const envMode = (process.env.BOT_MODE || "dm").trim().toLowerCase();
   return {
     enabled: true,
-    botMode: envMode === "dm" ? "dm" : "trigger",
+    botMode: envMode === "trigger" ? "trigger" : "dm",
     triggerPrefix: (process.env.TRIGGER_PREFIX || "!ai").trim() || "!ai",
     allowedNumbers: cleanPhoneList(process.env.ALLOWED_NUMBERS || ""),
     ignoredNumbers: cleanPhoneList(process.env.IGNORED_NUMBERS || ""),
@@ -960,11 +965,15 @@ async function startBot() {
         }
 
         const phone = jid.split("@")[0].replace(/\D/g, "");
-        if (botConfig.ignoredNumbers.includes(phone)) continue;
+        if (botConfig.ignoredNumbers.includes(phone)) {
+          console.log(`[SKIP] ${phone}: in ignoredNumbers`);
+          continue;
+        }
         if (
           botConfig.allowedNumbers.length > 0 &&
           !botConfig.allowedNumbers.includes(phone)
         ) {
+          console.log(`[SKIP] ${phone}: not in allowedNumbers`);
           continue;
         }
 
@@ -975,12 +984,18 @@ async function startBot() {
         if (botConfig.botMode === "trigger") {
           const lowerRaw = rawText.toLowerCase();
           const lowerPrefix = botConfig.triggerPrefix.toLowerCase();
-          if (!lowerRaw.startsWith(lowerPrefix)) continue;
+          if (!lowerRaw.startsWith(lowerPrefix)) {
+            console.log(`[SKIP] ${phone}: mode=trigger (missing "${botConfig.triggerPrefix}")`);
+            continue;
+          }
           promptText = rawText.slice(botConfig.triggerPrefix.length).trim() || "Hi";
         }
 
         const now = Date.now();
-        if (now - (lastReplyAt.get(jid) || 0) < COOLDOWN_MS) continue;
+        if (now - (lastReplyAt.get(jid) || 0) < COOLDOWN_MS) {
+          console.log(`[SKIP] ${phone}: cooldown`);
+          continue;
+        }
         lastReplyAt.set(jid, now);
 
         const senderName = resolveSenderName(jid, phone, msg.pushName);
