@@ -70,6 +70,8 @@ const PREFERRED_MODELS = Array.from(
     ].filter(Boolean)
   )
 );
+const modelCooldownUntil = new Map(); // model -> timestamp (skip dead/429 models temporarily!)
+let lastGoodModel = "";
 
 const ALLOWED_ORIGINS = [
   /^https:\/\/(www\.)?chetanprajapat\.in$/i,
@@ -472,9 +474,16 @@ async function askGemini(systemInstruction, turns, imagePart = null) {
     });
   }
 
-  for (const model of PREFERRED_MODELS) {
+  const now = Date.now();
+  const orderedModels = [
+    ...(lastGoodModel ? [lastGoodModel] : []),
+    ...PREFERRED_MODELS.filter((m) => m !== lastGoodModel),
+  ];
+
+  for (const model of orderedModels) {
+    if ((modelCooldownUntil.get(model) || 0) > now) continue;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), imagePart ? 16000 : 11000);
+    const timer = setTimeout(() => controller.abort(), imagePart ? 10000 : 6500);
     try {
       const resp = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
@@ -499,6 +508,9 @@ async function askGemini(systemInstruction, turns, imagePart = null) {
       if (!resp.ok) {
         const errBody = await resp.text().catch(() => "");
         console.warn(`[Gemini] ${model} HTTP ${resp.status}: ${errBody.slice(0, 140)}`);
+        // Put 404 (not found) on 30-min cooldown and 429 (quota) on 3-min cooldown for instant replies!
+        if (resp.status === 404) modelCooldownUntil.set(model, Date.now() + 30 * 60 * 1000);
+        else if (resp.status === 429) modelCooldownUntil.set(model, Date.now() + 3 * 60 * 1000);
         continue;
       }
       const data = await resp.json();
@@ -508,7 +520,10 @@ async function askGemini(systemInstruction, turns, imagePart = null) {
           .map((p) => p.text || "")
           .join("")
           .trim() || "";
-      if (text) return formatWhatsApp(text);
+      if (text) {
+        lastGoodModel = model;
+        return formatWhatsApp(text);
+      }
     } catch (err) {
       console.warn(`[Gemini] ${model} failed:`, err?.message || err);
     } finally {
@@ -1212,12 +1227,17 @@ async function startBot() {
         let imagePart = null;
         if (imageMeta && !imageMeta.tooLarge) {
           try {
-            const buf = await downloadMediaMessage(
-              msg,
-              "buffer",
-              {},
-              { reuploadRequest: sock.updateMediaMessage }
-            );
+            const buf = await Promise.race([
+              downloadMediaMessage(
+                msg,
+                "buffer",
+                {},
+                { reuploadRequest: sock.updateMediaMessage }
+              ),
+              new Promise((_, reject) =>
+                setTimeout(() => reject(new Error("Image download timeout")), 8000)
+              ),
+            ]);
             if (Buffer.isBuffer(buf) && buf.length > 0 && buf.length <= MAX_IMAGE_BYTES) {
               imagePart = { mimeType: imageMeta.mimeType, base64: buf.toString("base64") };
             } else {
@@ -1263,7 +1283,7 @@ async function startBot() {
           imagePart
         );
         imagePart = null; // release base64 buffer immediately
-        await sleep(800 + Math.floor(Math.random() * 900));
+        await sleep(300 + Math.floor(Math.random() * 400));
         try {
           await sock.sendMessage(jid, { text: reply }, { quoted: msg });
         } catch (quoteErr) {
