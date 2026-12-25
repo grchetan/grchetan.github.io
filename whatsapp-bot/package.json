@@ -1,9 +1,9 @@
 {
   "name": "nirvaan-whatsapp-bot",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
-  "description": "Standalone NIRVAAN WhatsApp Bot powered by Baileys & Google Gemini",
+  "description": "Standalone NIRVAAN WhatsApp Bot powered by Baileys, Gemini & Private QR Dashboard",
   "scripts": {
     "start": "node index.js"
   },
@@ -11,6 +11,7 @@
     "@hapi/boom": "^10.0.1",
     "@whiskeysockets/baileys": "^6.7.9",
     "dotenv": "^16.4.5",
+    "qrcode": "^1.5.4",
     "qrcode-terminal": "^0.12.0"
   }
 }

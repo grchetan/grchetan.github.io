@@ -1,0 +1,604 @@
+import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
+import {
+  CheckCircle2,
+  Loader2,
+  MessageCircle,
+  Plus,
+  Power,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  X,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+
+type BotConfig = {
+  enabled: boolean;
+  botMode: "trigger" | "dm";
+  triggerPrefix: string;
+  allowedNumbers: string[];
+  ignoredNumbers: string[];
+};
+
+type BotStatus = {
+  connectionState: string;
+  qrDataUrl: string;
+  connectedUser: string;
+  repliedCount: number;
+  uptimeMin: number;
+  keySource: string;
+  config: BotConfig;
+};
+
+const CREDS_KEY = "nirvaan_wa_admin_creds_v1";
+
+function loadCreds(): { url: string; user: string; pass: string } {
+  if (typeof window === "undefined") {
+    return { url: "http://localhost:3001", user: "chetan", pass: "" };
+  }
+  try {
+    const raw = window.localStorage.getItem(CREDS_KEY);
+    if (!raw) return { url: "http://localhost:3001", user: "chetan", pass: "" };
+    const p = JSON.parse(raw) as { url?: string; user?: string; pass?: string };
+    return {
+      url: typeof p.url === "string" && p.url ? p.url : "http://localhost:3001",
+      user: typeof p.user === "string" && p.user ? p.user : "chetan",
+      pass: typeof p.pass === "string" ? p.pass : "",
+    };
+  } catch {
+    return { url: "http://localhost:3001", user: "chetan", pass: "" };
+  }
+}
+
+export function WhatsAppAdminPanel() {
+  const [url, setUrl] = useState("http://localhost:3001");
+  const [user, setUser] = useState("chetan");
+  const [pass, setPass] = useState("");
+  const [status, setStatus] = useState<BotStatus | null>(null);
+  const [config, setConfig] = useState<BotConfig>({
+    enabled: true,
+    botMode: "trigger",
+    triggerPrefix: "!ai",
+    allowedNumbers: [],
+    ignoredNumbers: [],
+  });
+  const [allowedInput, setAllowedInput] = useState("");
+  const [ignoredInput, setIgnoredInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const c = loadCreds();
+    setUrl(c.url);
+    setUser(c.user);
+    setPass(c.pass);
+  }, []);
+
+  const authHeader = useCallback(() => {
+    const raw = `${user.trim()}:${pass}`;
+    try {
+      const bytes = new TextEncoder().encode(raw);
+      let bin = "";
+      for (const b of bytes) bin += String.fromCharCode(b);
+      return `Basic ${btoa(bin)}`;
+    } catch {
+      return `Basic ${btoa(raw)}`;
+    }
+  }, [user, pass]);
+
+  const cleanBase = useCallback(
+    () => url.trim().replace(/\/+$/, ""),
+    [url],
+  );
+
+  const connectAndFetch = useCallback(async () => {
+    if (!url.trim() || !pass) {
+      setError("Enter your Bot Server URL and ADMIN_PASSWORD first.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      try {
+        window.localStorage.setItem(
+          CREDS_KEY,
+          JSON.stringify({ url: cleanBase(), user: user.trim(), pass }),
+        );
+      } catch {
+        // ignore storage quota / privacy mode errors
+      }
+      const resp = await fetch(`${cleanBase()}/api/status`, {
+        headers: { Authorization: authHeader() },
+      });
+      const data = (await resp.json().catch(() => ({}))) as Partial<BotStatus> & {
+        error?: string;
+      };
+      if (!resp.ok) {
+        setError(data.error || `Request failed (${resp.status})`);
+        setStatus(null);
+        return;
+      }
+      if (typeof data.connectionState !== "string" || !data.config) {
+        setError("Unexpected response from bot server. Check the URL.");
+        setStatus(null);
+        return;
+      }
+      const nextStatus = data as BotStatus;
+      setStatus(nextStatus);
+      setConfig(nextStatus.config);
+    } catch {
+      setError(
+        "Could not reach the bot server. Check that npm start (or Render URL) is running.",
+      );
+      setStatus(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [url, user, pass, cleanBase, authHeader]);
+
+  const pollStatus = useCallback(async () => {
+    if (!url.trim() || !pass) return;
+    try {
+      const resp = await fetch(`${cleanBase()}/api/status`, {
+        headers: { Authorization: authHeader() },
+      });
+      if (!resp.ok) return;
+      const data = (await resp.json().catch(() => ({}))) as Partial<BotStatus>;
+      if (typeof data.connectionState === "string" && data.config) {
+        setStatus(data as BotStatus);
+      }
+    } catch {
+      // silent background poll
+    }
+  }, [url, pass, cleanBase, authHeader]);
+
+  // Auto-refresh QR / linking state every 3s while connecting or waiting to scan
+  useEffect(() => {
+    const st = status?.connectionState;
+    if (
+      st !== "starting" &&
+      st !== "reconnecting" &&
+      st !== "qr" &&
+      st !== "logged_out"
+    ) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      void pollStatus();
+    }, 3000);
+    return () => window.clearInterval(id);
+  }, [status?.connectionState, pollStatus]);
+
+  async function saveConfig() {
+    setSaving(true);
+    try {
+      const resp = await fetch(`${cleanBase()}/api/config`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: authHeader(),
+        },
+        body: JSON.stringify(config),
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        config?: BotConfig;
+        error?: string;
+      };
+      if (!resp.ok || !data.ok) {
+        toast.error(data.error || "Could not save settings.");
+        return;
+      }
+      if (data.config) setConfig(data.config);
+      toast.success("WhatsApp bot settings saved live!");
+    } catch {
+      toast.error("Failed to reach bot server.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function disconnectAndRelink() {
+    if (!window.confirm("Disconnect WhatsApp and generate a fresh QR code?")) return;
+    try {
+      const resp = await fetch(`${cleanBase()}/logout`, {
+        method: "POST",
+        headers: {
+          Authorization: authHeader(),
+          Accept: "application/json",
+        },
+      });
+      if (!resp.ok) {
+        toast.error("Could not disconnect.");
+        return;
+      }
+      setStatus((prev) =>
+        prev
+          ? { ...prev, connectionState: "reconnecting", qrDataUrl: "", connectedUser: "" }
+          : null,
+      );
+      toast.success("Logged out! Generating a fresh QR code automatically...");
+      window.setTimeout(() => void pollStatus(), 2000);
+    } catch {
+      toast.error("Failed to reach bot server.");
+    }
+  }
+
+  function addNumber(kind: "allowedNumbers" | "ignoredNumbers", raw: string) {
+    const clean = raw.replace(/\D/g, "");
+    if (clean.length < 7 || clean.length > 15) {
+      toast.error("Enter a valid number with country code (e.g. 919876543210).");
+      return;
+    }
+    setConfig((prev) => {
+      if (prev[kind].includes(clean)) return prev;
+      return { ...prev, [kind]: [...prev[kind], clean] };
+    });
+    if (kind === "allowedNumbers") setAllowedInput("");
+    else setIgnoredInput("");
+  }
+
+  function removeNumber(kind: "allowedNumbers" | "ignoredNumbers", num: string) {
+    setConfig((prev) => ({
+      ...prev,
+      [kind]: prev[kind].filter((n) => n !== num),
+    }));
+  }
+
+  const stateColor =
+    status?.connectionState === "connected"
+      ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+      : status?.connectionState === "qr"
+        ? "border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300"
+        : "border-ink/15 bg-paper text-ink-soft";
+
+  return (
+    <div className="space-y-5">
+      {/* Server Connection Card */}
+      <div className="plate space-y-4 rounded-2xl p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2">
+              <MessageCircle className="size-4 text-chrome-2" />
+              <h2 className="text-[1.05rem] font-semibold text-ink">
+                NIRVAAN WhatsApp Bot (Baileys)
+              </h2>
+            </div>
+            <p className="mt-0.5 text-[0.75rem] text-ink-soft">
+              Private live control — edit numbers, mode &amp; scan QR without touching <code className="font-mono text-[0.7rem]">.env</code>. Credentials stay only in your browser.
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-1 text-[0.68rem] font-semibold text-emerald-700 dark:text-emerald-300">
+            <ShieldCheck className="size-3.5" /> Auth Locked
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <label className="block">
+            <span className="label">Bot Server URL</span>
+            <input
+              type="url"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="http://localhost:3001 or https://...onrender.com"
+              className="admin-field"
+            />
+          </label>
+          <label className="block">
+            <span className="label">Admin User</span>
+            <input
+              type="text"
+              value={user}
+              onChange={(e) => setUser(e.target.value)}
+              placeholder="chetan"
+              className="admin-field"
+            />
+          </label>
+          <label className="block">
+            <span className="label">Admin Password</span>
+            <input
+              type="password"
+              value={pass}
+              onChange={(e) => setPass(e.target.value)}
+              placeholder="Your ADMIN_PASSWORD"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void connectAndFetch();
+              }}
+              className="admin-field"
+            />
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => void connectAndFetch()}
+            className="press-btn"
+          >
+            {loading ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <RefreshCw className="size-3.5" />
+            )}
+            {status ? "Refresh Status" : "Connect to Bot"}
+          </button>
+          {status ? (
+            <span
+              className={cn(
+                "rounded-md border px-2.5 py-1 text-[0.72rem] font-semibold uppercase tracking-wider",
+                stateColor,
+              )}
+            >
+              {status.connectionState}
+            </span>
+          ) : null}
+          {status ? (
+            <span className="text-[0.72rem] text-ink-soft">
+              Key: <strong className="font-mono text-ink">{status.keySource}</strong>
+            </span>
+          ) : null}
+        </div>
+
+        {error ? (
+          <p className="rounded-lg border border-rose-500/30 bg-rose-500/[0.06] px-3 py-2 text-[0.78rem] text-rose-600 dark:text-rose-400">
+            {error}
+          </p>
+        ) : null}
+      </div>
+
+      {/* Live Status + QR + Controls */}
+      {status ? (
+        <div className="grid gap-5 lg:grid-cols-12">
+          {/* Left: QR / Link Status */}
+          <div className="plate space-y-4 rounded-2xl p-4 sm:p-5 lg:col-span-5">
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-xl border border-ink/10 bg-paper p-3">
+                <span className="text-[0.65rem] font-semibold uppercase tracking-wider text-ink-soft">
+                  Replies Sent
+                </span>
+                <p className="mt-1 font-display text-[1.4rem] font-bold leading-none text-ink">
+                  {status.repliedCount}
+                </p>
+              </div>
+              <div className="rounded-xl border border-ink/10 bg-paper p-3">
+                <span className="text-[0.65rem] font-semibold uppercase tracking-wider text-ink-soft">
+                  Uptime
+                </span>
+                <p className="mt-1 font-display text-[1.4rem] font-bold leading-none text-ink">
+                  {status.uptimeMin}m
+                </p>
+              </div>
+            </div>
+
+            {status.connectionState === "qr" && status.qrDataUrl ? (
+              <div className="space-y-3 text-center">
+                <div className="mx-auto inline-block rounded-xl border border-ink/12 bg-white p-3">
+                  <img
+                    src={status.qrDataUrl}
+                    alt="WhatsApp QR Code"
+                    className="mx-auto size-56"
+                  />
+                </div>
+                <p className="text-[0.78rem] text-ink-soft">
+                  Open <strong>WhatsApp → Linked Devices → Link a Device</strong> and scan.
+                </p>
+              </div>
+            ) : status.connectionState === "connected" ? (
+              <div className="flex items-start gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.08] p-3.5 text-[0.82rem]">
+                <CheckCircle2 className="mt-0.5 size-4.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <div>
+                  <p className="font-semibold text-ink">
+                    Connected: {status.connectedUser || "WhatsApp Linked"}
+                  </p>
+                  <p className="text-[0.75rem] text-ink-soft">
+                    Groups, status &amp; newsletters are always ignored automatically.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <p className="text-[0.82rem] text-ink-soft">
+                Waiting for WhatsApp socket — click Refresh Status in a few seconds.
+              </p>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void disconnectAndRelink()}
+              className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/[0.08] px-3 py-2 text-[0.78rem] font-semibold text-rose-600 transition-colors hover:bg-rose-500/15 dark:text-rose-400"
+            >
+              <Trash2 className="size-3.5" /> Logout / Link New Number (QR)
+            </button>
+          </div>
+
+          {/* Right: Live Numbers & Mode Manager */}
+          <div className="plate space-y-4 rounded-2xl p-4 sm:p-5 lg:col-span-7">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink/10 pb-3">
+              <h3 className="text-[0.98rem] font-semibold text-ink">
+                Live Access &amp; Number Control
+              </h3>
+              <button
+                type="button"
+                onClick={() =>
+                  setConfig((prev) => ({ ...prev, enabled: !prev.enabled }))
+                }
+                className={cn(
+                  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[0.74rem] font-semibold transition-colors",
+                  config.enabled
+                    ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                    : "border-rose-500/35 bg-rose-500/12 text-rose-600 dark:text-rose-400",
+                )}
+              >
+                <Power className="size-3.5" />
+                {config.enabled ? "Bot ON" : "Bot PAUSED"}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <span className="label">Reply Mode</span>
+                <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-xl border border-ink/12 bg-paper p-1">
+                  {(
+                    [
+                      { id: "trigger", label: "Trigger Only" },
+                      { id: "dm", label: "Auto DM" },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() =>
+                        setConfig((prev) => ({ ...prev, botMode: m.id }))
+                      }
+                      className={cn(
+                        "cursor-pointer rounded-lg py-1.5 text-[0.74rem] font-medium transition-colors",
+                        config.botMode === m.id
+                          ? "bg-chrome-2 text-white"
+                          : "text-ink-soft hover:text-ink",
+                      )}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className="block">
+                <span className="label">Trigger Prefix</span>
+                <input
+                  type="text"
+                  value={config.triggerPrefix}
+                  onChange={(e) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      triggerPrefix: e.target.value,
+                    }))
+                  }
+                  placeholder="!ai"
+                  maxLength={20}
+                  className="admin-field"
+                />
+              </label>
+            </div>
+
+            {/* Allowed Numbers */}
+            <div className="space-y-2">
+              <span className="label">
+                Allowed Numbers ({config.allowedNumbers.length || "All DMs"})
+              </span>
+              <p className="text-[0.72rem] text-ink-soft">
+                Add numbers (with country code, e.g. <code className="font-mono">919876543210</code>) so AI replies ONLY to them. Leave empty to allow all 1-on-1 DMs.
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={allowedInput}
+                  onChange={(e) => setAllowedInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addNumber("allowedNumbers", allowedInput);
+                    }
+                  }}
+                  placeholder="919876543210"
+                  className="admin-field !mt-0 flex-1"
+                />
+                <button
+                  type="button"
+                  onClick={() => addNumber("allowedNumbers", allowedInput)}
+                  className="press-btn-outline shrink-0"
+                >
+                  <Plus className="size-3.5" /> Add
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {config.allowedNumbers.map((num) => (
+                  <span
+                    key={num}
+                    className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 font-mono text-[0.72rem] text-emerald-700 dark:text-emerald-300"
+                  >
+                    {num}
+                    <button
+                      type="button"
+                      onClick={() => removeNumber("allowedNumbers", num)}
+                      className="cursor-pointer opacity-70 hover:opacity-100"
+                      aria-label={`Remove ${num}`}
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* Ignored Numbers */}
+            <div className="space-y-2">
+              <span className="label">
+                Ignored / Blocked Numbers ({config.ignoredNumbers.length})
+              </span>
+              <p className="text-[0.72rem] text-ink-soft">
+                Exclude family, teachers, or personal contacts so AI never auto-replies to them.
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={ignoredInput}
+                  onChange={(e) => setIgnoredInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addNumber("ignoredNumbers", ignoredInput);
+                    }
+                  }}
+                  placeholder="919999999999"
+                  className="admin-field !mt-0 flex-1"
+                />
+                <button
+                  type="button"
+                  onClick={() => addNumber("ignoredNumbers", ignoredInput)}
+                  className="press-btn-outline shrink-0"
+                >
+                  <Plus className="size-3.5" /> Block
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {config.ignoredNumbers.map((num) => (
+                  <span
+                    key={num}
+                    className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-1 font-mono text-[0.72rem] text-rose-700 dark:text-rose-300"
+                  >
+                    {num}
+                    <button
+                      type="button"
+                      onClick={() => removeNumber("ignoredNumbers", num)}
+                      className="cursor-pointer opacity-70 hover:opacity-100"
+                      aria-label={`Unblock ${num}`}
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void saveConfig()}
+              className="press-btn w-full justify-center"
+            >
+              {saving ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="size-4" />
+              )}
+              Save Settings Live (No Restart)
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

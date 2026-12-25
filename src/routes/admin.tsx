@@ -29,6 +29,7 @@ import {
   LogOut,
   Mail,
   MailCheck,
+  MessageCircle,
   MessageSquareText,
   Moon,
   PanelLeftClose,
@@ -53,6 +54,7 @@ import { ArcadeControlManager } from "@/components/site/arcade-control";
 import { RaceControlManager } from "@/components/site/race-control";
 import { AdminCopilot } from "@/components/site/admin-copilot";
 import { ChatLogsPanel } from "@/components/site/chat-logs-panel";
+import { WhatsAppAdminPanel } from "@/components/site/whatsapp-admin-panel";
 import { handleStructuredPaste, StructuredText } from "@/components/site/rich-text";
 import { useTheme } from "@/components/site/chrome";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
@@ -104,7 +106,8 @@ type Tab =
   | "inbox"
   | "chatlogs"
   | "traffic"
-  | "copilot";
+  | "copilot"
+  | "whatsapp";
 
 function formatBytes(bytes?: number) {
   if (!bytes) return "0 B";
@@ -3420,6 +3423,7 @@ const NAV_GROUPS: NavGroup[] = [
     group: "Assistant",
     items: [
       { id: "copilot", label: "AI Copilot", hint: "Insights & drafts", icon: Sparkles },
+      { id: "whatsapp", label: "WhatsApp", hint: "Baileys bot", icon: MessageCircle },
     ],
   },
 ];
@@ -3980,6 +3984,11 @@ function AdminPage() {
                   unreadMessages={unreadMessages}
                   totalViews={totalViews}
                 />
+              </ErrorBoundary>
+            ) : null}
+            {tab === "whatsapp" ? (
+              <ErrorBoundary>
+                <WhatsAppAdminPanel />
               </ErrorBoundary>
             ) : null}
           </div>
