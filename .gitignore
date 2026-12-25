@@ -46,6 +46,10 @@ Thumbs.db
 .wrangler/
 .vercel/
 
+# WhatsApp Bot local session & secrets (never commit)
+whatsapp-bot/auth_info/
+whatsapp-bot/.env
+
 # Temporary / Backup files
 *.tmp
 *.bak
