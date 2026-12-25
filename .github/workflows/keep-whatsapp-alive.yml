@@ -1,0 +1,22 @@
+name: Keep WhatsApp Bot Awake
+
+on:
+  schedule:
+    # Runs every 10 minutes (before Render free tier's 15-min idle sleep)
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render /health endpoint
+        env:
+          HEALTH_URL: ${{ secrets.WHATSAPP_BOT_HEALTH_URL }}
+        run: |
+          if [ -z "$HEALTH_URL" ]; then
+            echo "WHATSAPP_BOT_HEALTH_URL secret not set — skipping."
+            exit 0
+          fi
+          curl -fsS --max-time 30 "$HEALTH_URL" > /dev/null
+          echo "Keep-alive ping succeeded."

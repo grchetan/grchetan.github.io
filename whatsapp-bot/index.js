@@ -1032,5 +1032,36 @@ async function startBot() {
   });
 }
 
+function startKeepAlive() {
+  const baseUrl = (
+    process.env.KEEP_ALIVE_URL ||
+    process.env.RENDER_EXTERNAL_URL ||
+    ""
+  )
+    .trim()
+    .replace(/\/+$/, "");
+  if (!baseUrl) return;
+
+  const pingUrl = `${baseUrl}/health`;
+  const intervalMs = 10 * 60 * 1000; // every 10 min (before Render's 15-min sleep!)
+
+  const ping = async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const resp = await fetch(pingUrl, { signal: controller.signal });
+      if (!resp.ok) console.warn(`[KeepAlive] HTTP ${resp.status}`);
+    } catch (err) {
+      console.warn("[KeepAlive] ping failed:", err?.message || err);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  setInterval(() => void ping(), intervalMs);
+  console.log(`[KeepAlive] Active — pinging /health every 10 min.`);
+}
+
 startPrivateServer();
+startKeepAlive();
 void startBot();
