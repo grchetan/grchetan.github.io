@@ -440,46 +440,46 @@ export function WhatsAppAdminPanel() {
             <div className="flex items-center gap-2">
               <MessageCircle className="size-4 text-chrome-2" />
               <h2 className="text-[1.05rem] font-semibold text-ink">
-                NIRVAAN WhatsApp Bot (Baileys)
+                NIRVAAN WhatsApp Bot
               </h2>
             </div>
             <p className="mt-0.5 text-[0.75rem] text-ink-soft">
-              Secured with <strong>scrypt hash + signed 24h token</strong>. Your password is never saved in browser storage.
+              Private control panel for your WhatsApp assistant.
             </p>
           </div>
           <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-1 text-[0.68rem] font-semibold text-emerald-700 dark:text-emerald-300">
-            <ShieldCheck className="size-3.5" /> Scrypt + Token
+            <ShieldCheck className="size-3.5" /> Protected
           </span>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <label className="block">
-            <span className="label">Bot Server URL</span>
+            <span className="label">Bot URL</span>
             <input
               type="url"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
-              placeholder="http://localhost:3001 or https://...onrender.com"
+              placeholder="https://your-bot-url"
               className="admin-field"
             />
           </label>
           <label className="block">
-            <span className="label">Admin User</span>
+            <span className="label">Username</span>
             <input
               type="text"
               value={user}
               onChange={(e) => setUser(e.target.value)}
-              placeholder="chetan"
+              placeholder="Username"
               className="admin-field"
             />
           </label>
           <label className="block">
-            <span className="label">Admin Password</span>
+            <span className="label">Password</span>
             <input
               type="password"
               value={pass}
               onChange={(e) => setPass(e.target.value)}
-              placeholder="Your ADMIN_PASSWORD"
+              placeholder="Enter password"
               onKeyDown={(e) => {
                 if (e.key === "Enter") void connectAndFetch();
               }}
@@ -519,11 +519,6 @@ export function WhatsAppAdminPanel() {
               )}
             >
               {status.connectionState}
-            </span>
-          ) : null}
-          {status ? (
-            <span className="text-[0.72rem] text-ink-soft">
-              Key: <strong className="font-mono text-ink">{status.keySource}</strong>
             </span>
           ) : null}
         </div>

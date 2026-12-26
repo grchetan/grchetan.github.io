@@ -3366,7 +3366,7 @@ const NAV_GROUPS: NavGroup[] = [
     group: "Assistant",
     items: [
       { id: "copilot", label: "AI Copilot", hint: "Insights & drafts", icon: Sparkles },
-      { id: "whatsapp", label: "WhatsApp", hint: "Baileys bot", icon: MessageCircle },
+      { id: "whatsapp", label: "WhatsApp", hint: "Assistant bot", icon: MessageCircle },
     ],
   },
 ];
