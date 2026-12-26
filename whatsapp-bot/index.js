@@ -87,6 +87,18 @@ const COOLDOWN_MS = 1000;
 const chatMemory = new Map();
 const lastReplyAt = new Map();
 const lidToPhone = new Map(); // @lid JID -> real phone digits (updated live from contacts & messages!)
+
+function removeTurnByMsgId(jid, targetMsgId) {
+  if (!targetMsgId) return false;
+  const entry = chatMemory.get(jid);
+  if (!entry || !Array.isArray(entry.turns)) return false;
+  const filtered = entry.turns.filter((t) => t.msgId !== targetMsgId);
+  if (filtered.length === entry.turns.length) return false;
+  if (filtered.length === 0) chatMemory.delete(jid);
+  else chatMemory.set(jid, { savedAt: entry.savedAt, turns: filtered });
+  scheduleSaveMemory();
+  return true;
+}
 let memorySaveTimer = null;
 
 function loadChatMemory() {
@@ -1316,14 +1328,7 @@ async function startBot() {
 
     for (const msg of messages) {
       try {
-        if (!msg?.message || msg.key?.fromMe) continue;
-
-        // For "append" events, only reply to fresh live messages (within last 2 min), never old history!
-        if (type === "append") {
-          const tsRaw = Number(msg.messageTimestamp || 0);
-          const ageMs = tsRaw > 0 ? Date.now() - tsRaw * 1000 : Infinity;
-          if (ageMs > 120_000) continue;
-        }
+        if (!msg?.message) continue;
 
         const jid = msg.key?.remoteJid || "";
         if (
@@ -1333,6 +1338,25 @@ async function startBot() {
           jid === "status@broadcast"
         ) {
           continue;
+        }
+
+        // Handle deleted / revoked messages: forget them from memory immediately!
+        const proto = msg.message?.protocolMessage;
+        if (proto && (proto.type === 0 || proto.type === "REVOKE") && proto.key?.id) {
+          if (removeTurnByMsgId(jid, proto.key.id)) {
+            console.log(`[MEM] Removed deleted message from memory (${jid})`);
+          }
+          continue;
+        }
+
+        // Never read or store Chetan's own manual outgoing messages!
+        if (msg.key?.fromMe) continue;
+
+        // For "append" events, only reply to fresh live messages (within last 2 min), never old history!
+        if (type === "append") {
+          const tsRaw = Number(msg.messageTimestamp || 0);
+          const ageMs = tsRaw > 0 ? Date.now() - tsRaw * 1000 : Infinity;
+          if (ageMs > 120_000) continue;
         }
 
         const phoneCandidates = getPhoneCandidates(msg, jid);
@@ -1438,9 +1462,12 @@ async function startBot() {
             ? `[Image] ${promptText}`
             : "[User sent an image]"
           : promptText;
+        const incomingMsgId = msg.key?.id || "";
         const nextTurns = [
           ...prevTurns,
-          { role: "user", text: memoryLabel.slice(0, 2000) },
+          incomingMsgId
+            ? { role: "user", text: memoryLabel.slice(0, 2000), msgId: incomingMsgId }
+            : { role: "user", text: memoryLabel.slice(0, 2000) },
         ].slice(-MAX_TURNS);
 
         console.log(
@@ -1455,18 +1482,24 @@ async function startBot() {
           imagePart
         );
         imagePart = null; // release base64 buffer immediately
+        let sentMsg = null;
         try {
-          await sock.sendMessage(jid, { text: reply }, { quoted: msg });
+          sentMsg = await sock.sendMessage(jid, { text: reply }, { quoted: msg });
         } catch (quoteErr) {
           console.warn("[Bot] quoted send failed, retrying plain:", quoteErr?.message || quoteErr);
-          await sock.sendMessage(jid, { text: reply });
+          sentMsg = await sock.sendMessage(jid, { text: reply });
         }
         void sock.sendPresenceUpdate("paused", jid).catch(() => {});
 
         repliedCount += 1;
         chatMemory.set(jid, {
           savedAt: Date.now(),
-          turns: [...nextTurns, { role: "model", text: reply }].slice(-MAX_TURNS),
+          turns: [
+            ...nextTurns,
+            sentMsg?.key?.id
+              ? { role: "model", text: reply, msgId: sentMsg.key.id }
+              : { role: "model", text: reply },
+          ].slice(-MAX_TURNS),
         });
         scheduleSaveMemory();
 
