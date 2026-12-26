@@ -288,6 +288,7 @@ function defaultConfig() {
     allowedNumbers: cleanPhoneList(process.env.ALLOWED_NUMBERS || ""),
     ignoredNumbers: cleanPhoneList(process.env.IGNORED_NUMBERS || ""),
     ownerStatus: (process.env.OWNER_STATUS || "").trim().slice(0, 240),
+    quickNotes: (process.env.QUICK_NOTES || "").trim().slice(0, 1200),
     contactRules: [],
   };
 }
@@ -314,6 +315,10 @@ function loadBotConfig() {
         typeof parsed.ownerStatus === "string"
           ? parsed.ownerStatus.trim().slice(0, 240)
           : fallback.ownerStatus,
+      quickNotes:
+        typeof parsed.quickNotes === "string"
+          ? parsed.quickNotes.trim().slice(0, 1200)
+          : fallback.quickNotes,
       contactRules: cleanContactRules(parsed.contactRules),
     };
   } catch {
@@ -474,6 +479,7 @@ function buildSystemPrompt(senderName, userText, phone = "") {
         : "CONTACT ROLE: DEFAULT (Friend / Unknown / General). Use a chill, calm, confident, normal human tone — friendly enough to feel natural, short enough not to feel robotic or cheesy.";
 
   const liveStatus = (botConfig.ownerStatus || "").trim();
+  const quickNotes = (botConfig.quickNotes || "").trim();
   const nowIst = new Intl.DateTimeFormat("en-IN", {
     timeZone: "Asia/Kolkata",
     weekday: "long",
@@ -495,6 +501,9 @@ function buildSystemPrompt(senderName, userText, phone = "") {
       : "",
     rulesText
       ? `PRIVATE PRE-SET INSTRUCTIONS FROM CHETAN FOR THIS SENDER (STRICT TIMING RULE: DO NOT blurt these out on 'Hi'/'Hello' or unrelated messages! ONLY follow a rule once the sender ACTUALLY brings up that exact topic/request, then reply naturally in their exact language!):\n${rulesText}`
+      : "",
+    quickNotes
+      ? `CHETAN'S MIXED QUICK NOTES (Written freely in Hinglish/English — READ CAREFULLY! STRICT PRIVACY & TIMING RULES: 1. Match the note to the ACTUAL sender name/number above — ignore notes meant for other people! 2. NEVER reveal another person's note or blurt out any note on 'Hi'/'Hello'. 3. ONLY use a note when THIS specific sender actually brings up that topic, and reply cleanly in the sender's exact language fixing any spelling typos!):\n"${quickNotes}"`
       : "",
     "LANGUAGE MIRRORING (STRICT — HIGHEST PRIORITY): Always reply in the EXACT SAME language the sender uses! If they write in English (e.g., 'Dude I need your keys tomorrow', 'Can we talk?'), reply 100% in clean, polite, natural ENGLISH — do NOT mix Hinglish words like 'bhai', 'theek hai', 'note kar liya', or 'kiske liye'! If they write in Hinglish, reply in natural Hinglish. If they write in Devanagari Hindi, reply in Devanagari Hindi. For short replies like 'Ok', 'Yes', 'Bike', keep using the SAME language as the previous messages in this chat.",
     "CORE STYLE: Keep replies SHORT, NATURAL, POLITE, and HUMAN — usually 1 line (max 2 short lines). Sound like a chill, smart, respectful assistant managing Chetan's texts — NOT overly cold/scary and NOT overly cheesy/dramatic.",
@@ -1107,6 +1116,10 @@ function startPrivateServer() {
             typeof body.ownerStatus === "string"
               ? body.ownerStatus.trim().slice(0, 240)
               : botConfig.ownerStatus,
+          quickNotes:
+            typeof body.quickNotes === "string"
+              ? body.quickNotes.trim().slice(0, 1200)
+              : botConfig.quickNotes,
           contactRules: Array.isArray(body.contactRules)
             ? cleanContactRules(body.contactRules)
             : botConfig.contactRules,
