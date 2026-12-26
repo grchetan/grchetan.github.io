@@ -13,6 +13,13 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+type ContactRule = {
+  id: string;
+  match: string;
+  topic: string;
+  instruction: string;
+};
+
 type BotConfig = {
   enabled: boolean;
   botMode: "trigger" | "dm";
@@ -20,6 +27,7 @@ type BotConfig = {
   allowedNumbers: string[];
   ignoredNumbers: string[];
   ownerStatus?: string;
+  contactRules?: ContactRule[];
 };
 
 type BotStatus = {
@@ -135,9 +143,13 @@ export function WhatsAppAdminPanel() {
     allowedNumbers: [],
     ignoredNumbers: [],
     ownerStatus: "",
+    contactRules: [],
   });
   const [allowedInput, setAllowedInput] = useState("");
   const [ignoredInput, setIgnoredInput] = useState("");
+  const [ruleMatch, setRuleMatch] = useState("");
+  const [ruleTopic, setRuleTopic] = useState("");
+  const [ruleInstruction, setRuleInstruction] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -177,6 +189,7 @@ export function WhatsAppAdminPanel() {
             setConfig({
               ...data.config,
               ownerStatus: typeof data.config.ownerStatus === "string" ? data.config.ownerStatus : "",
+              contactRules: Array.isArray(data.config.contactRules) ? data.config.contactRules : [],
             });
           }
         }
@@ -325,6 +338,7 @@ export function WhatsAppAdminPanel() {
         const nextCfg: BotConfig = {
           ...data.config,
           ownerStatus: typeof data.config.ownerStatus === "string" ? data.config.ownerStatus : "",
+          contactRules: Array.isArray(data.config.contactRules) ? data.config.contactRules : [],
         };
         setConfig(nextCfg);
         setStatus((prev) => (prev ? { ...prev, config: nextCfg } : null));
@@ -793,6 +807,139 @@ export function WhatsAppAdminPanel() {
               </div>
             </div>
 
+            {/* Custom Person / Topic Smart Rules */}
+            <div className="space-y-2.5 rounded-xl border border-ink/10 bg-paper p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="label !mb-0">
+                  Custom Contact / Topic Rules ({(config.contactRules || []).length})
+                </span>
+                <span className="rounded-md border border-ink/12 bg-paper px-2 py-0.5 text-[0.65rem] font-medium text-ink-soft">
+                  Topic-triggered only
+                </span>
+              </div>
+              <p className="text-[0.72rem] text-ink-soft">
+                Set advance replies for specific people (or <code className="font-mono">*</code> for anyone). AI <strong>never</strong> says it on &ldquo;Hi&rdquo; — only when they actually ask about that topic!
+              </p>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  value={ruleMatch}
+                  onChange={(e) => setRuleMatch(e.target.value)}
+                  placeholder="Name or number (e.g. Vishal or *)"
+                  maxLength={80}
+                  className="admin-field !mt-0"
+                />
+                <input
+                  type="text"
+                  value={ruleTopic}
+                  onChange={(e) => setRuleTopic(e.target.value)}
+                  placeholder="Topic (e.g. bike key, rent)"
+                  maxLength={80}
+                  className="admin-field !mt-0"
+                />
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={ruleInstruction}
+                  onChange={(e) => setRuleInstruction(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      const instr = ruleInstruction.trim();
+                      if (!instr) {
+                        toast.error("Enter what the AI should say.");
+                        return;
+                      }
+                      const nextRule: ContactRule = {
+                        id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                        match: ruleMatch.trim() || "*",
+                        topic: ruleTopic.trim(),
+                        instruction: instr,
+                      };
+                      setConfig((prev) => ({
+                        ...prev,
+                        contactRules: [...(prev.contactRules || []), nextRule],
+                      }));
+                      setRuleMatch("");
+                      setRuleTopic("");
+                      setRuleInstruction("");
+                    }
+                  }}
+                  placeholder="What AI should say (e.g. Room par aa jaye, le lena)"
+                  maxLength={300}
+                  className="admin-field !mt-0 flex-1"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const instr = ruleInstruction.trim();
+                    if (!instr) {
+                      toast.error("Enter what the AI should say.");
+                      return;
+                    }
+                    const nextRule: ContactRule = {
+                      id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                      match: ruleMatch.trim() || "*",
+                      topic: ruleTopic.trim(),
+                      instruction: instr,
+                    };
+                    setConfig((prev) => ({
+                      ...prev,
+                      contactRules: [...(prev.contactRules || []), nextRule],
+                    }));
+                    setRuleMatch("");
+                    setRuleTopic("");
+                    setRuleInstruction("");
+                  }}
+                  className="press-btn-outline shrink-0"
+                >
+                  <Plus className="size-3.5" /> Add Rule
+                </button>
+              </div>
+
+              {(config.contactRules || []).length > 0 ? (
+                <div className="space-y-1.5 pt-1">
+                  {(config.contactRules || []).map((rule) => (
+                    <div
+                      key={rule.id}
+                      className="flex items-start justify-between gap-2 rounded-lg border border-ink/10 bg-paper-tint/50 px-3 py-2 text-[0.75rem]"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded bg-chrome-2/12 px-1.5 py-0.5 font-mono text-[0.68rem] font-semibold text-ink">
+                            {rule.match === "*" ? "Anyone (*)" : rule.match}
+                          </span>
+                          {rule.topic ? (
+                            <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[0.66rem] text-amber-700 dark:text-amber-300">
+                              about: {rule.topic}
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="text-ink-soft">{rule.instruction}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfig((prev) => ({
+                            ...prev,
+                            contactRules: (prev.contactRules || []).filter(
+                              (r) => r.id !== rule.id,
+                            ),
+                          }))
+                        }
+                        className="mt-0.5 shrink-0 cursor-pointer text-ink-soft hover:text-rose-500"
+                        aria-label="Delete rule"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
             {(() => {
               const savedCfg = status.config;
               const isDirty =
@@ -801,7 +948,8 @@ export function WhatsAppAdminPanel() {
                 config.triggerPrefix !== savedCfg.triggerPrefix ||
                 (config.ownerStatus || "") !== (savedCfg.ownerStatus || "") ||
                 JSON.stringify(config.allowedNumbers) !== JSON.stringify(savedCfg.allowedNumbers) ||
-                JSON.stringify(config.ignoredNumbers) !== JSON.stringify(savedCfg.ignoredNumbers);
+                JSON.stringify(config.ignoredNumbers) !== JSON.stringify(savedCfg.ignoredNumbers) ||
+                JSON.stringify(config.contactRules || []) !== JSON.stringify(savedCfg.contactRules || []);
               return (
                 <button
                   type="button"

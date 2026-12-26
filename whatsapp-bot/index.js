@@ -240,6 +240,45 @@ function cleanPhoneList(input) {
   ).slice(0, 200);
 }
 
+function cleanContactRules(input) {
+  if (!Array.isArray(input)) return [];
+  const out = [];
+  for (const raw of input) {
+    if (!raw || typeof raw !== "object") continue;
+    const match = String(raw.match || "*").trim().slice(0, 80) || "*";
+    const topic = String(raw.topic || "").trim().slice(0, 80);
+    const instruction = String(raw.instruction || "").trim().slice(0, 300);
+    if (!instruction) continue;
+    const id =
+      typeof raw.id === "string" && raw.id.trim()
+        ? raw.id.trim().slice(0, 40)
+        : crypto.randomBytes(6).toString("hex");
+    out.push({ id, match, topic, instruction });
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+
+function getMatchingContactRules(senderName, phone) {
+  const rules = Array.isArray(botConfig.contactRules) ? botConfig.contactRules : [];
+  if (!rules.length) return [];
+  const nameLower = String(senderName || "").trim().toLowerCase();
+  const phoneDigits = String(phone || "").replace(/\D/g, "");
+  const phoneTail = phoneDigits.slice(-10);
+
+  return rules.filter((r) => {
+    const m = String(r.match || "*").trim().toLowerCase();
+    if (!m || m === "*" || m === "all" || m === "anyone" || m === "everyone") return true;
+    const mDigits = m.replace(/\D/g, "");
+    if (mDigits.length >= 7 && phoneDigits) {
+      const mTail = mDigits.slice(-10);
+      if (phoneDigits === mDigits || (phoneTail && mTail && phoneTail === mTail)) return true;
+    }
+    if (nameLower && nameLower.includes(m)) return true;
+    return false;
+  });
+}
+
 function defaultConfig() {
   const envMode = (process.env.BOT_MODE || "dm").trim().toLowerCase();
   return {
@@ -249,6 +288,7 @@ function defaultConfig() {
     allowedNumbers: cleanPhoneList(process.env.ALLOWED_NUMBERS || ""),
     ignoredNumbers: cleanPhoneList(process.env.IGNORED_NUMBERS || ""),
     ownerStatus: (process.env.OWNER_STATUS || "").trim().slice(0, 240),
+    contactRules: [],
   };
 }
 
@@ -274,6 +314,7 @@ function loadBotConfig() {
         typeof parsed.ownerStatus === "string"
           ? parsed.ownerStatus.trim().slice(0, 240)
           : fallback.ownerStatus,
+      contactRules: cleanContactRules(parsed.contactRules),
     };
   } catch {
     return fallback;
@@ -408,9 +449,20 @@ function detectContactRole(senderName) {
   return "default";
 }
 
-function buildSystemPrompt(senderName, userText) {
+function buildSystemPrompt(senderName, userText, phone = "") {
   const matchedFriends = FRIEND_DOSSIERS.filter((f) => f.pattern.test(userText))
     .map((f) => `- ${f.lore}`)
+    .join("\n");
+  const matchedRules = getMatchingContactRules(senderName, phone);
+  const rulesText = matchedRules
+    .map((r) => {
+      const target =
+        !r.match || r.match === "*" ? "anyone" : `contact "${r.match}"`;
+      const when = r.topic
+        ? `ONLY if they mention/ask about "${r.topic}"`
+        : "when relevant to their message";
+      return `- [For ${target} — ${when}]: ${r.instruction}`;
+    })
     .join("\n");
   const role = detectContactRole(senderName);
 
@@ -440,6 +492,9 @@ function buildSystemPrompt(senderName, userText) {
     roleRule,
     liveStatus
       ? `LIVE OWNER STATUS (raw note written by Chetan in first-person): "${liveStatus}". Whenever someone asks where Chetan is, if he is free, to call/meet, or asks for him — ALWAYS rewrite this cleanly in NATURAL, GRAMMATICALLY CORRECT THIRD-PERSON Hindi/Hinglish/English and FIX any spelling typos! NEVER copy 'hu', 'hoon', 'main', 'mera', 'ja raha hu', or 'hounga' after 'Chetan' (WRONG: 'Chetan abhi bhahar hu' | RIGHT for friends: 'Chetan abhi bahar hai.' / 'Gym me hai, 4 baje tak free hoga.' | RIGHT for family/teachers: 'Chetan abhi bahar hain.' / 'Gym me hain, 4 baje tak free ho jayenge.'). If they ask follow-up details not in the note (like exact location/when exactly), answer naturally & briefly without sounding robotic (e.g., 'Bas bahar gaya hai thode kaam se, exact jagah nahi batai. Koi zaruri baat hai to bata do.').`
+      : "",
+    rulesText
+      ? `PRIVATE PRE-SET INSTRUCTIONS FROM CHETAN FOR THIS SENDER (STRICT TIMING RULE: DO NOT blurt these out on 'Hi'/'Hello' or unrelated messages! ONLY follow a rule once the sender ACTUALLY brings up that exact topic/request, then reply naturally in their exact language!):\n${rulesText}`
       : "",
     "LANGUAGE MIRRORING (STRICT — HIGHEST PRIORITY): Always reply in the EXACT SAME language the sender uses! If they write in English (e.g., 'Dude I need your keys tomorrow', 'Can we talk?'), reply 100% in clean, polite, natural ENGLISH — do NOT mix Hinglish words like 'bhai', 'theek hai', 'note kar liya', or 'kiske liye'! If they write in Hinglish, reply in natural Hinglish. If they write in Devanagari Hindi, reply in Devanagari Hindi. For short replies like 'Ok', 'Yes', 'Bike', keep using the SAME language as the previous messages in this chat.",
     "CORE STYLE: Keep replies SHORT, NATURAL, POLITE, and HUMAN — usually 1 line (max 2 short lines). Sound like a chill, smart, respectful assistant managing Chetan's texts — NOT overly cold/scary and NOT overly cheesy/dramatic.",
@@ -1052,6 +1107,9 @@ function startPrivateServer() {
             typeof body.ownerStatus === "string"
               ? body.ownerStatus.trim().slice(0, 240)
               : botConfig.ownerStatus,
+          contactRules: Array.isArray(body.contactRules)
+            ? cleanContactRules(body.contactRules)
+            : botConfig.contactRules,
         };
         saveBotConfig(botConfig);
         res.writeHead(200, { "Content-Type": "application/json" });
@@ -1380,7 +1438,7 @@ async function startBot() {
           // Non-fatal: some @lid chats reject composing updates
         }
         const reply = await askGemini(
-          buildSystemPrompt(senderName, promptText),
+          buildSystemPrompt(senderName, promptText, phone),
           nextTurns,
           imagePart
         );
