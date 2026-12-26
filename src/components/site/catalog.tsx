@@ -53,6 +53,7 @@ export function EntryCard({ entry, index = 0 }: { entry: Entry; index?: number }
               <ImageWithSkeleton
                 src={cover}
                 alt={`${entry.title} preview`}
+                liquid={entry.kind !== "app"}
                 className="w-full h-auto object-contain"
                 skeletonHeight="min-h-[220px]"
               />
@@ -111,11 +112,12 @@ export function EntryCard({ entry, index = 0 }: { entry: Entry; index?: number }
           className="h-full rounded-[var(--radius-lg)]"
           contentClassName="plate card-depth flex h-full flex-col overflow-hidden"
         >
-          {/* Image — smooth scale on hover */}
+          {/* Image — smooth scale on hover (apps stay crisp & original without WebGL) */}
           <div className="overflow-hidden rounded-t-[inherit] bg-paper-tint/30">
             <ImageWithSkeleton
               src={cover}
               alt={`${entry.title} preview`}
+              liquid={entry.kind !== "app"}
               className="w-full h-auto object-contain transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.035]"
               skeletonHeight="min-h-[220px]"
             />
@@ -309,40 +311,66 @@ export function EntryShowcase({ entries, isLoading, className }: { entries: Entr
             transition={{ duration: reduced ? 0 : 0.7, ease: [0.16, 1, 0.3, 1] }}
             className="grid items-center gap-8 lg:grid-cols-12 lg:gap-12"
           >
-            {/* Image plate */}
+            {/* Image plate — mobile apps render straight, frameless & 100% original (no WebGL/tilt/card border) */}
             <div className={cn(isApp ? "lg:col-span-5 flex justify-center" : "lg:col-span-7", flip ? "lg:order-2" : "")}>
               <motion.div
-                initial={reduced ? { opacity: 1, y: 0, rotate: flip ? -2.2 : 2.2, scale: 1 } : { opacity: 0, y: 40, rotate: flip ? 4.5 : -4.5, scale: 0.94 }}
-                whileInView={{ opacity: 1, y: 0, rotate: flip ? -2.2 : 2.2, scale: 1 }}
+                initial={
+                  isApp
+                    ? reduced
+                      ? { opacity: 1, y: 0 }
+                      : { opacity: 0, y: 24, scale: 0.98 }
+                    : reduced
+                      ? { opacity: 1, y: 0, rotate: flip ? -2.2 : 2.2, scale: 1 }
+                      : { opacity: 0, y: 40, rotate: flip ? 4.5 : -4.5, scale: 0.94 }
+                }
+                whileInView={
+                  isApp
+                    ? { opacity: 1, y: 0, scale: 1 }
+                    : { opacity: 1, y: 0, rotate: flip ? -2.2 : 2.2, scale: 1 }
+                }
                 viewport={{ once: true, margin: "-70px" }}
-                transition={{ duration: reduced ? 0 : 1, ease: [0.16, 1, 0.3, 1] }}
-                className={cn("will-change-transform w-full", isApp ? "lg:max-w-[380px]" : "")}
-                {...(reduced ? {} : { whileHover: { rotate: 0, y: -6 } })}
+                transition={{ duration: reduced ? 0 : 0.8, ease: [0.16, 1, 0.3, 1] }}
+                className={cn("will-change-transform w-full", isApp ? "max-w-[360px]" : "")}
+                {...(reduced ? {} : isApp ? { whileHover: { y: -4 } } : { whileHover: { rotate: 0, y: -6 } })}
               >
-                <Link
-                  to={routeFor[entry.kind]}
-                  params={{ slug: entry.slug }}
-                  aria-label={`Open ${entry.title}`}
-                  className="group block rounded-[var(--radius-lg)]"
-                >
-                  <AnimatedBorderTrail
-                    duration={flip ? "9s" : "7s"}
-                    trailSize="lg"
-                    trailColor={flip ? "var(--chrome-3)" : "var(--chrome-2)"}
-                    className="overflow-hidden rounded-[var(--radius-lg)]"
-                    contentClassName="plate overflow-hidden p-2 flex justify-center items-center"
+                {isApp ? (
+                  <Link
+                    to={routeFor[entry.kind]}
+                    params={{ slug: entry.slug }}
+                    aria-label={`Open ${entry.title}`}
+                    className="group block"
                   >
                     <ImageWithSkeleton
                       src={cover}
                       alt={`${entry.title} preview`}
-                      className={cn(
-                        "block mx-auto h-auto w-full rounded-[calc(var(--radius-lg)-0.35rem)] object-contain transition-transform duration-700 ease-out",
-                        isApp ? "max-h-[560px]" : "max-h-[480px]"
-                      )}
-                      skeletonHeight={isApp ? "min-h-[260px]" : "min-h-[220px]"}
+                      liquid={false}
+                      className="block mx-auto h-auto w-full object-contain"
+                      skeletonHeight="min-h-[280px]"
                     />
-                  </AnimatedBorderTrail>
-                </Link>
+                  </Link>
+                ) : (
+                  <Link
+                    to={routeFor[entry.kind]}
+                    params={{ slug: entry.slug }}
+                    aria-label={`Open ${entry.title}`}
+                    className="group block rounded-[var(--radius-lg)]"
+                  >
+                    <AnimatedBorderTrail
+                      duration={flip ? "9s" : "7s"}
+                      trailSize="lg"
+                      trailColor={flip ? "var(--chrome-3)" : "var(--chrome-2)"}
+                      className="overflow-hidden rounded-[var(--radius-lg)]"
+                      contentClassName="plate overflow-hidden p-2 flex justify-center items-center"
+                    >
+                      <ImageWithSkeleton
+                        src={cover}
+                        alt={`${entry.title} preview`}
+                        className="block mx-auto h-auto w-full max-h-[480px] rounded-[calc(var(--radius-lg)-0.35rem)] object-contain transition-transform duration-700 ease-out"
+                        skeletonHeight="min-h-[220px]"
+                      />
+                    </AnimatedBorderTrail>
+                  </Link>
+                )}
               </motion.div>
             </div>
 
@@ -436,17 +464,23 @@ export function EntryDetail({ entry, backTo, backLabel }: { entry: Entry; backTo
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, margin: "-60px" }}
               transition={{ duration: reduced ? 0 : 0.8, delay: i * 0.08 }}
-              className={cn("plate overflow-hidden p-2 flex justify-center items-center", entry.kind === "app" ? "max-w-[320px] w-full" : "w-full")}
+              className={cn(
+                entry.kind === "app"
+                  ? "max-w-[340px] w-full flex justify-center items-center"
+                  : "plate overflow-hidden p-2 flex justify-center items-center w-full"
+              )}
             >
               <ImageWithSkeleton
                 src={src}
                 alt={`${entry.title} screen ${i + 1}`}
                 liquid={false}
                 className={cn(
-                  "block mx-auto h-auto w-full rounded-[calc(var(--radius-lg)-0.35rem)] object-contain",
-                  entry.kind === "app" ? "max-h-[580px]" : "max-h-[640px]"
+                  "block mx-auto h-auto w-full object-contain",
+                  entry.kind === "app"
+                    ? ""
+                    : "rounded-[calc(var(--radius-lg)-0.35rem)] max-h-[640px]"
                 )}
-                skeletonHeight={entry.kind === "app" ? "min-h-[260px]" : "min-h-[220px]"}
+                skeletonHeight={entry.kind === "app" ? "min-h-[280px]" : "min-h-[220px]"}
               />
             </motion.figure>
           ))}
