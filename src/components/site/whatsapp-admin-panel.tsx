@@ -306,7 +306,7 @@ export function WhatsAppAdminPanel() {
     return () => window.clearInterval(id);
   }, [status?.connectionState, token, cleanBase, fetchStatusWithToken]);
 
-  async function saveConfig() {
+  async function pushConfigLive(nextCfg: BotConfig, successMsg: string) {
     if (!token) return;
     setSaving(true);
     try {
@@ -316,7 +316,7 @@ export function WhatsAppAdminPanel() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(config),
+        body: JSON.stringify(nextCfg),
       });
       const data = (await resp.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -335,21 +335,25 @@ export function WhatsAppAdminPanel() {
         return;
       }
       if (data.config) {
-        const nextCfg: BotConfig = {
+        const synced: BotConfig = {
           ...data.config,
           ownerStatus: typeof data.config.ownerStatus === "string" ? data.config.ownerStatus : "",
           quickNotes: typeof data.config.quickNotes === "string" ? data.config.quickNotes : "",
           contactRules: Array.isArray(data.config.contactRules) ? data.config.contactRules : [],
         };
-        setConfig(nextCfg);
-        setStatus((prev) => (prev ? { ...prev, config: nextCfg } : null));
+        setConfig(synced);
+        setStatus((prev) => (prev ? { ...prev, config: synced } : null));
       }
-      toast.success("WhatsApp bot settings saved live!");
+      toast.success(successMsg);
     } catch {
       toast.error("Failed to reach bot server.");
     } finally {
       setSaving(false);
     }
+  }
+
+  async function saveConfig() {
+    await pushConfigLive(config, "WhatsApp bot settings saved live!");
   }
 
   async function disconnectAndRelink() {
@@ -385,22 +389,39 @@ export function WhatsAppAdminPanel() {
   function addNumber(kind: "allowedNumbers" | "ignoredNumbers", raw: string) {
     const clean = raw.replace(/\D/g, "");
     if (clean.length < 7 || clean.length > 15) {
-      toast.error("Enter a valid number with country code (e.g. 919876543210).");
+      toast.error("Enter a valid number (10 digits or with country code).");
       return;
     }
-    setConfig((prev) => {
-      if (prev[kind].includes(clean)) return prev;
-      return { ...prev, [kind]: [...prev[kind], clean] };
-    });
+    if (config[kind].includes(clean)) {
+      if (kind === "allowedNumbers") setAllowedInput("");
+      else setIgnoredInput("");
+      return;
+    }
+    const nextCfg: BotConfig = { ...config, [kind]: [...config[kind], clean] };
+    setConfig(nextCfg);
     if (kind === "allowedNumbers") setAllowedInput("");
     else setIgnoredInput("");
+    // Auto-save immediately so blocking/allowing takes effect in 0 seconds!
+    void pushConfigLive(
+      nextCfg,
+      kind === "ignoredNumbers"
+        ? `Blocked ${clean} live!`
+        : `Allowed ${clean} live!`,
+    );
   }
 
   function removeNumber(kind: "allowedNumbers" | "ignoredNumbers", num: string) {
-    setConfig((prev) => ({
-      ...prev,
-      [kind]: prev[kind].filter((n) => n !== num),
-    }));
+    const nextCfg: BotConfig = {
+      ...config,
+      [kind]: config[kind].filter((n) => n !== num),
+    };
+    setConfig(nextCfg);
+    void pushConfigLive(
+      nextCfg,
+      kind === "ignoredNumbers"
+        ? `Unblocked ${num} live!`
+        : `Removed ${num} from allowed list!`,
+    );
   }
 
   const stateColor =

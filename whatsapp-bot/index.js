@@ -219,6 +219,7 @@ function upsertContacts(list) {
 
 function getPhoneCandidates(msg, jid) {
   const rawList = [
+    msg?.key?.senderPn,
     msg?.key?.remoteJidAlt,
     msg?.key?.participantAlt,
     msg?.key?.participant,
@@ -1131,6 +1132,9 @@ function startPrivateServer() {
             : botConfig.contactRules,
         };
         saveBotConfig(botConfig);
+        console.log(
+          `[CFG] Saved live: enabled=${botConfig.enabled} mode=${botConfig.botMode} ignored=[${botConfig.ignoredNumbers.join(",")}] allowed=[${botConfig.allowedNumbers.join(",")}]`
+        );
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: true, config: botConfig }));
       } catch {
@@ -1440,7 +1444,7 @@ async function startBot() {
         ].slice(-MAX_TURNS);
 
         console.log(
-          `[IN] (${type}, mode=${botConfig.botMode}${imagePart ? ", +img" : ""}) ${senderName || phone}: ${memoryLabel}`
+          `[IN] (${type}, mode=${botConfig.botMode}${imagePart ? ", +img" : ""}) ${senderName || phone} [jid=${jid}, cands=${phoneCandidates.join("/")}, blocked=${botConfig.ignoredNumbers.length}]: ${memoryLabel}`
         );
 
         try {
