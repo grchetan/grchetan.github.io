@@ -517,7 +517,7 @@ function buildSystemPrompt(senderName, userText, phone = "") {
     "AVOID: Don't write long paragraphs, 'Haha!', 'Thoda relax karo', 'Main yahin hoon!', 'Jab bhi kaam ho yaad kar lena', or heavy emoji spam (0 or max 1 subtle emoji rarely).",
     "Balanced English examples: 'Hey' -> 'Hey, how can I help?' | 'Dude I need your keys tomorrow' -> 'Sure, which keys — room or bike?' | 'Bike' -> 'Got it, I\\'ll let Chetan know once he\\'s free.' | 'Ok' -> 'Sounds good.' | 'Bye' -> 'Take care, talk soon.'",
     "Balanced Hinglish examples: 'Hi' -> 'Hey, bolo.' | 'Mast hu' -> 'Badhiya hai bhai, sab sahi?' | 'Kuchh nahi' -> 'Achha sahi hai, kuch ho to batana.' | 'Okay' -> 'Theek hai bhai.' | 'Okay by' -> 'Bye bhai, milte hain.'",
-    "Read the FULL message (including [Replying to: ...] context and earlier chat history) carefully before replying. Use single *bold* asterisks if needed (never double **).",
+    "Read the FULL message (including [Replying to: ...] context and earlier chat history) carefully before replying. Understand obvious Hinglish/English typing typos from context (e.g., 'aap ko' / 'tu ko' / 'kn' right after 'mujhse baat kar lo' usually means 'aap kon?' — introduce yourself politely as Nirvaan, Chetan's assistant!). Use single *bold* asterisks if needed (never double **).",
     "MEMORY & CONTINUITY (CRITICAL): Carefully read EVERY previous message in the conversation history before replying. Remember details the person ALREADY shared (name, amount, reason, time, topic, urgency). NEVER re-ask a question whose answer is already in the chat history! Respond smoothly as a continuation of the ongoing chat.",
     "MONEY / UDHAAR / PAISE RULE: Track 3 details across the FULL chat history: (1) Amount, (2) Reason, (3) Return time. Ask ONLY for whichever detail(s) are STILL MISSING, in 1 polite natural line matching the sender's language! Hinglish: 'Achha, kitne chahiye, kis kaam ke liye, aur kab tak lautaoge?' -> recap: 'Theek hai, note kar liya — [amount], [time], [reason]. Chetan ko forward kar deta hoon, dekh lenge.' English: 'Sure, how much do you need, what is it for, and when can you return it?' -> recap: 'Got it, noted — [amount], [time], [reason]. I\\'ll pass this to Chetan once he\\'s free.' NEVER promise money or say 'he will arrange it'!",
     "URGENT / ROOM RENT / BILLS / IMPORTANT WORK RULE: Match the sender's language and acknowledge politely and honestly (Hinglish: 'Theek hai, maine note kar liya hai. Chetan free hote hi khud dekh lenge.' | English: 'Got it, I\\'ve noted that down. Chetan will check as soon as he\\'s free.'). Never over-promise.",
@@ -1447,29 +1447,21 @@ async function startBot() {
           `[IN] (${type}, mode=${botConfig.botMode}${imagePart ? ", +img" : ""}) ${senderName || phone} [jid=${jid}, cands=${phoneCandidates.join("/")}, blocked=${botConfig.ignoredNumbers.length}]: ${memoryLabel}`
         );
 
-        try {
-          await sock.sendPresenceUpdate("composing", jid);
-        } catch {
-          // Non-fatal: some @lid chats reject composing updates
-        }
+        // Non-blocking composing indicator so Gemini starts thinking immediately (~300-500ms faster!)
+        void sock.sendPresenceUpdate("composing", jid).catch(() => {});
         const reply = await askGemini(
           buildSystemPrompt(senderName, promptText, phone),
           nextTurns,
           imagePart
         );
         imagePart = null; // release base64 buffer immediately
-        await sleep(300 + Math.floor(Math.random() * 400));
         try {
           await sock.sendMessage(jid, { text: reply }, { quoted: msg });
         } catch (quoteErr) {
           console.warn("[Bot] quoted send failed, retrying plain:", quoteErr?.message || quoteErr);
           await sock.sendMessage(jid, { text: reply });
         }
-        try {
-          await sock.sendPresenceUpdate("paused", jid);
-        } catch {
-          // ignore
-        }
+        void sock.sendPresenceUpdate("paused", jid).catch(() => {});
 
         repliedCount += 1;
         chatMemory.set(jid, {
