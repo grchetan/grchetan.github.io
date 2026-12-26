@@ -605,7 +605,7 @@ export function WhatsAppAdminPanel() {
             <div className="space-y-2 rounded-xl border border-ink/10 bg-paper p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="label !mb-0">
-                  Live Status / Away Note
+                  Live Status / Away Note (For Everyone)
                 </span>
                 <span
                   className={cn(
@@ -812,7 +812,7 @@ export function WhatsAppAdminPanel() {
             <div className="space-y-2 rounded-xl border border-ink/10 bg-paper p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="label !mb-0">
-                  Quick AI Notes (All in One Box)
+                  Quick AI Notes (Per Person · Higher Priority)
                 </span>
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-[0.65rem] text-ink-soft">
@@ -832,7 +832,7 @@ export function WhatsAppAdminPanel() {
                 </div>
               </div>
               <p className="text-[0.72rem] text-ink-soft">
-                Write custom instructions in one place. AI applies each note only when the right person asks about that topic.
+                Separate multiple people with commas or new lines. Overrides the global status for that specific name or number — replies in their language!
               </p>
               <textarea
                 rows={4}
@@ -843,7 +843,7 @@ export function WhatsAppAdminPanel() {
                     quickNotes: e.target.value,
                   }))
                 }
-                placeholder="e.g. If a friend asks for keys, tell them to stop by the room. If someone asks about rent, say it will be sent tomorrow."
+                placeholder="e.g. 9876543210: tell directly I went to sleep, Friend A: if asking about keys say stop by the room"
                 maxLength={1200}
                 className="admin-field !mt-1 resize-y leading-relaxed"
               />

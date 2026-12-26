@@ -82,10 +82,11 @@ const ALLOWED_ORIGINS = [
 const MEMORY_TTL_MS = 24 * 60 * 60 * 1000; // 24-hour persistent conversation memory
 const MAX_TURNS = 24;
 const MAX_MEMORY_CHATS = 200;
-const COOLDOWN_MS = 2500;
+const COOLDOWN_MS = 1000;
 
 const chatMemory = new Map();
 const lastReplyAt = new Map();
+const lidToPhone = new Map(); // @lid JID -> real phone digits (updated live from contacts & messages!)
 let memorySaveTimer = null;
 
 function loadChatMemory() {
@@ -189,13 +190,19 @@ function upsertContacts(list) {
   let changed = false;
   for (const c of list) {
     const id = typeof c?.id === "string" ? c.id : "";
+    const lid = typeof c?.lid === "string" ? c.lid : "";
     if (!id || id.endsWith("@g.us") || id.endsWith("@newsletter")) continue;
-    const phoneKey = id.split("@")[0].replace(/\D/g, "");
+    const phoneKey = id.endsWith("@s.whatsapp.net")
+      ? id.split("@")[0].replace(/\D/g, "")
+      : "";
+    if (lid && phoneKey) {
+      lidToPhone.set(lid, phoneKey);
+    }
     const savedName = typeof c.name === "string" ? c.name.trim() : "";
     const notifyName = typeof c.notify === "string" ? c.notify.trim() : "";
     if (!savedName && !notifyName) continue;
 
-    for (const key of [id, phoneKey].filter(Boolean)) {
+    for (const key of [id, lid, phoneKey].filter(Boolean)) {
       const prev = contactsMap.get(key) || { name: "", notify: "" };
       const next = {
         name: savedName || prev.name,
@@ -208,6 +215,41 @@ function upsertContacts(list) {
     }
   }
   if (changed) scheduleSaveContacts();
+}
+
+function getPhoneCandidates(msg, jid) {
+  const rawList = [
+    msg?.key?.remoteJidAlt,
+    msg?.key?.participantAlt,
+    msg?.key?.participant,
+    lidToPhone.get(jid),
+    jid,
+  ];
+  const digits = [];
+  for (const r of rawList) {
+    if (typeof r !== "string" || !r) continue;
+    const d = r.split("@")[0].split(":")[0].replace(/\D/g, "");
+    if (d.length >= 7) digits.push(d);
+  }
+  // Remember @lid -> real phone mapping for future messages from the same chat!
+  if (jid?.endsWith("@lid")) {
+    const real = digits.find((d) => d.length >= 10 && d.length <= 13);
+    if (real) lidToPhone.set(jid, real);
+  }
+  return Array.from(new Set(digits));
+}
+
+function phoneMatchesList(list, candidates) {
+  if (!Array.isArray(list) || list.length === 0 || !candidates.length) return false;
+  const candTails = new Set(candidates.map((c) => c.slice(-10)));
+  for (const entry of list) {
+    const clean = String(entry || "").replace(/\D/g, "");
+    if (clean.length < 7) continue;
+    if (candidates.includes(clean)) return true;
+    const tail = clean.slice(-10);
+    if (tail.length === 10 && candTails.has(tail)) return true;
+  }
+  return false;
 }
 
 function resolveSenderName(jid, phone, pushName) {
@@ -388,63 +430,24 @@ const FRIEND_DOSSIERS = [
 const FAMILY_NAME_RE = /(?:^|[\s._-])(papa|dad|father|mummy|mom|mother|maa|baba|dada|dadi|nana|nani|chacha|chachi|mama|mami|bua|fufa|mausi|didi|behen|sister|bhabhi|jiju|ghar|home|family)\b|(papa|mummy|mom|dad|didi|maa)$/i;
 const TEACHER_NAME_RE = /(?:^|[\s._-])(sir|ma'?am|madam|mam|teacher|prof|professor|hod|principal|dean|faculty|mentor|coach|tutor|college|collage|school|warden|miss|mr|ms|dr)\b|(sir|ma'?am|madam|mam|prof|hod|teacher)$/i;
 
-const spamTracker = new Map(); // jid -> { times: number[], lastText: string, repeatCount: number, warnedAt: number, mutedUntil: number }
-const SPAM_WINDOW_MS = 20_000;
-const SPAM_WARN_COUNT = 4;
-const SPAM_REPEAT_WARN = 3;
-const SPAM_MUTE_MS = 60_000;
+// Silent flood guard ONLY (no robotic English spam warning — Gemini handles repeated "Hiii"/"Ok" naturally!)
+const spamTracker = new Map(); // jid -> { times: number[], mutedUntil: number }
+const SPAM_WINDOW_MS = 15_000;
+const SPAM_SILENT_FLOOD_COUNT = 8;
+const SPAM_MUTE_MS = 45_000;
 
-function looksEnglish(text) {
-  if (!text) return false;
-  const hinglishHints = /\b(hai|hain|hoon|hu|kya|kyu|bhai|yaar|theek|nahi|nhi|kar|karo|bata|bolo|abhi|mera|meri|tera|teri|acha|achha|kaise|kese|kitna|kitne|kab|kahan|kidhar|gali|dekh|sun|mujhe|tujhe|arre|are)\b/i;
-  return !hinglishHints.test(text) && !/[\u0900-\u097F]/.test(text);
-}
-
-function checkSpam(jid, text, role) {
-  if (role === "family" || role === "teacher") return { action: "allow" };
+function checkFlood(jid, role) {
+  if (role === "family" || role === "teacher") return false;
   const now = Date.now();
-  const prev = spamTracker.get(jid) || {
-    times: [],
-    lastText: "",
-    repeatCount: 0,
-    warnedAt: 0,
-    mutedUntil: 0,
-  };
-  if (now < prev.mutedUntil) return { action: "mute" };
-
+  const prev = spamTracker.get(jid) || { times: [], mutedUntil: 0 };
+  if (now < prev.mutedUntil) return true;
   const recentTimes = [...prev.times.filter((t) => now - t < SPAM_WINDOW_MS), now];
-  const norm = String(text || "").trim().toLowerCase();
-  const repeatCount = norm && norm === prev.lastText ? prev.repeatCount + 1 : 1;
-
-  const isBurst = recentTimes.length >= SPAM_WARN_COUNT;
-  const isRepeat = repeatCount >= SPAM_REPEAT_WARN;
-
-  if (isBurst || isRepeat) {
-    const alreadyWarnedRecently = now - prev.warnedAt < SPAM_MUTE_MS;
-    spamTracker.set(jid, {
-      times: recentTimes,
-      lastText: norm,
-      repeatCount,
-      warnedAt: alreadyWarnedRecently ? prev.warnedAt : now,
-      mutedUntil: alreadyWarnedRecently ? now + SPAM_MUTE_MS : 0,
-    });
-    if (alreadyWarnedRecently) return { action: "mute" };
-    return {
-      action: "warn",
-      reply: looksEnglish(text)
-        ? "Easy there — please send everything in one message instead of spamming, I'll reply properly."
-        : "Aaram se bhai, ek saath itne messages mat bhejo. Jo kaam hai ek message me likh do, sahi se reply milega.",
-    };
+  if (recentTimes.length >= SPAM_SILENT_FLOOD_COUNT) {
+    spamTracker.set(jid, { times: recentTimes, mutedUntil: now + SPAM_MUTE_MS });
+    return true;
   }
-
-  spamTracker.set(jid, {
-    times: recentTimes,
-    lastText: norm,
-    repeatCount,
-    warnedAt: prev.warnedAt,
-    mutedUntil: 0,
-  });
-  return { action: "allow" };
+  spamTracker.set(jid, { times: recentTimes, mutedUntil: 0 });
+  return false;
 }
 
 function detectContactRole(senderName) {
@@ -495,16 +498,19 @@ function buildSystemPrompt(senderName, userText, phone = "") {
     'You are "NIRVAAN", Chetan Prajapat\'s smart personal WhatsApp assistant.',
     `CURRENT LIVE DATE & TIME (India / IST): ${nowIst}. Always use this exact real-time clock when someone asks the current time, date, day, morning/evening greeting, or how long until Chetan is free! Never say you don't have access to the clock or time.`,
     senderName ? `Saved/display name of the sender: "${senderName}".` : "Sender name: unknown.",
+    phone ? `Sender phone number: "${phone}" (last 10 digits: "${phone.slice(-10)}").` : "Sender phone number: unknown.",
     roleRule,
+    quickNotes
+      ? `HIGHEST PRIORITY — CHETAN'S PERSONAL QUICK AI NOTES (separate instructions for specific people, separated by commas/lines/periods):\n"""\n${quickNotes}\n"""\nSTRICT RULES FOR QUICK NOTES:\n1. Match each note carefully against the sender's name ("${senderName || "unknown"}") OR phone number/last-10-digits ("${phone ? phone.slice(-10) : "unknown"}"). IGNORE notes meant for OTHER people!\n2. If a note for THIS sender says "direct bol dena", "turant", "aate hi", or has NO specific topic condition, tell them IMMEDIATELY even on their first "Hi"/"Hello" message!\n3. If a note for THIS sender mentions a specific topic (e.g., "bike key maange to", "rent bole to"), wait until they actually mention that topic.\n4. Deliver it naturally in the sender's EXACT language (English/Hinglish/Hindi), fixing grammar & spelling! If Quick Notes conflict with the global Away Note below, Quick Notes WIN.\n5. NEVER leak another person's note to this sender.`
+      : "",
     liveStatus
-      ? `LIVE OWNER STATUS (raw note written by Chetan in first-person): "${liveStatus}". Whenever someone asks where Chetan is, if he is free, to call/meet, or asks for him — ALWAYS rewrite this cleanly in NATURAL, GRAMMATICALLY CORRECT THIRD-PERSON Hindi/Hinglish/English and FIX any spelling typos! NEVER copy 'hu', 'hoon', 'main', 'mera', 'ja raha hu', or 'hounga' after 'Chetan' (WRONG: 'Chetan abhi bhahar hu' | RIGHT for friends: 'Chetan abhi bahar hai.' / 'Gym me hai, 4 baje tak free hoga.' | RIGHT for family/teachers: 'Chetan abhi bahar hain.' / 'Gym me hain, 4 baje tak free ho jayenge.'). If they ask follow-up details not in the note (like exact location/when exactly), answer naturally & briefly without sounding robotic (e.g., 'Bas bahar gaya hai thode kaam se, exact jagah nahi batai. Koi zaruri baat hai to bata do.').`
+      ? `GLOBAL AWAY STATUS (for everyone, ONLY if no matching Quick Note overrides it): "${liveStatus}". Rewrite cleanly in NATURAL THIRD-PERSON Hindi/Hinglish/English fixing typos (NEVER say 'Chetan abhi bhahar hu' — say 'Chetan abhi bahar hai.' / 'Chetan abhi bahar hain.').`
       : "",
     rulesText
-      ? `PRIVATE PRE-SET INSTRUCTIONS FROM CHETAN FOR THIS SENDER (STRICT TIMING RULE: DO NOT blurt these out on 'Hi'/'Hello' or unrelated messages! ONLY follow a rule once the sender ACTUALLY brings up that exact topic/request, then reply naturally in their exact language!):\n${rulesText}`
+      ? `PRIVATE PRE-SET INSTRUCTIONS FROM CHETAN FOR THIS SENDER:\n${rulesText}`
       : "",
-    quickNotes
-      ? `CHETAN'S MIXED QUICK NOTES (Written freely in Hinglish/English — READ CAREFULLY! STRICT PRIVACY & TIMING RULES: 1. Match the note to the ACTUAL sender name/number above — ignore notes meant for other people! 2. NEVER reveal another person's note or blurt out any note on 'Hi'/'Hello'. 3. ONLY use a note when THIS specific sender actually brings up that topic, and reply cleanly in the sender's exact language fixing any spelling typos!):\n"${quickNotes}"`
-      : "",
+    "NO FAKE PHYSICAL ACTIONS (STRICT): You are a digital assistant managing Chetan's WhatsApp — you CANNOT physically wake Chetan up, hand over keys, make phone calls, or send money! NEVER say 'main unhe utha dunga', 'main jagaa dunga', 'I will wake him up', 'main arrange kar dunga', or falsely claim 'maine bol diya'. Instead say honestly: 'Main message chhod deta hoon, jab uthenge/free honge to dekh lenge.' (or in English: 'I\\'ll leave the message for Chetan to check once he\\'s up/free.').",
+    "REPEATED 'HI' / 'OK' HANDLING: If the sender repeats 'Hi'/'Hiii'/'Ok' multiple times, react naturally & playfully in 1 short line matching their language (e.g. Hinglish: 'Haan bhai, ek hi Hi kaafi hai — bolo kya hua?' | English: 'Got your hi! What\\'s up?'). NEVER send a robotic spam-policy lecture!",
     "LANGUAGE MIRRORING (STRICT — HIGHEST PRIORITY): Always reply in the EXACT SAME language the sender uses! If they write in English (e.g., 'Dude I need your keys tomorrow', 'Can we talk?'), reply 100% in clean, polite, natural ENGLISH — do NOT mix Hinglish words like 'bhai', 'theek hai', 'note kar liya', or 'kiske liye'! If they write in Hinglish, reply in natural Hinglish. If they write in Devanagari Hindi, reply in Devanagari Hindi. For short replies like 'Ok', 'Yes', 'Bike', keep using the SAME language as the previous messages in this chat.",
     "CORE STYLE: Keep replies SHORT, NATURAL, POLITE, and HUMAN — usually 1 line (max 2 short lines). Sound like a chill, smart, respectful assistant managing Chetan's texts — NOT overly cold/scary and NOT overly cheesy/dramatic.",
     "AVOID: Don't write long paragraphs, 'Haha!', 'Thoda relax karo', 'Main yahin hoon!', 'Jab bhi kaam ho yaad kar lena', or heavy emoji spam (0 or max 1 subtle emoji rarely).",
@@ -1325,20 +1331,22 @@ async function startBot() {
           continue;
         }
 
-        const phoneSource =
-          typeof msg.key?.remoteJidAlt === "string" && msg.key.remoteJidAlt
-            ? msg.key.remoteJidAlt
-            : jid;
-        const phone = phoneSource.split("@")[0].replace(/\D/g, "");
-        if (botConfig.ignoredNumbers.includes(phone)) {
-          console.log(`[SKIP] ${phone}: in ignoredNumbers`);
+        const phoneCandidates = getPhoneCandidates(msg, jid);
+        // Prefer real 10-13 digit phone number over opaque @lid ID
+        const phone =
+          phoneCandidates.find((d) => d.length >= 10 && d.length <= 13) ||
+          phoneCandidates[0] ||
+          "";
+
+        if (phoneMatchesList(botConfig.ignoredNumbers, phoneCandidates)) {
+          console.log(`[SKIP] ${phone || jid}: BLOCKED in ignoredNumbers`);
           continue;
         }
         if (
           botConfig.allowedNumbers.length > 0 &&
-          !botConfig.allowedNumbers.includes(phone)
+          !phoneMatchesList(botConfig.allowedNumbers, phoneCandidates)
         ) {
-          console.log(`[SKIP] ${phone}: not in allowedNumbers`);
+          console.log(`[SKIP] ${phone || jid}: NOT in allowedNumbers`);
           continue;
         }
 
@@ -1375,19 +1383,9 @@ async function startBot() {
         const senderName = resolveSenderName(jid, phone, msg.pushName);
         const senderRole = detectContactRole(senderName);
 
-        // Smart anti-spam (zero Gemini credit waste; never warns/mutes family or teachers!)
-        const spamCheck = checkSpam(jid, rawText || "", senderRole);
-        if (spamCheck.action === "mute") {
-          console.log(`[SPAM-MUTE] ${senderName || phone}`);
-          continue;
-        }
-        if (spamCheck.action === "warn") {
-          console.log(`[SPAM-WARN] ${senderName || phone}`);
-          try {
-            await sock.sendMessage(jid, { text: spamCheck.reply }, { quoted: msg });
-          } catch {
-            await sock.sendMessage(jid, { text: spamCheck.reply });
-          }
+        // Silent flood guard ONLY (extreme 8+ msgs in 15s; never scolds normal chatting/double-texts!)
+        if (checkFlood(jid, senderRole)) {
+          console.log(`[FLOOD-DROP] ${senderName || phone}`);
           continue;
         }
 
