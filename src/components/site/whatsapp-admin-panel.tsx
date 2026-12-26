@@ -619,7 +619,7 @@ export function WhatsAppAdminPanel() {
                 </span>
               </div>
               <p className="text-[0.72rem] text-ink-soft">
-                Short note daalo (jaise <em>&ldquo;Gym me hoon, 2 baje free hounga&rdquo;</em>) — AI sabko role ke hisab se bata dega. Khaali chhod doge to normal mode chalega.
+                Add a short away note. AI will reply naturally based on who is texting. Leave empty for normal mode.
               </p>
               <input
                 type="text"
@@ -630,17 +630,17 @@ export function WhatsAppAdminPanel() {
                     ownerStatus: e.target.value,
                   }))
                 }
-                placeholder="e.g. Gym me hoon, 2 baje free hounga"
+                placeholder="e.g. Busy until 4 PM — will reply later"
                 maxLength={240}
                 className="admin-field !mt-1"
               />
               <div className="flex flex-wrap gap-1.5 pt-0.5">
                 {[
                   { label: "Clear", val: "" },
-                  { label: "Gym me hoon", val: "Gym me hai, thodi der me free hoga." },
-                  { label: "Kaam me busy", val: "Kaam me busy hai, free hote hi reply karega." },
-                  { label: "College me hoon", val: "College me hai, shaam tak free hoga." },
-                  { label: "So raha hoon", val: "Abhi so raha hai, uth kar reply karega." },
+                  { label: "At the gym", val: "At the gym, will be free shortly." },
+                  { label: "Busy working", val: "Busy with work, will reply once free." },
+                  { label: "In class", val: "In class right now, free by evening." },
+                  { label: "Sleeping", val: "Sleeping right now, will reply after waking up." },
                 ].map((preset) => (
                   <button
                     key={preset.label}
@@ -832,7 +832,7 @@ export function WhatsAppAdminPanel() {
                 </div>
               </div>
               <p className="text-[0.72rem] text-ink-soft">
-                Seedha mix language me sab ek hi box me likh do! AI sahi bande ka message aane par <strong>sirf usi topic pe</strong> khud samajh ke jawab dega — pehle se ya kisi aur ko nahi batayega.
+                Write custom instructions in one place. AI applies each note only when the right person asks about that topic.
               </p>
               <textarea
                 rows={4}
@@ -843,7 +843,7 @@ export function WhatsAppAdminPanel() {
                     quickNotes: e.target.value,
                   }))
                 }
-                placeholder="e.g. Vishal bike ki key maange to bol dena room par aa kar lele. Aditya Patil room rent ka bole to bol dena kal karta hoon."
+                placeholder="e.g. If a friend asks for keys, tell them to stop by the room. If someone asks about rent, say it will be sent tomorrow."
                 maxLength={1200}
                 className="admin-field !mt-1 resize-y leading-relaxed"
               />
