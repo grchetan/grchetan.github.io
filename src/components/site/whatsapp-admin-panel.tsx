@@ -832,8 +832,18 @@ export function WhatsAppAdminPanel() {
                 </div>
               </div>
               <p className="text-[0.72rem] text-ink-soft">
-                Separate multiple people with commas or new lines. Overrides the global status for that specific name or number — replies in their language!
+                Separate multiple people with commas or new lines. Overrides the global status for that name or number — replies naturally in their language.
               </p>
+              <div className="space-y-1 rounded-lg border border-ink/10 bg-paper-tint/50 px-2.5 py-2 text-[0.68rem] leading-snug text-ink-soft">
+                <p>
+                  <strong className="text-ink">Direct (on first &ldquo;Hi&rdquo;):</strong>{" "}
+                  <code className="font-mono">9876543210: directly say I went to sleep</code>
+                </p>
+                <p>
+                  <strong className="text-ink">Topic-based (only when asked):</strong>{" "}
+                  <code className="font-mono">Friend A: if asking for keys, say stop by the room</code>
+                </p>
+              </div>
               <textarea
                 rows={4}
                 value={config.quickNotes || ""}
@@ -843,7 +853,7 @@ export function WhatsAppAdminPanel() {
                     quickNotes: e.target.value,
                   }))
                 }
-                placeholder="e.g. 9876543210: tell directly I went to sleep, Friend A: if asking about keys say stop by the room"
+                placeholder="e.g. 9876543210: directly say I'm sleeping, Friend A: if asking about keys say stop by the room"
                 maxLength={1200}
                 className="admin-field !mt-1 resize-y leading-relaxed"
               />
