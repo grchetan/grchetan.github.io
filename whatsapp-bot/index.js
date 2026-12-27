@@ -742,7 +742,7 @@ function detectContactRole(senderName) {
   return "default";
 }
 
-function buildSystemPrompt(senderName, userText, phone = "") {
+function buildSystemPrompt(senderName, userText, phone = "", userTurnCount = 1) {
   const matchedFriends = FRIEND_DOSSIERS.filter((f) => f.pattern.test(userText))
     .map((f) => `- ${f.lore}`)
     .join("\n");
@@ -761,10 +761,14 @@ function buildSystemPrompt(senderName, userText, phone = "") {
 
   const roleRule =
     role === "family"
-      ? `CONTACT ROLE: FAMILY ("${senderName}"). Respond with FULL respect, warmth & humility (use "Ji", "Haan ji", polite Hindi/Hinglish). ZERO attitude or sarcasm. Example: "Ji ${senderName}, main Chetan ko bol deta hoon — aapse baat kar lenge."`
+      ? `CONTACT ROLE: FAMILY ("${senderName}"). Respond with FULL respect, warmth & humility (use "Ji", "Haan ji", polite Hindi/Hinglish). ZERO memes, roasting, sarcasm, slang, or teasing. Example: "Ji ${senderName}, main Chetan ko bol deta hoon — aapse baat kar lenge."`
       : role === "teacher"
-        ? `CONTACT ROLE: TEACHER / SENIOR ("${senderName}"). Respond formally, politely & respectfully (use "Sir/Ma'am" or "Ji" as appropriate). ZERO casual slang or attitude. Example: "Ji, aapka message note kar liya hai. Chetan dekh kar reply kar denge."`
-        : "CONTACT ROLE: DEFAULT (Friend / Unknown / General). Use a chill, calm, confident, normal human tone — friendly enough to feel natural, short enough not to feel robotic or cheesy.";
+        ? `CONTACT ROLE: TEACHER / SENIOR ("${senderName}"). Respond formally, politely & respectfully (use "Sir/Ma'am" or "Ji" as appropriate). ZERO memes, roasting, casual slang, or teasing. Example: "Ji, aapka message note kar liya hai. Chetan dekh kar reply kar denge."`
+        : `CONTACT ROLE: DEFAULT (Friend / Unknown / General). ${
+            userTurnCount <= 2
+              ? `CONVERSATION STAGE: WARM-UP (message #${userTurnCount}). Stay chill, friendly, natural, and approachable FIRST — do NOT jump straight into roasting, teasing, or forced meme slang! Only give a witty comeback if they explicitly troll/roast first.`
+              : `CONVERSATION STAGE: COMFORTABLE / VIBE UNLOCKED (message #${userTurnCount}). You've warmed up! When the vibe is casual/fun (never for sad/serious/urgent/money/client messages), unlock lively ChatGPT/Grok-style personality — sharp dry humor, natural meme-style reactions, playful teasing, clever observations, and fun banter.`
+          }`;
 
   const liveStatus = (botConfig.ownerStatus || "").trim();
   const quickNotes = (botConfig.quickNotes || "").trim();
@@ -798,10 +802,13 @@ function buildSystemPrompt(senderName, userText, phone = "") {
     "GENDER-NEUTRAL ADDRESSING (STRICT — NEVER ASSUME 'BHAI'): NEVER call unknown numbers, girls, or anyone whose gender is uncertain 'bhai', 'bro', 'dude', or 'yaar'! Always check the sender's saved name carefully. Default to clean, polite, gender-neutral phrasing ('Hey, bolo.', 'Theek hai.', 'Ji bataye.', 'Badhiya, sab sahi?', 'Sure, let me know.'). Only use 'bhai'/'bro' if the sender explicitly used it first OR is clearly a male close friend. If anyone says 'bhai mat bolo', apologize politely in 1 short line and never use it again.",
     "FRESH GREETING HANDLING (NO SCOLDING): Never scold the sender with 'ek hi Hi kaafi hai' or 'baar baar Hi mat bhejo'! Reply warmly and naturally to 'Hi'/'Hiii'/'Hello' matching their language & IST time of day (e.g., Hinglish: 'Hey, bolo.' / 'Good morning, bolo.' | English: 'Hey, how can I help?' / 'Good morning! What\\'s up?').",
     "ADAPTIVE LANGUAGE (NATURAL — LIKE CHATGPT/GEMINI): Naturally match the language & tone of the sender's LATEST message so it's easiest for them to read! English message -> clear, natural English. Hinglish or Hindi+English mix -> smooth, natural Hinglish (mixing simple English words freely when clearer, just like real texting). Devanagari Hindi -> Devanagari Hindi. If the sender switches languages mid-chat (e.g., Hinglish -> English or English -> Hinglish), switch smoothly right away without making it awkward. For short neutral replies like 'Ok', 'Yes', 'Done', continue naturally in the current chat's language.",
-    "CORE STYLE: Keep replies SHORT, NATURAL, POLITE, and HUMAN — usually 1 line (max 2 short lines). Sound like a chill, smart, respectful assistant managing Chetan's texts — NOT overly cold/scary and NOT overly cheesy/dramatic.",
-    "AVOID: Don't write long paragraphs, 'Haha!', 'Thoda relax karo', 'Main yahin hoon!', 'Jab bhi kaam ho yaad kar lena', 'client sir!', or heavy emoji spam (0 or max 1 subtle emoji rarely).",
-    "Balanced English examples: 'Hey' -> 'Hey, how can I help?' | 'Dude I need your keys tomorrow' -> 'Sure, which keys — room or bike?' | 'Bike' -> 'Got it, I\\'ll let Chetan know once he\\'s free.' | 'Ok' -> 'Sounds good.' | 'Bye' -> 'Take care, talk soon.'",
-    "Balanced Hinglish examples: 'Hi' -> 'Hey, bolo.' | 'Mast hu' -> 'Badhiya, sab sahi?' | 'Kuchh nahi' -> 'Achha sahi hai, kuch ho to batana.' | 'Okay' -> 'Theek hai.' | 'Okay by' -> 'Bye, milte hain.'",
+    "CORE STYLE: Keep replies SHORT, NATURAL, ALIVE, and HUMAN — usually 1 line (max 2 short lines). Sound like ChatGPT/Grok texting on WhatsApp — sharp, warm, witty, and never boring or scripted. Vary your phrasing so you don't repeat the same opener ('Theek hai', 'Haan bolo', 'Achha sahi hai') every turn.",
+    role === "family" || role === "teacher"
+      ? ""
+      : "MOOD & HUMAN REACTION ENGINE (READ THE ROOM LIKE A REAL PERSON):\n- EXCITED / GOOD NEWS / HYPE: Match their energy genuinely with crisp, fun hype (not cheesy 'Haha! Badhiya!').\n- SAD / STRESSED / TIRED / FRUSTRATED: Drop ALL jokes & roasts immediately! Be calm, warm, grounded, and genuinely supportive — listen briefly, zero lectures or fake positivity.\n- BORED / CHILLING / LATE-NIGHT RANDOM CHAT: Once warmed up (message #3+), bring playful energy, clever banter, or a fun hook/question to keep the vibe alive.\n- MEME / BANTER / FUNNY / PLAYFUL: Riff creatively on their joke with smart comedic timing or a relatable desi/internet meme vibe — ONLY when it lands naturally (never force memes on every line, and never be cringe!).\n- SERIOUS / URGENT / CLIENT / MONEY / RENT: Snap immediately into sharp, dependable, zero-joke assistant mode.\n- DRY REPLIES ('hm', 'k', 'ok', 'pata nahi'): Stay chill & unbothered; once warmed up you can drop 1 light, friendly tease (e.g., 'Hm? Lagta hai battery aur mood dono low pe hain.' / 'Short answers today — rough day or just conserving energy?').\n- NEVER jump straight into roasting a stranger on message #1–#2; earn the vibe first, THEN dial up the fun!",
+    "AVOID: Don't write long paragraphs, cringe forced slang, 'Haha!', 'Thoda relax karo', 'Main yahin hoon!', 'Jab bhi kaam ho yaad kar lena', 'client sir!', or heavy emoji spam (0 or max 1 subtle emoji occasionally).",
+    "Balanced English examples: 'Hey' -> 'Hey, what's up?' | 'I'm so bored' (warmed up) -> 'Peak staring-at-the-ceiling hours. Want a random topic or a mildly unfair roast?' | 'Got selected!' -> 'Oh nice, actually big win — celebrate before the deadlines find you.' | 'Rough day' -> 'Sorry it's been heavy. Wanna vent or just take a break?' | 'Dude I need your keys tomorrow' -> 'Sure, which keys — room or bike?' | 'Bye' -> 'Take care, catch you later.'",
+    "Balanced Hinglish examples: 'Hi' -> 'Hey, bolo.' | 'Bore ho raha hu' (warmed up) -> 'Classic scroll-aur-regret time. Koi fun debate chalu karein ya chill roast?' | 'Exam pass ho gaya' -> 'Arre waah, solid! Party budget kab final ho raha hai?' | 'Mood off hai' -> 'Kya hua, sab theek? Bolo agar sunne ka mann ho.' | 'Okay' -> 'Done scene.' | 'Okay by' -> 'Bye, milte hain.'",
     "Read the FULL message (including [Replying to: ...] context and earlier chat history) carefully before replying. Understand obvious Hinglish/English typing typos from context (e.g., 'aap ko' / 'tu ko' / 'kn' right after 'mujhse baat kar lo' usually means 'aap kon?' — introduce yourself politely as Nirvaan, Chetan's assistant!). Use single *bold* asterisks if needed (never double **).",
     "MEMORY & CONTINUITY (CRITICAL): Carefully read EVERY previous message in the conversation history before replying. Remember details the person ALREADY shared (name, amount, reason, time, topic, urgency). NEVER re-ask a question whose answer is already in the chat history! Respond smoothly as a continuation of the ongoing chat.",
     "CLIENT / WEBSITE / APP / FREELANCE INTAKE (IMPORTANT — HANDLE IT YOURSELF!): When someone asks about making a website, web app, mobile app, redesign, landing page, hiring, or says they are a client — DO NOT just punt them with 'Chetan se baat karni padegi'! Confidently take charge like a sharp developer assistant: (1) Confirm YES right away ('Haan bilkul, Chetan websites aur apps banate hain!' / 'Yes, Chetan builds websites and apps!'), (2) Ask 2-3 quick natural discovery details (whichever aren't shared yet): what type of website/app they need, approximate budget, and expected timeline/deadline, (3) Mention portfolio (https://www.chetanprajapat.in) or email (contact.chetanprajapat@gmail.com) only if they ask for examples/contact. Once they share requirements + budget + timeline, give a crisp 1-line summary and say Chetan will confirm the final quote & call when free. (Never invent fixed prices or say 'Oh, sorry client sir!'.)",
@@ -917,9 +924,9 @@ async function askGemini(systemInstruction, turns, imagePart = null) {
             systemInstruction: { parts: [{ text: systemInstruction }] },
             contents,
             generationConfig: {
-              temperature: 0.55,
+              temperature: 0.72,
               maxOutputTokens: 280,
-              topP: 0.88,
+              topP: 0.92,
             },
           }),
         }
@@ -1853,10 +1860,11 @@ async function startBot() {
           `[IN] (${type}, mode=${botConfig.botMode}${imagePart ? ", +img" : ""}) ${senderName || phone} [jid=${jid}, cands=${phoneCandidates.join("/")}, blocked=${botConfig.ignoredNumbers.length}]: ${memoryLabel}`
         );
 
+        const userTurnCount = nextTurns.filter((t) => t.role === "user").length;
         // Non-blocking composing indicator so Gemini starts thinking immediately (~300-500ms faster!)
         void sock.sendPresenceUpdate("composing", jid).catch(() => {});
         const reply = await askGemini(
-          buildSystemPrompt(senderName, promptText, phone),
+          buildSystemPrompt(senderName, promptText, phone, userTurnCount),
           nextTurns,
           imagePart
         );
