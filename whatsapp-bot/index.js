@@ -538,6 +538,51 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 7000) {
 async function checkGitHubDoneToday(username, sinceMs, dayKey = "") {
   if (!username) return null;
   const targetDate = dayKey || getStreakDayWindow().dayKey;
+  const ghToken = (process.env.GITHUB_TOKEN || "").trim();
+
+  // 0) BEST (100% exact, public + PRIVATE commits, exact IST timestamp, 5,000 req/hr!): GitHub GraphQL API when GITHUB_TOKEN is set
+  if (ghToken) {
+    try {
+      const fromIso = new Date(sinceMs).toISOString();
+      const toIso = new Date().toISOString();
+      const resp = await fetchWithTimeout(
+        "https://api.github.com/graphql",
+        {
+          method: "POST",
+          cache: "no-store",
+          headers: {
+            Authorization: `Bearer ${ghToken}`,
+            "Content-Type": "application/json",
+            "User-Agent": "nirvaan-streak-check",
+          },
+          body: JSON.stringify({
+            query:
+              "query($login: String!, $from: DateTime!, $to: DateTime!) { user(login: $login) { contributionsCollection(from: $from, to: $to) { totalCommitContributions totalPullRequestContributions totalIssueContributions totalPullRequestReviewContributions restrictedContributionsCount contributionCalendar { totalContributions } } } }",
+            variables: { login: username, from: fromIso, to: toIso },
+          }),
+        },
+        7000
+      );
+      if (resp.ok) {
+        const data = await resp.json();
+        const col = data?.data?.user?.contributionsCollection;
+        if (col) {
+          const total =
+            Number(col.contributionCalendar?.totalContributions || 0) ||
+            Number(col.totalCommitContributions || 0) +
+              Number(col.totalPullRequestContributions || 0) +
+              Number(col.totalIssueContributions || 0) +
+              Number(col.totalPullRequestReviewContributions || 0) +
+              Number(col.restrictedContributionsCount || 0);
+          return total > 0;
+        }
+      } else {
+        console.warn(`[Streak] GitHub GraphQL HTTP ${resp.status}`);
+      }
+    } catch (err) {
+      console.warn("[Streak] GitHub GraphQL error:", err?.message || err);
+    }
+  }
 
   // Run official GitHub contributions calendar (with IST timezone cookie -> matches Chrome 100%, includes private commits!) + Atom feed in parallel!
   const fetchCalendar = async () => {
