@@ -594,13 +594,30 @@ function getOwnSelfJid(sock) {
   return num ? `${num}@s.whatsapp.net` : "";
 }
 
+function getOwnSelfLid(sock) {
+  const raw = sock?.user?.lid || sock?.authState?.creds?.me?.lid || "";
+  if (!raw) return "";
+  return raw.split("@")[0].split(":")[0].replace(/\D/g, "");
+}
+
 function isSelfChatJid(jid, msg, sock) {
   const ownJid = getOwnSelfJid(sock);
-  if (!ownJid) return false;
-  const ownDigits = ownJid.split("@")[0];
+  const ownDigits = ownJid ? ownJid.split("@")[0] : "";
   const ownTail = ownDigits.slice(-10);
-  const cands = getPhoneCandidates(msg, jid);
-  return cands.some((d) => d === ownDigits || (ownTail.length === 10 && d.slice(-10) === ownTail));
+  const ownLid = getOwnSelfLid(sock);
+  if (!ownDigits && !ownLid) return false;
+
+  const destJid = msg?.message?.deviceSentMessage?.destinationJid || "";
+  const cands = [
+    ...getPhoneCandidates(msg, jid),
+    ...(destJid ? getPhoneCandidates(msg, destJid) : []),
+  ];
+  return cands.some(
+    (d) =>
+      (ownDigits && d === ownDigits) ||
+      (ownTail.length === 10 && d.slice(-10) === ownTail) ||
+      (ownLid && d === ownLid)
+  );
 }
 
 function startStreakScheduler() {
@@ -976,8 +993,9 @@ async function askGemini(systemInstruction, turns, imagePart = null) {
 
 function unwrapMessage(m) {
   let cur = m;
-  for (let i = 0; i < 4 && cur; i++) {
-    if (cur.ephemeralMessage?.message) cur = cur.ephemeralMessage.message;
+  for (let i = 0; i < 6 && cur; i++) {
+    if (cur.deviceSentMessage?.message) cur = cur.deviceSentMessage.message;
+    else if (cur.ephemeralMessage?.message) cur = cur.ephemeralMessage.message;
     else if (cur.viewOnceMessage?.message) cur = cur.viewOnceMessage.message;
     else if (cur.viewOnceMessageV2?.message) cur = cur.viewOnceMessageV2.message;
     else if (cur.viewOnceMessageV2Extension?.message)
@@ -1666,15 +1684,30 @@ async function startBot() {
         if (msg.key?.fromMe) {
           const ownId = msg.key?.id || "";
           if (ownId && sentStreakMsgIds.has(ownId)) continue;
-          if (isSelfChatJid(jid, msg, sock)) {
-            const selfText = (extractPlainText(msg.message) || "").trim();
-            if (selfText && selfText.length <= 25) {
-              const isCheckCmd = STREAK_CHECK_RE.test(selfText);
-              const isForceAck =
-                botConfig.streakEnabled && !isCheckCmd && STREAK_FORCE_ACK_RE.test(selfText);
-              const isRegularAck =
-                botConfig.streakEnabled && !isCheckCmd && !isForceAck && STREAK_ACK_RE.test(selfText);
-              if (isCheckCmd || isForceAck || isRegularAck) {
+          const selfText = (extractPlainText(msg.message) || "").trim();
+          if (selfText && selfText.length <= 25) {
+            const isCheckCmd = STREAK_CHECK_RE.test(selfText);
+            const isForceAck =
+              botConfig.streakEnabled && !isCheckCmd && STREAK_FORCE_ACK_RE.test(selfText);
+            const isRegularAck =
+              botConfig.streakEnabled && !isCheckCmd && !isForceAck && STREAK_ACK_RE.test(selfText);
+            if (isCheckCmd || isForceAck || isRegularAck) {
+              // Ignore old replayed history messages (> 2 min old)
+              if (type === "append") {
+                const tsRaw = Number(msg.messageTimestamp || 0);
+                const ageMs = tsRaw > 0 ? Date.now() - tsRaw * 1000 : Infinity;
+                if (ageMs > 120_000) continue;
+              }
+              const isSelf = isSelfChatJid(jid, msg, sock);
+              if (!isSelf) {
+                if (isCheckCmd) {
+                  console.log(
+                    `[Streak] Ignored non-self check (jid=${jid}, lid=${getOwnSelfLid(sock) ? "set" : "none"})`
+                  );
+                }
+                continue;
+              }
+              {
                 syncStreakDay();
                 const sendStreakReply = async (text) => {
                   const sent = await sock.sendMessage(jid, { text });
