@@ -516,41 +516,121 @@ function formatHourLabel(h) {
   return `${h - 12}:00 PM`;
 }
 
-async function checkGitHubDoneToday(username, sinceMs) {
-  if (!username) return null;
+async function fetchWithTimeout(url, options = {}, timeoutMs = 7000) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 7000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const resp = await fetch(
-      `https://api.github.com/users/${encodeURIComponent(username)}/events/public?per_page=15`,
-      {
-        headers: {
-          "User-Agent": "nirvaan-streak-check",
-          Accept: "application/vnd.github+json",
-        },
-        signal: controller.signal,
-      }
-    );
-    if (!resp.ok) return null;
-    const events = await resp.json();
-    if (!Array.isArray(events)) return null;
-    const workTypes = new Set([
-      "PushEvent",
-      "PullRequestEvent",
-      "CreateEvent",
-      "IssuesEvent",
-      "CommitCommentEvent",
-    ]);
-    return events.some((ev) => {
-      if (!workTypes.has(ev?.type)) return false;
-      const ts = Date.parse(ev?.created_at || "");
-      return Number.isFinite(ts) && ts >= sinceMs;
-    });
-  } catch {
-    return null;
+    return await fetch(url, { ...options, signal: controller.signal });
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function checkGitHubDoneToday(username, sinceMs, dayKey = "") {
+  if (!username) return null;
+  const targetDate = dayKey || getStreakDayWindow().dayKey;
+
+  // 1) Official live GitHub contributions calendar (no api.github.com 60/hr IP rate limit + includes private contributions if enabled)
+  try {
+    const resp = await fetchWithTimeout(
+      `https://github.com/users/${encodeURIComponent(username)}/contributions`,
+      { headers: { "User-Agent": "Mozilla/5.0", Accept: "text/html" } },
+      7000
+    );
+    if (resp.ok) {
+      const html = await resp.text();
+      const tdMatch = html.match(new RegExp(`<td[^>]*data-date="${targetDate}"[^>]*>`, "i"));
+      if (tdMatch) {
+        const levelMatch = tdMatch[0].match(/data-level="(\d+)"/i);
+        if (levelMatch) return Number(levelMatch[1]) > 0;
+      }
+    } else {
+      console.warn(`[Streak] GitHub calendar HTTP ${resp.status}`);
+    }
+  } catch (err) {
+    console.warn("[Streak] GitHub calendar error:", err?.message || err);
+  }
+
+  // 2) Fallback: public contributions JSON API (no GitHub REST IP rate limit)
+  try {
+    const resp = await fetchWithTimeout(
+      `https://github-contributions-api.jogruber.de/v4/${encodeURIComponent(username)}?y=last`,
+      { headers: { "User-Agent": "nirvaan-streak-check", Accept: "application/json" } },
+      7000
+    );
+    if (resp.ok) {
+      const data = await resp.json();
+      const entry = Array.isArray(data?.contributions)
+        ? data.contributions.find((c) => c?.date === targetDate)
+        : null;
+      if (entry) return Number(entry.count || 0) > 0;
+    } else {
+      console.warn(`[Streak] GitHub contrib-api HTTP ${resp.status}`);
+    }
+  } catch (err) {
+    console.warn("[Streak] GitHub contrib-api error:", err?.message || err);
+  }
+
+  // 3) Fallback: GitHub REST public events (uses optional GITHUB_TOKEN if configured)
+  try {
+    const ghToken = (process.env.GITHUB_TOKEN || "").trim();
+    const headers = {
+      "User-Agent": "nirvaan-streak-check",
+      Accept: "application/vnd.github+json",
+      ...(ghToken ? { Authorization: `Bearer ${ghToken}` } : {}),
+    };
+    const resp = await fetchWithTimeout(
+      `https://api.github.com/users/${encodeURIComponent(username)}/events/public?per_page=15`,
+      { headers },
+      7000
+    );
+    if (resp.ok) {
+      const events = await resp.json();
+      if (Array.isArray(events)) {
+        const workTypes = new Set([
+          "PushEvent",
+          "PullRequestEvent",
+          "CreateEvent",
+          "IssuesEvent",
+          "CommitCommentEvent",
+        ]);
+        return events.some((ev) => {
+          if (!workTypes.has(ev?.type)) return false;
+          const ts = Date.parse(ev?.created_at || "");
+          return Number.isFinite(ts) && ts >= sinceMs;
+        });
+      }
+    } else {
+      console.warn(`[Streak] GitHub events API HTTP ${resp.status}`);
+    }
+  } catch (err) {
+    console.warn("[Streak] GitHub events API error:", err?.message || err);
+  }
+
+  return null;
+}
+
+function formatStreakPlatformStatus(val) {
+  if (val === true) return "✅ Completed";
+  if (val === false) return "⏳ Pending today";
+  return "❔ Unable to verify";
+}
+
+function formatStreakCard({ title, subtitle, lcDone, ghDone, lines = [] }) {
+  const lcUser = botConfig.leetcodeUser || "not set";
+  const ghUser = botConfig.githubUser || "not set";
+  const blocks = [title];
+  if (subtitle) blocks.push(subtitle);
+  blocks.push(
+    "",
+    `*LeetCode* (${lcUser})`,
+    formatStreakPlatformStatus(lcDone),
+    "",
+    `*GitHub* (${ghUser})`,
+    formatStreakPlatformStatus(ghDone)
+  );
+  if (lines.length) blocks.push("", ...lines);
+  return blocks.join("\n");
 }
 
 async function checkLeetCodeDoneToday(username, sinceMs) {
@@ -621,7 +701,10 @@ function isSelfChatJid(jid, msg, sock) {
 }
 
 function startStreakScheduler() {
+  let streakTickBusy = false;
   const tick = async () => {
+    if (streakTickBusy) return;
+    streakTickBusy = true;
     try {
       if (!botConfig.streakEnabled || connectionState !== "connected" || !activeSock) return;
       syncStreakDay();
@@ -635,16 +718,9 @@ function startStreakScheduler() {
       const selfJid = getOwnSelfJid(activeSock);
       if (!selfJid) return;
 
-      // Mark hour attempted immediately to prevent duplicate pings on slow network
-      saveStreakState({
-        ...streakState,
-        dayKey,
-        sentHours: [...streakState.sentHours, istHour],
-      });
-
       const [lcDone, ghDone] = await Promise.all([
         checkLeetCodeDoneToday(botConfig.leetcodeUser, startUtcMs),
-        checkGitHubDoneToday(botConfig.githubUser, startUtcMs),
+        checkGitHubDoneToday(botConfig.githubUser, startUtcMs, dayKey),
       ]);
 
       // If BOTH are confirmed done today, silently lock the day and send ZERO reminder!
@@ -653,33 +729,38 @@ function startStreakScheduler() {
           dayKey,
           done: true,
           doneReason: "auto (LeetCode + GitHub)",
-          sentHours: streakState.sentHours,
+          sentHours: Array.from(new Set([...streakState.sentHours, istHour])),
         });
         console.log(`[Streak] Both LeetCode & GitHub done for ${dayKey} — auto-locked!`);
         return;
       }
 
-      const lcLine =
-        lcDone === true ? "✅ Done" : lcDone === false ? "⏳ Pending" : "❔ Check";
-      const ghLine =
-        ghDone === true ? "✅ Done" : ghDone === false ? "⏳ Pending" : "❔ Check";
-
-      const text = [
-        `🔥 *Streak Check (${formatHourLabel(istHour)})*`,
-        `• LeetCode: ${lcLine}`,
-        `• GitHub: ${ghLine}`,
-        "",
-        "Reply *check* for live status, *done* to verify & lock, or *force done* to skip today.",
-      ].join("\n");
+      const text = formatStreakCard({
+        title: `🔥 *Streak Reminder · ${formatHourLabel(istHour)} IST*`,
+        lcDone,
+        ghDone,
+        lines: [
+          "Reply *check* for live status, *done* to verify & lock, or *force done* to skip today.",
+        ],
+      });
 
       const sent = await activeSock.sendMessage(selfJid, { text });
       rememberStreakMsgId(sent?.key?.id);
+      // Save sentHours ONLY after sendMessage succeeds so network blips auto-retry next minute!
+      saveStreakState({
+        ...streakState,
+        dayKey,
+        sentHours: Array.from(new Set([...streakState.sentHours, istHour])),
+      });
       console.log(`[Streak] Sent ${formatHourLabel(istHour)} check (LC=${lcDone}, GH=${ghDone})`);
     } catch (err) {
-      console.warn("[Streak] check error:", err?.message || err);
+      console.warn("[Streak] check error (will retry next min):", err?.message || err);
+    } finally {
+      streakTickBusy = false;
     }
   };
 
+  setTimeout(() => void tick(), 10 * 1000);
   setInterval(() => void tick(), 60 * 1000);
   console.log("[Streak] Guardian active — checks IST schedule every 60s (0 AI credits).");
 }
@@ -1651,10 +1732,6 @@ async function startBot() {
 
   sock.ev.on("messages.upsert", async ({ messages, type }) => {
     if (!messages?.length) return;
-    if (!botConfig.enabled) {
-      console.log(`[SKIP] Bot is PAUSED (enabled=false)`);
-      return;
-    }
     if (type !== "notify" && type !== "append") return;
 
     for (const msg of messages) {
@@ -1718,7 +1795,7 @@ async function startBot() {
                   const { dayKey, startUtcMs } = getStreakDayWindow();
                   const [lcDone, ghDone] = await Promise.all([
                     checkLeetCodeDoneToday(botConfig.leetcodeUser, startUtcMs),
-                    checkGitHubDoneToday(botConfig.githubUser, startUtcMs),
+                    checkGitHubDoneToday(botConfig.githubUser, startUtcMs, dayKey),
                   ]);
 
                   if (lcDone === true && ghDone === true && !streakState.done && botConfig.streakEnabled) {
@@ -1740,21 +1817,6 @@ async function startBot() {
                     hour12: true,
                   }).format(new Date());
 
-                  const lcUser = botConfig.leetcodeUser || "not set";
-                  const ghUser = botConfig.githubUser || "not set";
-                  const lcLabel =
-                    lcDone === true
-                      ? "✅ Completed"
-                      : lcDone === false
-                        ? "⏳ Pending"
-                        : "❔ Unable to verify";
-                  const ghLabel =
-                    ghDone === true
-                      ? "✅ Completed"
-                      : ghDone === false
-                        ? "⏳ Pending"
-                        : "❔ Unable to verify";
-
                   const pending = [];
                   if (lcDone === false) pending.push("LeetCode");
                   if (ghDone === false) pending.push("GitHub");
@@ -1762,46 +1824,51 @@ async function startBot() {
                   const verifyCmd = botConfig.streakEnabled ? "*done*" : "*check*";
                   let summary = "Verification incomplete";
                   let actionLine = botConfig.streakEnabled
-                    ? "Please try *check* again shortly (or reply *force done* to pause today)."
-                    : "Please try *check* again shortly.";
+                    ? "Try *check* again shortly, or reply *force done* to pause today."
+                    : "Try *check* again shortly.";
                   if (lcDone === true && ghDone === true) {
                     summary = "All completed for today";
                     actionLine = "Great work — your streak is protected for today.";
                   } else if (pending.length === 2) {
                     summary = "Both tasks pending";
-                    actionLine = `Complete both tasks and reply ${verifyCmd} to confirm.`;
+                    actionLine = `Complete both tasks, then reply ${verifyCmd} to confirm.`;
                   } else if (pending.length === 1) {
-                    summary = `1 task pending (${pending[0]})`;
+                    summary = `1 task remaining (${pending[0]})`;
                     actionLine =
                       pending[0] === "GitHub"
-                        ? `Push your work to GitHub and reply ${verifyCmd} to confirm.`
-                        : `Submit an accepted LeetCode solution and reply ${verifyCmd} to confirm.`;
+                        ? `Push your work to GitHub, then reply ${verifyCmd}.`
+                        : `Submit an accepted LeetCode solution, then reply ${verifyCmd}.`;
                   }
 
                   const reminderLine = !botConfig.streakEnabled
                     ? "Off (scheduled reminders disabled)"
                     : streakState.done
                       ? "Paused until 4:00 AM IST tomorrow"
-                      : "Active (resets daily at 4:00 AM IST)";
+                      : "Active (resets 4:00 AM IST)";
 
                   await sendStreakReply(
-                    [
-                      "📊 *Daily Streak Status*",
-                      nowLabel + " IST",
-                      "",
-                      `• LeetCode (${lcUser}): ${lcLabel}`,
-                      `• GitHub (${ghUser}): ${ghLabel}`,
-                      "",
-                      `*Status:* ${summary}`,
-                      `*Reminders:* ${reminderLine}`,
-                      "",
-                      actionLine,
-                    ].join("\n")
+                    formatStreakCard({
+                      title: "📊 *Daily Streak Report*",
+                      subtitle: `${nowLabel} IST`,
+                      lcDone,
+                      ghDone,
+                      lines: [
+                        `*Summary:* ${summary}`,
+                        `*Reminders:* ${reminderLine}`,
+                        "",
+                        actionLine,
+                      ],
+                    })
                   );
                   console.log(`[Streak] Live check reply sent for ${dayKey} (LC=${lcDone}, GH=${ghDone}).`);
                 } else if (streakState.done) {
                   await sendStreakReply(
-                    "✅ Already locked for today — you're all set! Reminders reset at 4:00 AM IST."
+                    [
+                      "✅ *Already Locked for Today*",
+                      "Reminders are paused until 4:00 AM IST tomorrow.",
+                      "",
+                      "Reply *check* anytime for a live report.",
+                    ].join("\n")
                   );
                 } else if (isForceAck) {
                   saveStreakState({
@@ -1810,14 +1877,17 @@ async function startBot() {
                     doneReason: "manual force",
                   });
                   await sendStreakReply(
-                    "✅ *Got it — reminders paused for today.* Daily reset is at 4:00 AM IST tomorrow."
+                    [
+                      "✅ *Reminders Paused for Today*",
+                      "Daily streak check resets at 4:00 AM IST tomorrow.",
+                    ].join("\n")
                   );
                   console.log(`[Streak] Force-locked for ${streakState.dayKey}.`);
                 } else {
                   const { dayKey, startUtcMs } = getStreakDayWindow();
                   const [lcDone, ghDone] = await Promise.all([
                     checkLeetCodeDoneToday(botConfig.leetcodeUser, startUtcMs),
-                    checkGitHubDoneToday(botConfig.githubUser, startUtcMs),
+                    checkGitHubDoneToday(botConfig.githubUser, startUtcMs, dayKey),
                   ]);
 
                   if (lcDone === true && ghDone === true) {
@@ -1828,39 +1898,43 @@ async function startBot() {
                       doneReason: "verified (LeetCode + GitHub)",
                     });
                     await sendStreakReply(
-                      "✅ *Got it — verified!* Both LeetCode and GitHub are done today. Reminders are paused until 4:00 AM tomorrow."
+                      formatStreakCard({
+                        title: "✅ *Streak Verified & Locked*",
+                        lcDone,
+                        ghDone,
+                        lines: ["Reminders are paused until 4:00 AM IST tomorrow."],
+                      })
                     );
                     console.log(`[Streak] Live-verified & locked for ${dayKey}.`);
-                  } else if (lcDone === true && ghDone === false) {
+                  } else if (lcDone === false || ghDone === false) {
+                    const pending = [];
+                    if (lcDone === false) pending.push("LeetCode");
+                    if (ghDone === false) pending.push("GitHub");
+                    const action =
+                      pending.length === 2
+                        ? "Finish both tasks, then reply *done*."
+                        : pending[0] === "GitHub"
+                          ? "Push to GitHub, then reply *done*."
+                          : "Submit an accepted LeetCode solution, then reply *done*.";
                     await sendStreakReply(
-                      "⚠️ Nice try — *LeetCode* is done, but *GitHub* still has no push today! Push something and reply *done* again."
+                      formatStreakCard({
+                        title: "⚠️ *Not Locked Yet*",
+                        lcDone,
+                        ghDone,
+                        lines: [`*Action:* ${action}`],
+                      })
                     );
-                    console.log(`[Streak] Rejected done for ${dayKey}: LC=true, GH=false.`);
-                  } else if (lcDone === false && ghDone === true) {
-                    await sendStreakReply(
-                      "⚠️ Almost there — *GitHub* is done, but *LeetCode* still has no accepted submission today! Solve one and reply *done* again."
-                    );
-                    console.log(`[Streak] Rejected done for ${dayKey}: LC=false, GH=true.`);
-                  } else if (lcDone === false && ghDone === false) {
-                    await sendStreakReply(
-                      "⚠️ Checked just now — neither *LeetCode* nor *GitHub* shows activity today yet. Finish both and reply *done* to lock your streak."
-                    );
-                    console.log(`[Streak] Rejected done for ${dayKey}: LC=false, GH=false.`);
-                  } else if (lcDone === false && ghDone === null) {
-                    await sendStreakReply(
-                      "⚠️ Checked just now — *LeetCode* still has no accepted submission today (and couldn't reach GitHub right now). Finish LeetCode and reply *done* again."
-                    );
-                    console.log(`[Streak] Rejected done for ${dayKey}: LC=false, GH=null.`);
-                  } else if (lcDone === null && ghDone === false) {
-                    await sendStreakReply(
-                      "⚠️ Checked just now — *GitHub* still has no push today (and couldn't reach LeetCode right now). Push your work and reply *done* again."
-                    );
-                    console.log(`[Streak] Rejected done for ${dayKey}: LC=null, GH=false.`);
+                    console.log(`[Streak] Rejected done for ${dayKey}: LC=${lcDone}, GH=${ghDone}.`);
                   } else {
-                    const statusLabel = (v) =>
-                      v === true ? "✅ Done" : "❔ Couldn't verify";
                     await sendStreakReply(
-                      `ℹ️ Couldn't verify live right now (LeetCode: ${statusLabel(lcDone)}, GitHub: ${statusLabel(ghDone)}). Try *done* again in a minute, or reply *force done* to pause reminders for today.`
+                      formatStreakCard({
+                        title: "ℹ️ *Live Check Incomplete*",
+                        lcDone,
+                        ghDone,
+                        lines: [
+                          "Please try *done* again in a minute, or reply *force done* to pause reminders today.",
+                        ],
+                      })
                     );
                     console.log(
                       `[Streak] Unverifiable done check for ${dayKey}: LC=${lcDone}, GH=${ghDone}.`
@@ -1870,6 +1944,12 @@ async function startBot() {
               }
             }
           }
+          continue;
+        }
+
+        // Stop here for incoming auto-replies if the AI bot is paused (Streak self-commands above still work!)
+        if (!botConfig.enabled) {
+          console.log(`[SKIP] Bot is PAUSED (enabled=false)`);
           continue;
         }
 
