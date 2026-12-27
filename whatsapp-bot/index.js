@@ -80,7 +80,8 @@ const ALLOWED_ORIGINS = [
   /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i,
 ];
 
-const MEMORY_TTL_MS = 15 * 60 * 1000; // 15-min fresh conversation window (so overnight/later chats start clean!)
+const MEMORY_TTL_MS = 15 * 60 * 1000; // 15-min conversation memory window (so context & Quick Notes stay remembered!)
+const WARMUP_RESET_MS = 5 * 60 * 1000; // 5-min silence resets warm-up vibe back to fresh & friendly!
 const MAX_TURNS = 24;
 const MAX_MEMORY_CHATS = 200;
 const COOLDOWN_MS = 1000;
@@ -96,7 +97,12 @@ function removeTurnByMsgId(jid, targetMsgId) {
   const filtered = entry.turns.filter((t) => t.msgId !== targetMsgId);
   if (filtered.length === entry.turns.length) return false;
   if (filtered.length === 0) chatMemory.delete(jid);
-  else chatMemory.set(jid, { savedAt: entry.savedAt, turns: filtered });
+  else
+    chatMemory.set(jid, {
+      savedAt: entry.savedAt,
+      warmupCount: typeof entry.warmupCount === "number" ? entry.warmupCount : 0,
+      turns: filtered,
+    });
   scheduleSaveMemory();
   return true;
 }
@@ -124,7 +130,14 @@ function loadChatMemory() {
             )
             .slice(-MAX_TURNS);
           if (cleanTurns.length > 0) {
-            chatMemory.set(jid, { savedAt: entry.savedAt, turns: cleanTurns });
+            chatMemory.set(jid, {
+              savedAt: entry.savedAt,
+              warmupCount:
+                typeof entry.warmupCount === "number"
+                  ? entry.warmupCount
+                  : cleanTurns.filter((t) => t.role === "user").length,
+              turns: cleanTurns,
+            });
           }
         }
       }
@@ -1860,7 +1873,13 @@ async function startBot() {
           `[IN] (${type}, mode=${botConfig.botMode}${imagePart ? ", +img" : ""}) ${senderName || phone} [jid=${jid}, cands=${phoneCandidates.join("/")}, blocked=${botConfig.ignoredNumbers.length}]: ${memoryLabel}`
         );
 
-        const userTurnCount = nextTurns.filter((t) => t.role === "user").length;
+        const prevWarmCount =
+          mem && now - mem.savedAt < WARMUP_RESET_MS
+            ? typeof mem.warmupCount === "number"
+              ? mem.warmupCount
+              : prevTurns.filter((t) => t.role === "user").length
+            : 0;
+        const userTurnCount = prevWarmCount + 1;
         // Non-blocking composing indicator so Gemini starts thinking immediately (~300-500ms faster!)
         void sock.sendPresenceUpdate("composing", jid).catch(() => {});
         const reply = await askGemini(
@@ -1881,6 +1900,7 @@ async function startBot() {
         repliedCount += 1;
         chatMemory.set(jid, {
           savedAt: Date.now(),
+          warmupCount: userTurnCount,
           turns: [
             ...nextTurns,
             sentMsg?.key?.id
