@@ -94,10 +94,10 @@ function createCarBodyGeometries() {
   const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, {
     depth: 1.54,
     bevelEnabled: true,
-    bevelThickness: 0.14,
-    bevelSize: 0.08,
-    bevelSegments: 4,
-    curveSegments: 16,
+    bevelThickness: 0.12,
+    bevelSize: 0.07,
+    bevelSegments: 2,
+    curveSegments: 8,
   });
   bodyGeo.translate(0, 0, -0.77);
   bodyGeo.rotateY(-Math.PI / 2); // shape +X -> world +Z (forward)
@@ -115,10 +115,10 @@ function createCarBodyGeometries() {
   const canopyGeo = new THREE.ExtrudeGeometry(canopyShape, {
     depth: 0.94,
     bevelEnabled: true,
-    bevelThickness: 0.12,
-    bevelSize: 0.06,
-    bevelSegments: 4,
-    curveSegments: 16,
+    bevelThickness: 0.1,
+    bevelSize: 0.05,
+    bevelSegments: 2,
+    curveSegments: 8,
   });
   canopyGeo.translate(0, 0, -0.47);
   canopyGeo.rotateY(-Math.PI / 2);
@@ -136,10 +136,10 @@ function createCarBodyGeometries() {
   const fenderGeo = new THREE.ExtrudeGeometry(fenderShape, {
     depth: 0.32,
     bevelEnabled: true,
-    bevelThickness: 0.05,
-    bevelSize: 0.03,
-    bevelSegments: 3,
-    curveSegments: 16,
+    bevelThickness: 0.04,
+    bevelSize: 0.025,
+    bevelSegments: 1,
+    curveSegments: 8,
   });
   fenderGeo.translate(0, 0, -0.16);
   fenderGeo.rotateY(-Math.PI / 2);
@@ -152,10 +152,8 @@ function createCarBodyGeometries() {
   wingShape.quadraticCurveTo(0, -0.02, -0.22, 0.02);
   const wingGeo = new THREE.ExtrudeGeometry(wingShape, {
     depth: 1.88,
-    bevelEnabled: true,
-    bevelThickness: 0.02,
-    bevelSize: 0.015,
-    bevelSegments: 2,
+    bevelEnabled: false,
+    curveSegments: 6,
   });
   wingGeo.translate(0, 0, -0.94);
   wingGeo.rotateY(-Math.PI / 2);
@@ -164,64 +162,116 @@ function createCarBodyGeometries() {
   return { bodyGeo, canopyGeo, fenderGeo, wingGeo };
 }
 
+let cachedRimFaceTex: THREE.CanvasTexture | null = null;
+function getRimFaceTexture(): THREE.CanvasTexture | null {
+  if (cachedRimFaceTex) return cachedRimFaceTex;
+  if (typeof document === "undefined") return null;
+  const size = 256;
+  const c = document.createElement("canvas");
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  const cx = size / 2;
+  const cy = size / 2;
+
+  // Deep dark barrel background
+  ctx.fillStyle = "#0b0f17";
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle drilled brake rotor ring behind spokes
+  ctx.beginPath();
+  ctx.arc(cx, cy, 86, 0, Math.PI * 2);
+  ctx.fillStyle = "#475569";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 62, 0, Math.PI * 2);
+  ctx.fillStyle = "#1e293b";
+  ctx.fill();
+
+  // Red brake caliper glow peeking behind spokes
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 78, -0.5, 0.5);
+  ctx.lineWidth = 18;
+  ctx.strokeStyle = "#ef4444";
+  ctx.stroke();
+  ctx.restore();
+
+  // 5 sharp twin-spoke metallic alloy spokes
+  for (let i = 0; i < 5; i++) {
+    const ang = (i * Math.PI * 2) / 5;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ang);
+    ctx.fillStyle = "#e2e8f0";
+    ctx.fillRect(-10, -118, 8, 92);
+    ctx.fillRect(2, -118, 8, 92);
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillRect(-2, -118, 4, 92);
+    ctx.restore();
+  }
+
+  // Outer machined metallic lip ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, 118, 0, Math.PI * 2);
+  ctx.lineWidth = 12;
+  ctx.strokeStyle = "#f1f5f9";
+  ctx.stroke();
+
+  // Dark tire sidewall outer ring
+  ctx.beginPath();
+  ctx.arc(cx, cy, 126, 0, Math.PI * 2);
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = "#111318";
+  ctx.stroke();
+
+  // Center-lock anodized gold hub nut
+  ctx.beginPath();
+  ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+  ctx.fillStyle = "#0f172a";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+  ctx.fillStyle = "#f59e0b";
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedRimFaceTex = tex;
+  return tex;
+}
+
+/** Ultra-fast 3-mesh wheel (75% fewer draw calls than 11-mesh wheel, looks super crisp!) */
 function AlloyWheel({
   radius,
   width,
   side,
-  accentColor,
 }: {
   radius: number;
   width: number;
   side: -1 | 1;
-  accentColor: string;
 }) {
-  const rimR = radius * 0.68;
-  const spokeAngles = [0, 1, 2, 3, 4].map((i) => (i * Math.PI * 2) / 5);
+  const rimTex = useMemo(() => getRimFaceTexture(), []);
   return (
     <group>
-      {/* Tire Tread */}
+      {/* Tire cylinder */}
       <mesh rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[radius, radius, width, 28]} />
+        <cylinderGeometry args={[radius, radius, width, 18]} />
         <meshStandardMaterial color="#111318" roughness={0.86} metalness={0.05} />
       </mesh>
-      {/* Rounded Tire Sidewall Shoulder */}
-      <mesh position={[side * (width * 0.44), 0, 0]} rotation={[0, Math.PI / 2, 0]}>
-        <torusGeometry args={[radius * 0.84, radius * 0.14, 10, 28]} />
-        <meshStandardMaterial color="#15181f" roughness={0.8} />
-      </mesh>
-      {/* Recessed Dark Alloy Barrel */}
-      <mesh position={[side * 0.01, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[rimR, rimR, width * 0.96, 20]} />
-        <meshStandardMaterial color="#0b0f17" metalness={0.7} roughness={0.35} />
-      </mesh>
-      {/* Outer Machined Rim Lip */}
-      <mesh position={[side * (width * 0.48), 0, 0]} rotation={[0, Math.PI / 2, 0]}>
-        <torusGeometry args={[rimR * 0.96, 0.018, 8, 28]} />
-        <meshStandardMaterial color="#e2e8f0" metalness={0.95} roughness={0.14} />
-      </mesh>
-      {/* Cross-Drilled Brake Rotor Disc */}
-      <mesh position={[side * (width * 0.14), 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[rimR * 0.72, rimR * 0.72, 0.035, 22]} />
-        <meshStandardMaterial color="#64748b" metalness={0.88} roughness={0.34} />
-      </mesh>
-      {/* Painted Brembo Brake Caliper */}
-      <mesh position={[side * (width * 0.18), rimR * 0.18, -rimR * 0.52]}>
-        <boxGeometry args={[0.07, 0.17, 0.09]} />
-        <meshStandardMaterial color={accentColor} metalness={0.5} roughness={0.28} />
-      </mesh>
-      {/* 5 Split-Twin Metallic Alloy Spokes */}
-      {spokeAngles.map((ang, i) => (
-        <group key={i} rotation={[ang, 0, 0]}>
-          <mesh position={[side * (width * 0.45), rimR * 0.47, 0]}>
-            <boxGeometry args={[0.026, rimR * 0.92, 0.048]} />
-            <meshStandardMaterial color="#cbd5e1" metalness={0.94} roughness={0.16} />
-          </mesh>
-        </group>
-      ))}
-      {/* Center-Lock Hub Nut */}
-      <mesh position={[side * (width * 0.46), 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[rimR * 0.19, rimR * 0.22, 0.05, 12]} />
-        <meshStandardMaterial color="#f59e0b" metalness={0.9} roughness={0.2} />
+      {/* High-detail metallic 5-spoke rim face disc (rotates cleanly around X axle!) */}
+      <mesh
+        position={[side * (width * 0.505), 0, 0]}
+        rotation={[0, side > 0 ? Math.PI / 2 : -Math.PI / 2, 0]}
+      >
+        <circleGeometry args={[radius * 0.88, 20]} />
+        <meshStandardMaterial
+          map={rimTex}
+          color={rimTex ? "#ffffff" : "#cbd5e1"}
+          metalness={0.82}
+          roughness={0.22}
+        />
       </mesh>
     </group>
   );
@@ -296,8 +346,10 @@ function HyperRaceCar({
   headlightBeams?: boolean;
 }) {
   const carGroup = useRef<THREE.Group>(null);
-  const frontLeftWheel = useRef<THREE.Group>(null);
-  const frontRightWheel = useRef<THREE.Group>(null);
+  const frontLeftSteer = useRef<THREE.Group>(null);
+  const frontRightSteer = useRef<THREE.Group>(null);
+  const frontLeftSpin = useRef<THREE.Group>(null);
+  const frontRightSpin = useRef<THREE.Group>(null);
   const rearLeftWheel = useRef<THREE.Group>(null);
   const rearRightWheel = useRef<THREE.Group>(null);
   const interiorWheelRef = useRef<THREE.Group>(null);
@@ -370,16 +422,12 @@ function HyperRaceCar({
       carGroup.current.position.y = squatY;
     }
 
-    // Wheel rotation & front wheel steering
+    // Pure separated Steering (Y on outer knuckle) & Axle Rolling (X on inner hub) — ZERO gimbal wobble!
     wheelRollAngle.current += (pose.speed * delta) / 0.34;
-    if (frontLeftWheel.current) {
-      frontLeftWheel.current.rotation.y = -pose.steerAngle;
-      frontLeftWheel.current.rotation.x = wheelRollAngle.current;
-    }
-    if (frontRightWheel.current) {
-      frontRightWheel.current.rotation.y = -pose.steerAngle;
-      frontRightWheel.current.rotation.x = wheelRollAngle.current;
-    }
+    if (frontLeftSteer.current) frontLeftSteer.current.rotation.y = -pose.steerAngle;
+    if (frontRightSteer.current) frontRightSteer.current.rotation.y = -pose.steerAngle;
+    if (frontLeftSpin.current) frontLeftSpin.current.rotation.x = wheelRollAngle.current;
+    if (frontRightSpin.current) frontRightSpin.current.rotation.x = wheelRollAngle.current;
     if (rearLeftWheel.current) rearLeftWheel.current.rotation.x = wheelRollAngle.current;
     if (rearRightWheel.current) rearRightWheel.current.rotation.x = wheelRollAngle.current;
 
@@ -462,18 +510,18 @@ function HyperRaceCar({
         <meshStandardMaterial color="#0b1019" metalness={0.5} roughness={0.35} />
       </mesh>
 
-      {/* Sculpted Widebody Rounded Wheel Arch Fenders (Front + Rear) */}
-      <mesh geometry={carGeos.fenderGeo} position={[-0.79, 0.0, 1.02]} castShadow={castShadow}>
-        <meshPhysicalMaterial color={color} metalness={0.74} roughness={0.2} clearcoat={1} clearcoatRoughness={0.06} />
+      {/* Sculpted Widebody Rounded Wheel Arch Fenders (Front + Rear) — fast standard material */}
+      <mesh geometry={carGeos.fenderGeo} position={[-0.79, 0.0, 1.02]}>
+        <meshStandardMaterial color={color} metalness={0.72} roughness={0.24} />
       </mesh>
-      <mesh geometry={carGeos.fenderGeo} position={[0.79, 0.0, 1.02]} castShadow={castShadow}>
-        <meshPhysicalMaterial color={color} metalness={0.74} roughness={0.2} clearcoat={1} clearcoatRoughness={0.06} />
+      <mesh geometry={carGeos.fenderGeo} position={[0.79, 0.0, 1.02]}>
+        <meshStandardMaterial color={color} metalness={0.72} roughness={0.24} />
       </mesh>
-      <mesh geometry={carGeos.fenderGeo} position={[-0.81, 0.02, -0.96]} scale={[1.08, 1.08, 1.06]} castShadow={castShadow}>
-        <meshPhysicalMaterial color={color} metalness={0.74} roughness={0.2} clearcoat={1} clearcoatRoughness={0.06} />
+      <mesh geometry={carGeos.fenderGeo} position={[-0.81, 0.02, -0.96]} scale={[1.08, 1.08, 1.06]}>
+        <meshStandardMaterial color={color} metalness={0.72} roughness={0.24} />
       </mesh>
-      <mesh geometry={carGeos.fenderGeo} position={[0.81, 0.02, -0.96]} scale={[1.08, 1.08, 1.06]} castShadow={castShadow}>
-        <meshPhysicalMaterial color={color} metalness={0.74} roughness={0.2} clearcoat={1} clearcoatRoughness={0.06} />
+      <mesh geometry={carGeos.fenderGeo} position={[0.81, 0.02, -0.96]} scale={[1.08, 1.08, 1.06]}>
+        <meshStandardMaterial color={color} metalness={0.72} roughness={0.24} />
       </mesh>
 
       {/* Carbon Aero Side Skirts & Recessed Side Air Intakes */}
@@ -691,17 +739,23 @@ function HyperRaceCar({
         </group>
       ))}
 
-      {/* 4 Multi-Spoke Hollow Alloy Wheels with Brake Rotors & Calipers */}
-      {[
-        { ref: frontLeftWheel, pos: [-0.88, -0.09, 1.02] as const, r: 0.34, w: 0.28, side: -1 as const },
-        { ref: frontRightWheel, pos: [0.88, -0.09, 1.02] as const, r: 0.34, w: 0.28, side: 1 as const },
-        { ref: rearLeftWheel, pos: [-0.91, -0.08, -0.96] as const, r: 0.37, w: 0.32, side: -1 as const },
-        { ref: rearRightWheel, pos: [0.91, -0.08, -0.96] as const, r: 0.37, w: 0.32, side: 1 as const },
-      ].map((w, idx) => (
-        <group key={idx} ref={w.ref} position={[w.pos[0], w.pos[1], w.pos[2]]}>
-          <AlloyWheel radius={w.r} width={w.w} side={w.side} accentColor={color} />
+      {/* 4 Multi-Spoke Wheels (Nested Steer Knuckle -> Spin Hub so front wheels NEVER wobble!) */}
+      <group ref={frontLeftSteer} position={[-0.88, -0.09, 1.02]}>
+        <group ref={frontLeftSpin}>
+          <AlloyWheel radius={0.34} width={0.28} side={-1} />
         </group>
-      ))}
+      </group>
+      <group ref={frontRightSteer} position={[0.88, -0.09, 1.02]}>
+        <group ref={frontRightSpin}>
+          <AlloyWheel radius={0.34} width={0.28} side={1} />
+        </group>
+      </group>
+      <group ref={rearLeftWheel} position={[-0.91, -0.08, -0.96]}>
+        <AlloyWheel radius={0.37} width={0.32} side={-1} />
+      </group>
+      <group ref={rearRightWheel} position={[0.91, -0.08, -0.96]}>
+        <AlloyWheel radius={0.37} width={0.32} side={1} />
+      </group>
     </group>
   );
 }
@@ -817,12 +871,15 @@ function CyberCameraRig({
         : target.isDrifting
           ? baseFov + 4 + speedRatio * 5
           : baseFov + speedRatio * 6;
-      persCam.fov = THREE.MathUtils.lerp(
+      const nextFov = THREE.MathUtils.lerp(
         persCam.fov,
         targetFov,
         Math.min(1, delta * 8)
       );
-      persCam.updateProjectionMatrix();
+      if (Math.abs(nextFov - persCam.fov) > 0.05) {
+        persCam.fov = nextFov;
+        persCam.updateProjectionMatrix();
+      }
     }
 
     if (

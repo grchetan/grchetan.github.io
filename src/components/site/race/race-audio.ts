@@ -94,39 +94,39 @@ export class RaceAudioSystem {
       this.engineMasterGain = this.ctx.createGain();
       this.engineMasterGain.gain.setValueAtTime(0, this.ctx.currentTime);
 
-      // Smooth warm exhaust shaping (no harsh nasal resonance)
+      // Deep warm exhaust body (no harsh nasal resonance or buzzing!)
       this.exhaustBodyFilter = this.ctx.createBiquadFilter();
       this.exhaustBodyFilter.type = "peaking";
-      this.exhaustBodyFilter.frequency.setValueAtTime(160, this.ctx.currentTime);
-      this.exhaustBodyFilter.Q.setValueAtTime(0.9, this.ctx.currentTime);
-      this.exhaustBodyFilter.gain.setValueAtTime(5.5, this.ctx.currentTime);
+      this.exhaustBodyFilter.frequency.setValueAtTime(115, this.ctx.currentTime);
+      this.exhaustBodyFilter.Q.setValueAtTime(0.7, this.ctx.currentTime);
+      this.exhaustBodyFilter.gain.setValueAtTime(3.2, this.ctx.currentTime);
 
       this.engineFilter = this.ctx.createBiquadFilter();
       this.engineFilter.type = "lowpass";
-      this.engineFilter.frequency.setValueAtTime(520, this.ctx.currentTime);
-      this.engineFilter.Q.setValueAtTime(0.75, this.ctx.currentTime);
+      this.engineFilter.frequency.setValueAtTime(340, this.ctx.currentTime);
+      this.engineFilter.Q.setValueAtTime(0.55, this.ctx.currentTime);
 
-      // 4-Harmonic Supercar Firing-Order Engine Stack
+      // Warm, deep, non-buzzy GT Engine Stack (sub-bass sine + smooth triangle + gentle growl)
       this.oscFund = this.ctx.createOscillator();
       this.oscSecond = this.ctx.createOscillator();
       this.oscThird = this.ctx.createOscillator();
       this.oscFourth = this.ctx.createOscillator();
       this.oscTurbo = this.ctx.createOscillator();
 
-      this.oscFund.type = "triangle";
-      this.oscSecond.type = "sawtooth";
-      this.oscThird.type = "triangle";
-      this.oscFourth.type = "sawtooth";
+      this.oscFund.type = "sine";
+      this.oscSecond.type = "triangle";
+      this.oscThird.type = "sawtooth";
+      this.oscFourth.type = "triangle";
       this.oscTurbo.type = "sine";
 
       const gainFund = this.ctx.createGain();
       const gainSecond = this.ctx.createGain();
       const gainThird = this.ctx.createGain();
       const gainFourth = this.ctx.createGain();
-      gainFund.gain.value = 0.55;
-      gainSecond.gain.value = 0.24;
-      gainThird.gain.value = 0.16;
-      gainFourth.gain.value = 0.08;
+      gainFund.gain.value = 0.52;
+      gainSecond.gain.value = 0.28;
+      gainThird.gain.value = 0.1;
+      gainFourth.gain.value = 0.06;
 
       this.oscFund.connect(gainFund);
       this.oscSecond.connect(gainSecond);
@@ -166,15 +166,15 @@ export class RaceAudioSystem {
         data[i] = Math.random() * 2 - 1;
       }
 
-      // Tire Skid Squeal
+      // Softer, realistic rubber-on-asphalt tire scrub (no shrill ear-piercing whistle!)
       const skidNoise = this.ctx.createBufferSource();
       skidNoise.buffer = noiseBuffer;
       skidNoise.loop = true;
 
       this.skidFilter = this.ctx.createBiquadFilter();
       this.skidFilter.type = "bandpass";
-      this.skidFilter.frequency.setValueAtTime(1150, this.ctx.currentTime);
-      this.skidFilter.Q.setValueAtTime(7.0, this.ctx.currentTime);
+      this.skidFilter.frequency.setValueAtTime(820, this.ctx.currentTime);
+      this.skidFilter.Q.setValueAtTime(2.2, this.ctx.currentTime);
 
       this.skidGain = this.ctx.createGain();
       this.skidGain.gain.setValueAtTime(0, this.ctx.currentTime);
@@ -358,35 +358,34 @@ export class RaceAudioSystem {
     this.lastThrottle = isThrottle;
     this.lastGear = currentGearStr;
 
-    // Realistic V8 / Flat-plane pitch (idle ~42Hz -> redline ~185Hz)
+    // Deep, warm, pleasant GT exhaust pitch (idle ~38Hz -> redline ~128Hz)
     const fundamental =
-      42 + rpmRatio * 138 + (isThrottle ? 14 : 0) + (isNitro ? 24 : 0);
+      38 + rpmRatio * 90 + (isThrottle ? 8 : 0) + (isNitro ? 14 : 0);
     const t = this.ctx.currentTime;
 
-    this.oscFund?.frequency.setTargetAtTime(fundamental, t, 0.04);
-    this.oscSecond?.frequency.setTargetAtTime(fundamental * 1.995, t, 0.04);
-    this.oscThird?.frequency.setTargetAtTime(fundamental * 3.01, t, 0.04);
-    this.oscFourth?.frequency.setTargetAtTime(fundamental * 4.02, t, 0.04);
+    this.oscFund?.frequency.setTargetAtTime(fundamental, t, 0.055);
+    this.oscSecond?.frequency.setTargetAtTime(fundamental * 1.5, t, 0.055);
+    this.oscThird?.frequency.setTargetAtTime(fundamental * 2.01, t, 0.055);
+    this.oscFourth?.frequency.setTargetAtTime(fundamental * 3.0, t, 0.055);
 
-    // Subtle crisp turbocharger whistle on throttle
-    const turboFreq = 1850 + rpmRatio * 1700 + (isNitro ? 650 : 0);
-    this.oscTurbo?.frequency.setTargetAtTime(turboFreq, t, 0.07);
-    const turboVol =
-      isThrottle && speedRatio > 0.28 ? Math.min(0.032, rpmRatio * 0.035) : 0;
-    this.turboGain?.gain.setTargetAtTime(turboVol, t, 0.07);
+    // Silence harsh shrill sine turbo whistle (keep barely-there warm air tone only on nitro)
+    const turboFreq = 680 + rpmRatio * 420 + (isNitro ? 180 : 0);
+    this.oscTurbo?.frequency.setTargetAtTime(turboFreq, t, 0.08);
+    const turboVol = isNitro ? 0.012 : 0;
+    this.turboGain?.gain.setTargetAtTime(turboVol, t, 0.08);
 
-    // Smooth intake filter sweep
-    const cutoff = 320 + rpmRatio * 1450 + (isThrottle ? 260 : 0) + (isNitro ? 550 : 0);
-    this.engineFilter?.frequency.setTargetAtTime(cutoff, t, 0.045);
+    // Gentle low-pass sweep keeps sound silky with zero harsh treble buzzing
+    const cutoff = 240 + rpmRatio * 480 + (isThrottle ? 140 : 0) + (isNitro ? 240 : 0);
+    this.engineFilter?.frequency.setTargetAtTime(cutoff, t, 0.055);
 
     const targetGain = Math.min(
-      0.28,
-      0.07 + rpmRatio * 0.14 + (isThrottle ? 0.05 : 0)
+      0.19,
+      0.045 + rpmRatio * 0.095 + (isThrottle ? 0.04 : 0)
     );
-    this.engineMasterGain?.gain.setTargetAtTime(targetGain, t, 0.04);
+    this.engineMasterGain?.gain.setTargetAtTime(targetGain, t, 0.05);
 
-    const windTarget = speedRatio > 0.48 ? (speedRatio - 0.48) * 0.11 : 0;
-    this.windGain?.gain.setTargetAtTime(windTarget, t, 0.08);
+    const windTarget = speedRatio > 0.55 ? (speedRatio - 0.55) * 0.06 : 0;
+    this.windGain?.gain.setTargetAtTime(windTarget, t, 0.09);
   }
 
   public updateDrift(isDrifting: boolean, speed: number) {
@@ -394,10 +393,10 @@ export class RaceAudioSystem {
       if (this.skidGain && this.ctx) this.zeroGain(this.skidGain);
       return;
     }
-    const skidTarget = isDrifting && Math.abs(speed) > 12 ? 0.15 : 0;
-    this.skidGain?.gain.setTargetAtTime(skidTarget, this.ctx.currentTime, 0.05);
+    const skidTarget = isDrifting && Math.abs(speed) > 12 ? 0.075 : 0;
+    this.skidGain?.gain.setTargetAtTime(skidTarget, this.ctx.currentTime, 0.06);
     if (isDrifting && this.skidFilter) {
-      const freq = 1050 + Math.random() * 320;
+      const freq = 760 + Math.min(240, Math.abs(speed) * 4);
       this.skidFilter.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.03);
     }
   }

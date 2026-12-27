@@ -348,15 +348,41 @@ export function RaceHUD({
     return `${m}:${sec}`;
   };
 
-  const radarPath = useMemo(() => {
+  const radarData = useMemo(() => {
     const N = SAMPLE_COUNT;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let i = 0; i < N; i++) {
+      const sp = CIRCUIT_SAMPLES[i]!;
+      if (sp.x < minX) minX = sp.x;
+      if (sp.x > maxX) maxX = sp.x;
+      if (sp.z < minZ) minZ = sp.z;
+      if (sp.z > maxZ) maxZ = sp.z;
+    }
+    const pad = 38;
+    const vbX = minX - pad;
+    const vbY = minZ - pad;
+    const vbW = maxX - minX + pad * 2;
+    const vbH = maxZ - minZ + pad * 2;
+
     let d = `M ${CIRCUIT_SAMPLES[0]!.x.toFixed(1)} ${CIRCUIT_SAMPLES[0]!.z.toFixed(1)}`;
     for (let i = 2; i < N; i += 2) {
       const sp = CIRCUIT_SAMPLES[i]!;
       d += ` L ${sp.x.toFixed(1)} ${sp.z.toFixed(1)}`;
     }
     d += " Z";
-    return d;
+
+    const s0 = CIRCUIT_SAMPLES[0]!;
+    return {
+      path: d,
+      viewBox: `${vbX.toFixed(1)} ${vbY.toFixed(1)} ${vbW.toFixed(1)} ${vbH.toFixed(1)}`,
+      startX: s0.x,
+      startZ: s0.z,
+      startNx: s0.normalX,
+      startNz: s0.normalZ,
+    };
   }, []);
 
   const pingColorClass =
@@ -790,54 +816,47 @@ export function RaceHUD({
         );
       })()}
 
-      {/* ---------------- STRADA-STYLE CIRCULAR RADAR MINIMAP (BOTTOM LEFT) ---------------- */}
+      {/* ---------------- CLEAN AUTO-CENTERED CIRCUIT MINIMAP WITH DIRECTIONAL ARROW ---------------- */}
       <div
         className={`pointer-events-none z-20 ${
           controlsMode === "touch"
-            ? "hidden sm:block absolute left-4 top-24"
-            : "hidden md:block absolute bottom-4 left-5"
+            ? "absolute left-3 top-20 sm:left-4 sm:top-24"
+            : "hidden sm:block absolute bottom-4 left-5"
         }`}
       >
-        <div className="relative flex size-[128px] items-center justify-center overflow-hidden rounded-full border border-white/18 bg-[#121922]/75 shadow-[0_16px_42px_-10px_rgba(0,0,0,0.65)] backdrop-blur-md">
-          {/* Subtle North compass pill */}
-          <span className="absolute top-1.5 left-1/2 -translate-x-1/2 z-10 rounded-full bg-slate-900/90 px-1.5 py-0.2 font-sans text-[0.52rem] font-bold text-white/90 leading-tight">
-            N
-          </span>
-
-          {/* Subtle emerald-teal alpine lake shore tint on left */}
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute -left-4 inset-y-0 w-12 rounded-r-full bg-[#246f73]/55"
-          />
-
+        <div className="relative flex size-[88px] sm:size-[126px] items-center justify-center overflow-hidden rounded-2xl border border-white/15 bg-[#0b111b]/70 shadow-[0_14px_38px_-10px_rgba(0,0,0,0.65)] backdrop-blur-md">
           <svg
-            className="relative z-[1] size-[116px] overflow-visible"
-            viewBox="-310 -245 660 520"
+            className="relative z-[1] size-[80px] sm:size-[116px]"
+            viewBox={radarData.viewBox}
+            preserveAspectRatio="xMidYMid meet"
           >
+            {/* Outer dark track border */}
             <path
-              d={radarPath}
+              d={radarData.path}
               fill="none"
-              stroke="rgba(15,23,42,0.85)"
-              strokeWidth="26"
+              stroke="rgba(15,23,42,0.92)"
+              strokeWidth="34"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
+            {/* Clean bright asphalt center line */}
             <path
-              d={radarPath}
+              d={radarData.path}
               fill="none"
-              stroke="#fbbf24"
-              strokeWidth="8"
-              strokeOpacity="0.92"
+              stroke="rgba(226,232,240,0.85)"
+              strokeWidth="12"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
+            {/* Accurate Start / Finish Line from CIRCUIT_SAMPLES[0] */}
             <line
-              x1="0"
-              y1="-206"
-              x2="0"
-              y2="-174"
-              stroke="#ffffff"
-              strokeWidth="7"
+              x1={radarData.startX - radarData.startNx * 18}
+              y1={radarData.startZ - radarData.startNz * 18}
+              x2={radarData.startX + radarData.startNx * 18}
+              y2={radarData.startZ + radarData.startNz * 18}
+              stroke="#ef4444"
+              strokeWidth="10"
+              strokeLinecap="round"
             />
 
             {remoteRacers.map((rp) => (
@@ -845,10 +864,10 @@ export function RaceHUD({
                 key={rp.id}
                 cx={rp.x}
                 cy={rp.z}
-                r="10"
+                r="14"
                 fill={rp.color}
-                stroke="#ffffff"
-                strokeWidth="3"
+                stroke="#0f172a"
+                strokeWidth="4"
               />
             ))}
 
@@ -857,22 +876,25 @@ export function RaceHUD({
                 key={bot.id}
                 cx={bot.x}
                 cy={bot.z}
-                r="9"
+                r="12"
                 fill={bot.color}
-                stroke="#090d16"
-                strokeWidth="3"
+                stroke="#0f172a"
+                strokeWidth="3.5"
               />
             ))}
 
-            {/* Crisp white directional chevron marker */}
-            <circle
-              cx={playerPos.x}
-              cy={playerPos.z}
-              r="12"
-              fill="#ffffff"
-              stroke="#0f172a"
-              strokeWidth="3.5"
-            />
+            {/* Crisp directional triangle arrow showing exact car heading */}
+            <g
+              transform={`translate(${playerPos.x.toFixed(1)} ${playerPos.z.toFixed(1)}) rotate(${(180 - (playerPos.rotation * 180) / Math.PI).toFixed(1)})`}
+            >
+              <polygon
+                points="0,-24 16,18 0,9 -16,18"
+                fill="#38bdf8"
+                stroke="#ffffff"
+                strokeWidth="4"
+                strokeLinejoin="round"
+              />
+            </g>
           </svg>
         </div>
       </div>

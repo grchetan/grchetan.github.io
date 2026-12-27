@@ -916,40 +916,35 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld({
       const midZ = (sp.z + next.z) * 0.5;
       const angle = Math.atan2(next.x - sp.x, next.z - sp.z);
 
-      // Realistic double-rail galvanized Armco barriers with upright steel I-posts
+      // Lightweight galvanized Armco barriers with spaced upright steel posts (smooth FPS!)
       for (const side of [-1, 1]) {
         const bx = midX + sp.normalX * side * (W + 2.55);
         const bz = midZ + sp.normalZ * side * (W + 2.55);
-        // Upper W-beam rail
-        dummy.position.set(bx, 0.92, bz);
+        dummy.position.set(bx, 0.72, bz);
         dummy.rotation.set(0, angle, 0);
-        dummy.scale.set(0.18, 0.34, segLen);
-        dummy.updateMatrix();
-        barrierMats.push(dummy.matrix.clone());
-        // Lower W-beam rail
-        dummy.position.set(bx, 0.44, bz);
-        dummy.scale.set(0.18, 0.28, segLen);
+        dummy.scale.set(0.24, 0.62, segLen);
         dummy.updateMatrix();
         barrierMats.push(dummy.matrix.clone());
 
-        // Steel upright post every segment
-        const px = sp.x + sp.normalX * side * (W + 2.68);
-        const pz = sp.z + sp.normalZ * side * (W + 2.68);
-        dummy.position.set(px, 0.58, pz);
-        dummy.rotation.set(0, sp.headingAngle, 0);
-        dummy.scale.set(0.14, 1.16, 0.14);
-        dummy.updateMatrix();
-        barrierPostMats.push(dummy.matrix.clone());
+        if (i % 3 === 0) {
+          const px = sp.x + sp.normalX * side * (W + 2.68);
+          const pz = sp.z + sp.normalZ * side * (W + 2.68);
+          dummy.position.set(px, 0.54, pz);
+          dummy.rotation.set(0, sp.headingAngle, 0);
+          dummy.scale.set(0.16, 1.08, 0.16);
+          dummy.updateMatrix();
+          barrierPostMats.push(dummy.matrix.clone());
+        }
 
-        if (sp.isCorner && i % 2 === 0) {
-          dummy.position.set(bx, 1.24, bz);
-          dummy.scale.set(0.22, 0.14, segLen * 0.9);
+        if (sp.isCorner && i % 3 === 0) {
+          dummy.position.set(bx, 1.12, bz);
+          dummy.scale.set(0.26, 0.14, segLen * 0.95);
           dummy.updateMatrix();
           cornerRailMats.push(dummy.matrix.clone());
         }
 
-        // Tall sleek trackside light poles around straights & outer corners
-        if (i % 20 === 0 && (side === 1 || !sp.isCorner)) {
+        // Sleek trackside light poles spaced cleanly
+        if (i % 36 === 0 && side === 1) {
           const lx = sp.x + sp.normalX * side * (W + 3.6);
           const lz = sp.z + sp.normalZ * side * (W + 3.6);
           dummy.position.set(lx, 5.2, lz);
@@ -1236,19 +1231,16 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld({
         <meshStandardMaterial color="#e2e8f0" roughness={0.62} />
       </instancedMesh>
 
-      {/* Instanced Weathered Galvanized Steel Armco Double-Beam Guardrails + Upright Posts */}
+      {/* Instanced Weathered Galvanized Steel Armco Guardrails + Upright Posts (no expensive shadow casting!) */}
       <instancedMesh
         ref={applyMatrices(instancedData.barrierMats)}
         args={[undefined, undefined, instancedData.barrierMats.length]}
-        castShadow={preset.shadows}
-        receiveShadow={preset.shadows}
       >
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial
           color="#a8b3c2"
-          metalness={0.76}
-          roughness={0.3}
-          envMapIntensity={preset.envMapIntensity * 1.0}
+          metalness={0.62}
+          roughness={0.38}
         />
       </instancedMesh>
       <instancedMesh
@@ -1313,8 +1305,6 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld({
       <instancedMesh
         ref={applyMatrices(instancedData.rockMats)}
         args={[undefined, undefined, instancedData.rockMats.length]}
-        castShadow={preset.shadows}
-        receiveShadow={preset.shadows}
       >
         <dodecahedronGeometry args={[1, 0]} />
         <meshStandardMaterial color="#3c444d" roughness={0.92} flatShading />
@@ -1342,17 +1332,15 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld({
       <instancedMesh
         ref={applyMatrices(instancedData.treeTrunkMats)}
         args={[undefined, undefined, instancedData.treeTrunkMats.length]}
-        castShadow={preset.shadows}
       >
-        <cylinderGeometry args={[0.35, 0.55, 1, 6]} />
+        <cylinderGeometry args={[0.35, 0.55, 1, 5]} />
         <meshStandardMaterial color="#451a03" roughness={0.95} />
       </instancedMesh>
       <instancedMesh
         ref={applyMatrices(instancedData.treeCrownMats)}
         args={[undefined, undefined, instancedData.treeCrownMats.length]}
-        castShadow={preset.shadows}
       >
-        <coneGeometry args={[1, 1, 7]} />
+        <coneGeometry args={[1, 1, 6]} />
         <meshStandardMaterial color="#14532d" roughness={0.82} />
       </instancedMesh>
 

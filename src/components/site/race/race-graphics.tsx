@@ -34,11 +34,11 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPreset> = {
     id: "perf",
     label: "Performance",
     shortLabel: "PERF",
-    dpr: [1, 1.15],
+    dpr: [1, 1],
     shadows: false,
     shadowMapSize: 512,
-    anisotropy: 2,
-    envMapIntensity: 0.65,
+    anisotropy: 1,
+    envMapIntensity: 0.55,
     exposure: 1.05,
     cloudsEnabled: false,
     cityGlow: false,
@@ -50,14 +50,14 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, GraphicsPreset> = {
     id: "balanced",
     label: "Balanced",
     shortLabel: "BAL",
-    dpr: [1, 1.5],
+    dpr: [1, 1.25],
     shadows: true,
     shadowMapSize: 1024,
-    anisotropy: 8,
-    envMapIntensity: 1.15,
+    anisotropy: 4,
+    envMapIntensity: 1.0,
     exposure: 1.08,
     cloudsEnabled: true,
-    cityGlow: true,
+    cityGlow: false,
     headlightBeams: true,
     speedLines: true,
     asphaltSize: 512,
@@ -93,7 +93,7 @@ export function getInitialGraphicsQuality(): GraphicsQuality {
   const isDesktopFine =
     window.innerWidth >= 1024 &&
     window.matchMedia("(pointer: fine)").matches;
-  return isDesktopFine ? "ultra" : "balanced";
+  return isDesktopFine ? "balanced" : "perf";
 }
 
 export function nextGraphicsQuality(current: GraphicsQuality): GraphicsQuality {
