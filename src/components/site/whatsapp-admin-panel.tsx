@@ -20,6 +20,13 @@ type ContactRule = {
   instruction: string;
 };
 
+type StreakState = {
+  dayKey: string;
+  done: boolean;
+  doneReason: string;
+  sentHours: number[];
+};
+
 type BotConfig = {
   enabled: boolean;
   botMode: "trigger" | "dm";
@@ -29,6 +36,10 @@ type BotConfig = {
   ownerStatus?: string;
   quickNotes?: string;
   contactRules?: ContactRule[];
+  streakEnabled?: boolean;
+  streakHours?: number[];
+  leetcodeUser?: string;
+  githubUser?: string;
 };
 
 type BotStatus = {
@@ -38,6 +49,7 @@ type BotStatus = {
   repliedCount: number;
   uptimeMin: number;
   keySource: string;
+  streakState?: StreakState;
   config: BotConfig;
 };
 
@@ -146,7 +158,12 @@ export function WhatsAppAdminPanel() {
     ownerStatus: "",
     quickNotes: "",
     contactRules: [],
+    streakEnabled: true,
+    streakHours: [8, 11, 14, 20, 23],
+    leetcodeUser: "chetanprajapat07",
+    githubUser: "grchetan",
   });
+  const [hoursInput, setHoursInput] = useState("8, 11, 14, 20, 23");
   const [allowedInput, setAllowedInput] = useState("");
   const [ignoredInput, setIgnoredInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -185,11 +202,19 @@ export function WhatsAppAdminPanel() {
         if (typeof data.connectionState === "string" && data.config) {
           setStatus(data as BotStatus);
           if (!silent) {
+            const hrs = Array.isArray(data.config.streakHours) && data.config.streakHours.length
+              ? data.config.streakHours
+              : [8, 11, 14, 20, 23];
+            setHoursInput(hrs.join(", "));
             setConfig({
               ...data.config,
               ownerStatus: typeof data.config.ownerStatus === "string" ? data.config.ownerStatus : "",
               quickNotes: typeof data.config.quickNotes === "string" ? data.config.quickNotes : "",
               contactRules: Array.isArray(data.config.contactRules) ? data.config.contactRules : [],
+              streakEnabled: typeof data.config.streakEnabled === "boolean" ? data.config.streakEnabled : true,
+              streakHours: hrs,
+              leetcodeUser: typeof data.config.leetcodeUser === "string" ? data.config.leetcodeUser : "chetanprajapat07",
+              githubUser: typeof data.config.githubUser === "string" ? data.config.githubUser : "grchetan",
             });
           }
         }
@@ -335,11 +360,19 @@ export function WhatsAppAdminPanel() {
         return;
       }
       if (data.config) {
+        const hrs = Array.isArray(data.config.streakHours) && data.config.streakHours.length
+          ? data.config.streakHours
+          : [8, 11, 14, 20, 23];
+        setHoursInput(hrs.join(", "));
         const synced: BotConfig = {
           ...data.config,
           ownerStatus: typeof data.config.ownerStatus === "string" ? data.config.ownerStatus : "",
           quickNotes: typeof data.config.quickNotes === "string" ? data.config.quickNotes : "",
           contactRules: Array.isArray(data.config.contactRules) ? data.config.contactRules : [],
+          streakEnabled: typeof data.config.streakEnabled === "boolean" ? data.config.streakEnabled : true,
+          streakHours: hrs,
+          leetcodeUser: typeof data.config.leetcodeUser === "string" ? data.config.leetcodeUser : "chetanprajapat07",
+          githubUser: typeof data.config.githubUser === "string" ? data.config.githubUser : "grchetan",
         };
         setConfig(synced);
         setStatus((prev) => (prev ? { ...prev, config: synced } : null));
@@ -875,6 +908,98 @@ export function WhatsAppAdminPanel() {
               />
             </div>
 
+            {/* Daily Streak Guardian (LeetCode + GitHub Auto-Check — 0 AI credits!) */}
+            <div className="space-y-2.5 rounded-xl border border-ink/10 bg-paper p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="label !mb-0">
+                  Daily Streak Reminder (Self-Chat)
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {status.streakState?.done ? (
+                    <span className="rounded-md border border-emerald-500/35 bg-emerald-500/12 px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                      Done Today
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        streakEnabled: !(prev.streakEnabled ?? true),
+                      }))
+                    }
+                    className={cn(
+                      "cursor-pointer rounded-md border px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider transition-colors",
+                      (config.streakEnabled ?? true)
+                        ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                        : "border-ink/15 bg-paper text-ink-soft",
+                    )}
+                  >
+                    {(config.streakEnabled ?? true) ? "ON" : "OFF"}
+                  </button>
+                </div>
+              </div>
+              <p className="text-[0.72rem] text-ink-soft">
+                Auto-checks LeetCode &amp; GitHub before messaging your own chat. Skips automatically if both are done, resets daily at 4:00 AM IST, or reply <strong>yes</strong> / <strong>done</strong> to stop for the day.
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <label className="block">
+                  <span className="text-[0.64rem] font-semibold uppercase tracking-wider text-ink-soft">
+                    Hours (24h IST)
+                  </span>
+                  <input
+                    type="text"
+                    value={hoursInput}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setHoursInput(val);
+                      const parsed = Array.from(
+                        new Set(
+                          val
+                            .split(/[\s,;]+/)
+                            .map((x) => Number(x.trim()))
+                            .filter((n) => Number.isInteger(n) && n >= 0 && n <= 23),
+                        ),
+                      ).sort((a, b) => a - b);
+                      if (parsed.length) {
+                        setConfig((prev) => ({ ...prev, streakHours: parsed }));
+                      }
+                    }}
+                    placeholder="8, 11, 14, 20, 23"
+                    className="admin-field !mt-1"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[0.64rem] font-semibold uppercase tracking-wider text-ink-soft">
+                    LeetCode User
+                  </span>
+                  <input
+                    type="text"
+                    value={config.leetcodeUser || ""}
+                    onChange={(e) =>
+                      setConfig((prev) => ({ ...prev, leetcodeUser: e.target.value }))
+                    }
+                    placeholder="username"
+                    className="admin-field !mt-1"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[0.64rem] font-semibold uppercase tracking-wider text-ink-soft">
+                    GitHub User
+                  </span>
+                  <input
+                    type="text"
+                    value={config.githubUser || ""}
+                    onChange={(e) =>
+                      setConfig((prev) => ({ ...prev, githubUser: e.target.value }))
+                    }
+                    placeholder="username"
+                    className="admin-field !mt-1"
+                  />
+                </label>
+              </div>
+            </div>
+
             {(() => {
               const savedCfg = status.config;
               const isDirty =
@@ -883,6 +1008,11 @@ export function WhatsAppAdminPanel() {
                 config.triggerPrefix !== savedCfg.triggerPrefix ||
                 (config.ownerStatus || "") !== (savedCfg.ownerStatus || "") ||
                 (config.quickNotes || "") !== (savedCfg.quickNotes || "") ||
+                (config.streakEnabled ?? true) !== (savedCfg.streakEnabled ?? true) ||
+                (config.leetcodeUser || "") !== (savedCfg.leetcodeUser || "") ||
+                (config.githubUser || "") !== (savedCfg.githubUser || "") ||
+                JSON.stringify(config.streakHours || [8, 11, 14, 20, 23]) !==
+                  JSON.stringify(savedCfg.streakHours || [8, 11, 14, 20, 23]) ||
                 JSON.stringify(config.allowedNumbers) !== JSON.stringify(savedCfg.allowedNumbers) ||
                 JSON.stringify(config.ignoredNumbers) !== JSON.stringify(savedCfg.ignoredNumbers);
               return (

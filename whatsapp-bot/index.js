@@ -28,6 +28,7 @@ const AUTH_DIR = (process.env.AUTH_DIR || "auth_info").trim();
 const CONFIG_FILE = path.resolve(AUTH_DIR, "bot-config.json");
 const CONTACTS_FILE = path.resolve(AUTH_DIR, "contacts.json");
 const MEMORY_FILE = path.resolve(AUTH_DIR, "memory.json");
+const STREAK_FILE = path.resolve(AUTH_DIR, "streak-state.json");
 const cloudStore = createCloudStore(AUTH_DIR);
 
 // Hash password using Node built-in scrypt (never keep raw ADMIN_PASSWORD in memory after startup!)
@@ -334,6 +335,22 @@ function getMatchingContactRules(senderName, phone) {
   });
 }
 
+function cleanHoursList(input) {
+  const arr = Array.isArray(input)
+    ? input
+    : typeof input === "string"
+      ? input.split(/[\s,;]+/)
+      : [];
+  const nums = Array.from(
+    new Set(
+      arr
+        .map((x) => Number(String(x).trim()))
+        .filter((n) => Number.isInteger(n) && n >= 0 && n <= 23)
+    )
+  ).sort((a, b) => a - b);
+  return nums.length ? nums.slice(0, 12) : [8, 11, 14, 20, 23];
+}
+
 function defaultConfig() {
   const envMode = (process.env.BOT_MODE || "dm").trim().toLowerCase();
   return {
@@ -345,6 +362,10 @@ function defaultConfig() {
     ownerStatus: (process.env.OWNER_STATUS || "").trim().slice(0, 240),
     quickNotes: (process.env.QUICK_NOTES || "").trim().slice(0, 1200),
     contactRules: [],
+    streakEnabled: true,
+    streakHours: [8, 11, 14, 20, 23],
+    leetcodeUser: (process.env.LEETCODE_USER || "chetanprajapat07").trim().slice(0, 60),
+    githubUser: (process.env.GITHUB_USER || "grchetan").trim().slice(0, 60),
   };
 }
 
@@ -375,10 +396,261 @@ function loadBotConfig() {
           ? parsed.quickNotes.trim().slice(0, 1200)
           : fallback.quickNotes,
       contactRules: cleanContactRules(parsed.contactRules),
+      streakEnabled:
+        typeof parsed.streakEnabled === "boolean"
+          ? parsed.streakEnabled
+          : fallback.streakEnabled,
+      streakHours: parsed.streakHours
+        ? cleanHoursList(parsed.streakHours)
+        : fallback.streakHours,
+      leetcodeUser:
+        typeof parsed.leetcodeUser === "string" && parsed.leetcodeUser.trim()
+          ? parsed.leetcodeUser.trim().slice(0, 60)
+          : fallback.leetcodeUser,
+      githubUser:
+        typeof parsed.githubUser === "string" && parsed.githubUser.trim()
+          ? parsed.githubUser.trim().slice(0, 60)
+          : fallback.githubUser,
     };
   } catch {
     return fallback;
   }
+}
+
+// ============================================================
+// PERSONAL STREAK GUARDIAN (LeetCode + GitHub, 0 AI Credits!)
+// Sends ONLY to your OWN linked WhatsApp ("Message Yourself").
+// Daily reset: 4:00 AM IST. Default hours: 8 AM, 11 AM, 2 PM, 8 PM, 11 PM IST.
+// ============================================================
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const STREAK_ACK_RE = /^(yes|yep|yeah|done|ho\s*gaya|hogaya|kar\s*liya|karliya|completed|haan|haa|ha|ok\s*done|streak\s*done)[.! ]*$/i;
+const STREAK_FORCE_ACK_RE = /^(force\s*done|skip\s*today|force\s*skip)[.! ]*$/i;
+const sentStreakMsgIds = new Set();
+
+function rememberStreakMsgId(id) {
+  if (!id) return;
+  sentStreakMsgIds.add(id);
+  if (sentStreakMsgIds.size > 50) {
+    const first = sentStreakMsgIds.values().next().value;
+    if (first) sentStreakMsgIds.delete(first);
+  }
+}
+
+function getIstParts(nowMs = Date.now()) {
+  const ist = new Date(nowMs + IST_OFFSET_MS);
+  return {
+    year: ist.getUTCFullYear(),
+    month: ist.getUTCMonth(),
+    date: ist.getUTCDate(),
+    hour: ist.getUTCHours(),
+    minute: ist.getUTCMinutes(),
+  };
+}
+
+function getStreakDayWindow(nowMs = Date.now()) {
+  // Shift back 4 hours so 00:00–03:59 AM IST still belongs to the previous day
+  const shifted = getIstParts(nowMs - 4 * 60 * 60 * 1000);
+  const pad = (n) => String(n).padStart(2, "0");
+  const dayKey = `${shifted.year}-${pad(shifted.month + 1)}-${pad(shifted.date)}`;
+  const startUtcMs =
+    Date.UTC(shifted.year, shifted.month, shifted.date, 4, 0, 0) - IST_OFFSET_MS;
+  return { dayKey, startUtcMs, istHour: getIstParts(nowMs).hour };
+}
+
+function loadStreakState() {
+  const { dayKey } = getStreakDayWindow();
+  const fallback = { dayKey, done: false, doneReason: "", sentHours: [] };
+  try {
+    if (!fs.existsSync(STREAK_FILE)) return fallback;
+    const raw = JSON.parse(fs.readFileSync(STREAK_FILE, "utf8"));
+    if (!raw || raw.dayKey !== dayKey) return fallback;
+    return {
+      dayKey,
+      done: Boolean(raw.done),
+      doneReason: typeof raw.doneReason === "string" ? raw.doneReason : "",
+      sentHours: Array.isArray(raw.sentHours) ? raw.sentHours : [],
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+let streakState = loadStreakState();
+
+function saveStreakState(next) {
+  streakState = next;
+  try {
+    fs.mkdirSync(path.resolve(AUTH_DIR), { recursive: true });
+    fs.writeFileSync(STREAK_FILE, JSON.stringify(next), "utf8");
+    cloudStore.scheduleSave(2000);
+  } catch {
+    // ignore disk errors
+  }
+}
+
+function syncStreakDay() {
+  const { dayKey } = getStreakDayWindow();
+  if (streakState.dayKey !== dayKey) {
+    saveStreakState({ dayKey, done: false, doneReason: "", sentHours: [] });
+  }
+}
+
+function formatHourLabel(h) {
+  if (h === 0) return "12:00 AM";
+  if (h < 12) return `${h}:00 AM`;
+  if (h === 12) return "12:00 PM";
+  return `${h - 12}:00 PM`;
+}
+
+async function checkGitHubDoneToday(username, sinceMs) {
+  if (!username) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  try {
+    const resp = await fetch(
+      `https://api.github.com/users/${encodeURIComponent(username)}/events/public?per_page=15`,
+      {
+        headers: {
+          "User-Agent": "nirvaan-streak-check",
+          Accept: "application/vnd.github+json",
+        },
+        signal: controller.signal,
+      }
+    );
+    if (!resp.ok) return null;
+    const events = await resp.json();
+    if (!Array.isArray(events)) return null;
+    const workTypes = new Set([
+      "PushEvent",
+      "PullRequestEvent",
+      "CreateEvent",
+      "IssuesEvent",
+      "CommitCommentEvent",
+    ]);
+    return events.some((ev) => {
+      if (!workTypes.has(ev?.type)) return false;
+      const ts = Date.parse(ev?.created_at || "");
+      return Number.isFinite(ts) && ts >= sinceMs;
+    });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function checkLeetCodeDoneToday(username, sinceMs) {
+  if (!username) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  try {
+    const resp = await fetch("https://leetcode.com/graphql", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": "Mozilla/5.0",
+        Referer: "https://leetcode.com",
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        query:
+          "query recentAcSubmissions($username: String!, $limit: Int!) { recentAcSubmissionList(username: $username, limit: $limit) { timestamp } }",
+        variables: { username, limit: 10 },
+      }),
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const list = data?.data?.recentAcSubmissionList;
+    if (!Array.isArray(list)) return null;
+    return list.some((sub) => {
+      const tsMs = Number(sub?.timestamp || 0) * 1000;
+      return tsMs >= sinceMs;
+    });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function getOwnSelfJid(sock) {
+  const raw = sock?.user?.id || "";
+  if (!raw) return "";
+  const num = raw.split("@")[0].split(":")[0].replace(/\D/g, "");
+  return num ? `${num}@s.whatsapp.net` : "";
+}
+
+function isSelfChatJid(jid, msg, sock) {
+  const ownJid = getOwnSelfJid(sock);
+  if (!ownJid) return false;
+  const ownDigits = ownJid.split("@")[0];
+  const ownTail = ownDigits.slice(-10);
+  const cands = getPhoneCandidates(msg, jid);
+  return cands.some((d) => d === ownDigits || (ownTail.length === 10 && d.slice(-10) === ownTail));
+}
+
+function startStreakScheduler() {
+  const tick = async () => {
+    try {
+      if (!botConfig.streakEnabled || connectionState !== "connected" || !activeSock) return;
+      syncStreakDay();
+      if (streakState.done) return;
+
+      const { dayKey, startUtcMs, istHour } = getStreakDayWindow();
+      const hours = cleanHoursList(botConfig.streakHours);
+      if (!hours.includes(istHour)) return;
+      if (streakState.sentHours.includes(istHour)) return;
+
+      const selfJid = getOwnSelfJid(activeSock);
+      if (!selfJid) return;
+
+      // Mark hour attempted immediately to prevent duplicate pings on slow network
+      saveStreakState({
+        ...streakState,
+        dayKey,
+        sentHours: [...streakState.sentHours, istHour],
+      });
+
+      const [lcDone, ghDone] = await Promise.all([
+        checkLeetCodeDoneToday(botConfig.leetcodeUser, startUtcMs),
+        checkGitHubDoneToday(botConfig.githubUser, startUtcMs),
+      ]);
+
+      // If BOTH are confirmed done today, silently lock the day and send ZERO reminder!
+      if (lcDone === true && ghDone === true) {
+        saveStreakState({
+          dayKey,
+          done: true,
+          doneReason: "auto (LeetCode + GitHub)",
+          sentHours: streakState.sentHours,
+        });
+        console.log(`[Streak] Both LeetCode & GitHub done for ${dayKey} — auto-locked!`);
+        return;
+      }
+
+      const lcLine =
+        lcDone === true ? "✅ Done" : lcDone === false ? "⏳ Pending" : "❔ Check";
+      const ghLine =
+        ghDone === true ? "✅ Done" : ghDone === false ? "⏳ Pending" : "❔ Check";
+
+      const text = [
+        `🔥 *Streak Check (${formatHourLabel(istHour)})*`,
+        `• LeetCode: ${lcLine}`,
+        `• GitHub: ${ghLine}`,
+        "",
+        "Reply *done* and I'll verify both live right away (or *force done* to skip today).",
+      ].join("\n");
+
+      const sent = await activeSock.sendMessage(selfJid, { text });
+      rememberStreakMsgId(sent?.key?.id);
+      console.log(`[Streak] Sent ${formatHourLabel(istHour)} check (LC=${lcDone}, GH=${ghDone})`);
+    } catch (err) {
+      console.warn("[Streak] check error:", err?.message || err);
+    }
+  };
+
+  setInterval(() => void tick(), 60 * 1000);
+  console.log("[Streak] Guardian active — checks IST schedule every 60s (0 AI credits).");
 }
 
 function saveBotConfig(next) {
@@ -885,12 +1157,14 @@ function readJsonBody(req) {
 }
 
 function statusPayload() {
+  syncStreakDay();
   return {
     connectionState,
     qrDataUrl: connectionState === "qr" ? latestQrDataUrl : "",
     connectedUser,
     repliedCount,
     uptimeMin: Math.floor((Date.now() - startedAt) / 60000),
+    streakState,
     config: botConfig,
     keySource: process.env.WHATSAPP_GEMINI_API_KEY
       ? "WHATSAPP_GEMINI_API_KEY"
@@ -1144,6 +1418,22 @@ function startPrivateServer() {
           contactRules: Array.isArray(body.contactRules)
             ? cleanContactRules(body.contactRules)
             : botConfig.contactRules,
+          streakEnabled:
+            typeof body.streakEnabled === "boolean"
+              ? body.streakEnabled
+              : botConfig.streakEnabled,
+          streakHours:
+            body.streakHours !== undefined
+              ? cleanHoursList(body.streakHours)
+              : botConfig.streakHours,
+          leetcodeUser:
+            typeof body.leetcodeUser === "string"
+              ? body.leetcodeUser.trim().slice(0, 60)
+              : botConfig.leetcodeUser,
+          githubUser:
+            typeof body.githubUser === "string"
+              ? body.githubUser.trim().slice(0, 60)
+              : botConfig.githubUser,
         };
         saveBotConfig(botConfig);
         console.log(
@@ -1351,8 +1641,95 @@ async function startBot() {
           continue;
         }
 
-        // Never read or store Chetan's own manual outgoing messages!
-        if (msg.key?.fromMe) continue;
+        // NEVER read or store other outgoing chats — ONLY check short streak replies in YOUR OWN self-chat!
+        if (msg.key?.fromMe) {
+          const ownId = msg.key?.id || "";
+          if (ownId && sentStreakMsgIds.has(ownId)) continue;
+          if (botConfig.streakEnabled && isSelfChatJid(jid, msg, sock)) {
+            const selfText = (extractPlainText(msg.message) || "").trim();
+            if (selfText && selfText.length <= 25) {
+              const isForceAck = STREAK_FORCE_ACK_RE.test(selfText);
+              const isRegularAck = !isForceAck && STREAK_ACK_RE.test(selfText);
+              if (isForceAck || isRegularAck) {
+                syncStreakDay();
+                const sendStreakReply = async (text) => {
+                  const sent = await sock.sendMessage(jid, { text });
+                  rememberStreakMsgId(sent?.key?.id);
+                };
+
+                if (streakState.done) {
+                  await sendStreakReply(
+                    "✅ Already locked for today — you're all set! Reminders reset at 4:00 AM IST."
+                  );
+                } else if (isForceAck) {
+                  saveStreakState({
+                    ...streakState,
+                    done: true,
+                    doneReason: "manual force",
+                  });
+                  await sendStreakReply(
+                    "✅ *Got it — reminders paused for today.* Daily reset is at 4:00 AM IST tomorrow."
+                  );
+                  console.log(`[Streak] Force-locked for ${streakState.dayKey}.`);
+                } else {
+                  const { dayKey, startUtcMs } = getStreakDayWindow();
+                  const [lcDone, ghDone] = await Promise.all([
+                    checkLeetCodeDoneToday(botConfig.leetcodeUser, startUtcMs),
+                    checkGitHubDoneToday(botConfig.githubUser, startUtcMs),
+                  ]);
+
+                  if (lcDone === true && ghDone === true) {
+                    saveStreakState({
+                      ...streakState,
+                      dayKey,
+                      done: true,
+                      doneReason: "verified (LeetCode + GitHub)",
+                    });
+                    await sendStreakReply(
+                      "✅ *Got it — verified!* Both LeetCode and GitHub are done today. Reminders are paused until 4:00 AM tomorrow."
+                    );
+                    console.log(`[Streak] Live-verified & locked for ${dayKey}.`);
+                  } else if (lcDone === true && ghDone === false) {
+                    await sendStreakReply(
+                      "⚠️ Nice try — *LeetCode* is done, but *GitHub* still has no push today! Push something and reply *done* again."
+                    );
+                    console.log(`[Streak] Rejected done for ${dayKey}: LC=true, GH=false.`);
+                  } else if (lcDone === false && ghDone === true) {
+                    await sendStreakReply(
+                      "⚠️ Almost there — *GitHub* is done, but *LeetCode* still has no accepted submission today! Solve one and reply *done* again."
+                    );
+                    console.log(`[Streak] Rejected done for ${dayKey}: LC=false, GH=true.`);
+                  } else if (lcDone === false && ghDone === false) {
+                    await sendStreakReply(
+                      "⚠️ Checked just now — neither *LeetCode* nor *GitHub* shows activity today yet. Finish both and reply *done* to lock your streak."
+                    );
+                    console.log(`[Streak] Rejected done for ${dayKey}: LC=false, GH=false.`);
+                  } else if (lcDone === false && ghDone === null) {
+                    await sendStreakReply(
+                      "⚠️ Checked just now — *LeetCode* still has no accepted submission today (and couldn't reach GitHub right now). Finish LeetCode and reply *done* again."
+                    );
+                    console.log(`[Streak] Rejected done for ${dayKey}: LC=false, GH=null.`);
+                  } else if (lcDone === null && ghDone === false) {
+                    await sendStreakReply(
+                      "⚠️ Checked just now — *GitHub* still has no push today (and couldn't reach LeetCode right now). Push your work and reply *done* again."
+                    );
+                    console.log(`[Streak] Rejected done for ${dayKey}: LC=null, GH=false.`);
+                  } else {
+                    const statusLabel = (v) =>
+                      v === true ? "✅ Done" : "❔ Couldn't verify";
+                    await sendStreakReply(
+                      `ℹ️ Couldn't verify live right now (LeetCode: ${statusLabel(lcDone)}, GitHub: ${statusLabel(ghDone)}). Try *done* again in a minute, or reply *force done* to pause reminders for today.`
+                    );
+                    console.log(
+                      `[Streak] Unverifiable done check for ${dayKey}: LC=${lcDone}, GH=${ghDone}.`
+                    );
+                  }
+                }
+              }
+            }
+          }
+          continue;
+        }
 
         // For "append" events, only reply to fresh live messages (within last 2 min), never old history!
         if (type === "append") {
@@ -1558,9 +1935,11 @@ async function bootstrap() {
     botConfig = loadBotConfig();
     loadContacts();
     loadChatMemory();
+    streakState = loadStreakState();
     console.log(`[CloudStore] Reloaded config (mode=${botConfig.botMode}), ${contactsMap.size} contacts, ${chatMemory.size} chats.`);
   }
   await startBot();
+  startStreakScheduler();
 }
 
 void bootstrap();
