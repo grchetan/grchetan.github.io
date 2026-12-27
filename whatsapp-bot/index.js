@@ -1798,15 +1798,7 @@ async function startBot() {
                     checkGitHubDoneToday(botConfig.githubUser, startUtcMs, dayKey),
                   ]);
 
-                  if (lcDone === true && ghDone === true && !streakState.done && botConfig.streakEnabled) {
-                    saveStreakState({
-                      ...streakState,
-                      dayKey,
-                      done: true,
-                      doneReason: "verified (check command)",
-                    });
-                  }
-
+                  // `check` is strictly READ-ONLY — never locks reminders! (Lock happens on `done`, `force done`, or scheduled auto-check.)
                   const nowLabel = new Intl.DateTimeFormat("en-IN", {
                     timeZone: "Asia/Kolkata",
                     day: "numeric",
@@ -1828,7 +1820,10 @@ async function startBot() {
                     : "Try *check* again shortly.";
                   if (lcDone === true && ghDone === true) {
                     summary = "All completed for today";
-                    actionLine = "Great work — your streak is protected for today.";
+                    actionLine =
+                      botConfig.streakEnabled && !streakState.done
+                        ? "Reply *done* to lock reminders for today."
+                        : "Great work — your streak is protected for today.";
                   } else if (pending.length === 2) {
                     summary = "Both tasks pending";
                     actionLine = `Complete both tasks, then reply ${verifyCmd} to confirm.`;
