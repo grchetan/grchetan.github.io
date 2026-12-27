@@ -471,6 +471,15 @@ function getStreakDayWindow(nowMs = Date.now()) {
   return { dayKey, startUtcMs, istHour: getIstParts(nowMs).hour };
 }
 
+function getIstMidnightWindow(nowMs = Date.now()) {
+  const ist = getIstParts(nowMs);
+  const pad = (n) => String(n).padStart(2, "0");
+  const ghDayKey = `${ist.year}-${pad(ist.month + 1)}-${pad(ist.date)}`;
+  const ghStartUtcMs =
+    Date.UTC(ist.year, ist.month, ist.date, 0, 0, 0) - IST_OFFSET_MS;
+  return { ghDayKey, ghStartUtcMs };
+}
+
 function loadStreakState() {
   const { dayKey } = getStreakDayWindow();
   const fallback = { dayKey, done: false, doneReason: "", sentHours: [] };
@@ -1831,10 +1840,12 @@ async function startBot() {
                 };
 
                 if (isCheckCmd) {
+                  // On `check`: GitHub checks exact IST calendar day (12:00 AM IST reset), LeetCode checks active 4:00 AM IST streak window!
                   const { dayKey, startUtcMs } = getStreakDayWindow();
+                  const { ghDayKey, ghStartUtcMs } = getIstMidnightWindow();
                   const [lcDone, ghDone] = await Promise.all([
                     checkLeetCodeDoneToday(botConfig.leetcodeUser, startUtcMs),
-                    checkGitHubDoneToday(botConfig.githubUser, startUtcMs, dayKey),
+                    checkGitHubDoneToday(botConfig.githubUser, ghStartUtcMs, ghDayKey),
                   ]);
 
                   // `check` is strictly READ-ONLY — never locks reminders! (Lock happens on `done`, `force done`, or scheduled auto-check.)
@@ -1853,14 +1864,22 @@ async function startBot() {
                   if (ghDone === false) pending.push("GitHub");
 
                   const dayLabel = formatDayKeyLabel(dayKey);
+                  const ghDayLabel = formatDayKeyLabel(ghDayKey);
                   const resetLabel = getNextResetLabel();
+                  const subtitle =
+                    ghDayKey === dayKey
+                      ? `Streak Day: ${dayLabel}\nChecked: ${nowLabel} IST`
+                      : `GitHub Day: ${ghDayLabel} · LeetCode Day: ${dayLabel}\nChecked: ${nowLabel} IST`;
                   const verifyCmd = botConfig.streakEnabled ? "*done*" : "*check*";
                   let summary = "Verification incomplete";
                   let actionLine = botConfig.streakEnabled
                     ? "Try *check* again shortly, or reply *force done* to pause today."
                     : "Try *check* again shortly.";
                   if (lcDone === true && ghDone === true) {
-                    summary = `All completed for ${dayLabel}`;
+                    summary =
+                      ghDayKey === dayKey
+                        ? `All completed for ${dayLabel}`
+                        : "Both live checks completed";
                     actionLine =
                       botConfig.streakEnabled && !streakState.done
                         ? "Reply *done* to lock reminders for this streak day."
@@ -1885,7 +1904,7 @@ async function startBot() {
                   await sendStreakReply(
                     formatStreakCard({
                       title: "📊 *Daily Streak Report*",
-                      subtitle: `Streak Day: ${dayLabel}\nChecked: ${nowLabel} IST`,
+                      subtitle,
                       lcDone,
                       ghDone,
                       lines: [
@@ -1896,7 +1915,9 @@ async function startBot() {
                       ],
                     })
                   );
-                  console.log(`[Streak] Live check reply sent for ${dayKey} (LC=${lcDone}, GH=${ghDone}).`);
+                  console.log(
+                    `[Streak] Live check reply sent (LC=${lcDone} [${dayKey}], GH=${ghDone} [${ghDayKey}]).`
+                  );
                 } else if (streakState.done) {
                   await sendStreakReply(
                     [
