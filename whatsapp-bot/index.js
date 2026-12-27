@@ -530,11 +530,18 @@ async function checkGitHubDoneToday(username, sinceMs, dayKey = "") {
   if (!username) return null;
   const targetDate = dayKey || getStreakDayWindow().dayKey;
 
-  // 1) Official live GitHub contributions calendar (no api.github.com 60/hr IP rate limit + includes private contributions if enabled)
+  // 1) Official live GitHub contributions calendar (no api.github.com 60/hr IP rate limit + no CDN cache!)
   try {
     const resp = await fetchWithTimeout(
-      `https://github.com/users/${encodeURIComponent(username)}/contributions`,
-      { headers: { "User-Agent": "Mozilla/5.0", Accept: "text/html" } },
+      `https://github.com/users/${encodeURIComponent(username)}/contributions?_=${Date.now()}`,
+      {
+        cache: "no-store",
+        headers: {
+          "User-Agent": "Mozilla/5.0",
+          Accept: "text/html",
+          "Cache-Control": "no-cache",
+        },
+      },
       7000
     );
     if (resp.ok) {
@@ -551,11 +558,18 @@ async function checkGitHubDoneToday(username, sinceMs, dayKey = "") {
     console.warn("[Streak] GitHub calendar error:", err?.message || err);
   }
 
-  // 2) Fallback: public contributions JSON API (no GitHub REST IP rate limit)
+  // 2) Fallback: public contributions JSON API (no GitHub REST IP rate limit + no cache)
   try {
     const resp = await fetchWithTimeout(
-      `https://github-contributions-api.jogruber.de/v4/${encodeURIComponent(username)}?y=last`,
-      { headers: { "User-Agent": "nirvaan-streak-check", Accept: "application/json" } },
+      `https://github-contributions-api.jogruber.de/v4/${encodeURIComponent(username)}?y=last&_=${Date.now()}`,
+      {
+        cache: "no-store",
+        headers: {
+          "User-Agent": "nirvaan-streak-check",
+          Accept: "application/json",
+          "Cache-Control": "no-cache",
+        },
+      },
       7000
     );
     if (resp.ok) {
@@ -580,8 +594,8 @@ async function checkGitHubDoneToday(username, sinceMs, dayKey = "") {
       ...(ghToken ? { Authorization: `Bearer ${ghToken}` } : {}),
     };
     const resp = await fetchWithTimeout(
-      `https://api.github.com/users/${encodeURIComponent(username)}/events/public?per_page=15`,
-      { headers },
+      `https://api.github.com/users/${encodeURIComponent(username)}/events/public?per_page=15&_=${Date.now()}`,
+      { cache: "no-store", headers },
       7000
     );
     if (resp.ok) {
@@ -633,6 +647,21 @@ function formatStreakCard({ title, subtitle, lcDone, ghDone, lines = [] }) {
   return blocks.join("\n");
 }
 
+function getNextResetLabel() {
+  return getIstParts().hour < 4 ? "4:00 AM IST today" : "4:00 AM IST tomorrow";
+}
+
+function formatDayKeyLabel(dayKey) {
+  const [y, m, d] = String(dayKey || "").split("-").map(Number);
+  if (!y || !m || !d) return dayKey;
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "UTC",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(Date.UTC(y, m - 1, d)));
+}
+
 async function checkLeetCodeDoneToday(username, sinceMs) {
   if (!username) return null;
   const controller = new AbortController();
@@ -640,9 +669,11 @@ async function checkLeetCodeDoneToday(username, sinceMs) {
   try {
     const resp = await fetch("https://leetcode.com/graphql", {
       method: "POST",
+      cache: "no-store",
       headers: {
         "Content-Type": "application/json",
         "User-Agent": "Mozilla/5.0",
+        "Cache-Control": "no-cache",
         Referer: "https://leetcode.com",
       },
       signal: controller.signal,
@@ -1821,17 +1852,19 @@ async function startBot() {
                   if (lcDone === false) pending.push("LeetCode");
                   if (ghDone === false) pending.push("GitHub");
 
+                  const dayLabel = formatDayKeyLabel(dayKey);
+                  const resetLabel = getNextResetLabel();
                   const verifyCmd = botConfig.streakEnabled ? "*done*" : "*check*";
                   let summary = "Verification incomplete";
                   let actionLine = botConfig.streakEnabled
                     ? "Try *check* again shortly, or reply *force done* to pause today."
                     : "Try *check* again shortly.";
                   if (lcDone === true && ghDone === true) {
-                    summary = "All completed for today";
+                    summary = `All completed for ${dayLabel}`;
                     actionLine =
                       botConfig.streakEnabled && !streakState.done
-                        ? "Reply *done* to lock reminders for today."
-                        : "Great work — your streak is protected for today.";
+                        ? "Reply *done* to lock reminders for this streak day."
+                        : "Great work — your streak is protected.";
                   } else if (pending.length === 2) {
                     summary = "Both tasks pending";
                     actionLine = `Complete both tasks, then reply ${verifyCmd} to confirm.`;
@@ -1846,13 +1879,13 @@ async function startBot() {
                   const reminderLine = !botConfig.streakEnabled
                     ? "Off (scheduled reminders disabled)"
                     : streakState.done
-                      ? "Paused until 4:00 AM IST tomorrow"
-                      : "Active (resets 4:00 AM IST)";
+                      ? `Paused until ${resetLabel}`
+                      : `Active (next reset ${resetLabel})`;
 
                   await sendStreakReply(
                     formatStreakCard({
                       title: "📊 *Daily Streak Report*",
-                      subtitle: `${nowLabel} IST`,
+                      subtitle: `Streak Day: ${dayLabel}\nChecked: ${nowLabel} IST`,
                       lcDone,
                       ghDone,
                       lines: [
@@ -1867,8 +1900,8 @@ async function startBot() {
                 } else if (streakState.done) {
                   await sendStreakReply(
                     [
-                      "✅ *Already Locked for Today*",
-                      "Reminders are paused until 4:00 AM IST tomorrow.",
+                      "✅ *Already Locked*",
+                      `Reminders are paused until ${getNextResetLabel()}.`,
                       "",
                       "Reply *check* anytime for a live report.",
                     ].join("\n")
@@ -1881,8 +1914,8 @@ async function startBot() {
                   });
                   await sendStreakReply(
                     [
-                      "✅ *Reminders Paused for Today*",
-                      "Daily streak check resets at 4:00 AM IST tomorrow.",
+                      "✅ *Reminders Paused*",
+                      `Next daily reset is at ${getNextResetLabel()}.`,
                     ].join("\n")
                   );
                   console.log(`[Streak] Force-locked for ${streakState.dayKey}.`);
@@ -1903,9 +1936,10 @@ async function startBot() {
                     await sendStreakReply(
                       formatStreakCard({
                         title: "✅ *Streak Verified & Locked*",
+                        subtitle: `Streak Day: ${formatDayKeyLabel(dayKey)}`,
                         lcDone,
                         ghDone,
-                        lines: ["Reminders are paused until 4:00 AM IST tomorrow."],
+                        lines: [`Reminders are paused until ${getNextResetLabel()}.`],
                       })
                     );
                     console.log(`[Streak] Live-verified & locked for ${dayKey}.`);
