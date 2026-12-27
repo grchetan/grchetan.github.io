@@ -539,7 +539,55 @@ async function checkGitHubDoneToday(username, sinceMs, dayKey = "") {
   if (!username) return null;
   const targetDate = dayKey || getStreakDayWindow().dayKey;
 
-  // Run official GitHub Atom feed (exact UTC timestamps — works even at 12:01 AM IST!) + HTML calendar in parallel!
+  // Run official GitHub contributions calendar (with IST timezone cookie -> matches Chrome 100%, includes private commits!) + Atom feed in parallel!
+  const fetchCalendar = async () => {
+    try {
+      const resp = await fetchWithTimeout(
+        `https://github.com/users/${encodeURIComponent(username)}/contributions?_=${Date.now()}`,
+        {
+          cache: "no-store",
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36",
+            Accept: "text/html",
+            "Cache-Control": "no-cache",
+            Cookie: "tz=Asia%2FKolkata",
+          },
+        },
+        7000
+      );
+      if (!resp.ok) {
+        console.warn(`[Streak] GitHub calendar HTTP ${resp.status}`);
+        return null;
+      }
+      const html = await resp.text();
+      // Primary: match exact <td ... data-date="YYYY-MM-DD" ...> regardless of attribute order
+      const tdMatch = html.match(new RegExp(`<td[^>]*data-date="${targetDate}"[^>]*>`, "i"));
+      if (tdMatch) {
+        const levelMatch = tdMatch[0].match(/data-level="(\d+)"/i);
+        if (levelMatch) return Number(levelMatch[1]) > 0;
+        const idMatch = tdMatch[0].match(/\bid="([^"]+)"/i);
+        if (idMatch) {
+          const tipMatch = html.match(
+            new RegExp(`<tool-tip[^>]*for="${idMatch[1]}"[^>]*>([^<]+)</tool-tip>`, "i")
+          );
+          if (tipMatch) {
+            if (/no\s+contributions/i.test(tipMatch[1])) return false;
+            if (/^\s*[1-9]\d*\s+contribution/i.test(tipMatch[1])) return true;
+          }
+        }
+      }
+      // Fallback: inspect heading like "4 contributions on December 28th."
+      if (/\b[1-9]\d*\s+contributions?\s+in\s+the\s+last\s+year/i.test(html)) {
+        const dayMatch = html.match(new RegExp(`data-date="${targetDate}"`, "i"));
+        if (!dayMatch) return null;
+      }
+      return null;
+    } catch (err) {
+      console.warn("[Streak] GitHub calendar error:", err?.message || err);
+      return null;
+    }
+  };
+
   const fetchAtom = async () => {
     try {
       const resp = await fetchWithTimeout(
@@ -562,10 +610,12 @@ async function checkGitHubDoneToday(username, sinceMs, dayKey = "") {
       if (!xml.includes("<feed")) return null;
       const entries = xml.match(/<entry>[\s\S]*?<\/entry>/g) || [];
       if (entries.length === 0) return false;
-      const workRe =
+      const workIdRe =
         /<id>[^<]*(PushEvent|PullRequestEvent|CreateEvent|IssuesEvent|IssueCommentEvent|PullRequestReviewEvent|CommitCommentEvent)/i;
+      const workTitleRe =
+        /<title[^>]*>[^<]*(pushed\s+to|committed|pull\s+request|created\s+a|merged|opened\s+an\s+issue|commented\s+on)/i;
       return entries.some((entry) => {
-        if (!workRe.test(entry)) return false;
+        if (!workIdRe.test(entry) && !workTitleRe.test(entry)) return false;
         const tsMatch =
           entry.match(/<updated>([^<]+)<\/updated>/i) ||
           entry.match(/<published>([^<]+)<\/published>/i);
@@ -579,42 +629,13 @@ async function checkGitHubDoneToday(username, sinceMs, dayKey = "") {
     }
   };
 
-  const fetchCalendar = async () => {
-    try {
-      const resp = await fetchWithTimeout(
-        `https://github.com/users/${encodeURIComponent(username)}/contributions?_=${Date.now()}`,
-        {
-          cache: "no-store",
-          headers: {
-            "User-Agent": "Mozilla/5.0",
-            Accept: "text/html",
-            "Cache-Control": "no-cache",
-          },
-        },
-        7000
-      );
-      if (!resp.ok) {
-        console.warn(`[Streak] GitHub calendar HTTP ${resp.status}`);
-        return null;
-      }
-      const html = await resp.text();
-      const tdMatch = html.match(new RegExp(`<td[^>]*data-date="${targetDate}"[^>]*>`, "i"));
-      if (tdMatch) {
-        const levelMatch = tdMatch[0].match(/data-level="(\d+)"/i);
-        if (levelMatch) return Number(levelMatch[1]) > 0;
-      }
-      return null;
-    } catch (err) {
-      console.warn("[Streak] GitHub calendar error:", err?.message || err);
-      return null;
-    }
-  };
-
-  const [atomResult, calResult] = await Promise.all([fetchAtom(), fetchCalendar()]);
-  // If EITHER real-time Atom feed OR contribution calendar confirms activity today -> DONE!
-  if (atomResult === true || calResult === true) return true;
-  // If EITHER definitively shows no activity (even between 12:00 AM–5:29 AM IST when UTC calendar hasn't rolled!) -> Pending!
-  if (calResult === false || atomResult === false) return false;
+  const [calResult, atomResult] = await Promise.all([fetchCalendar(), fetchAtom()]);
+  // If EITHER IST calendar OR real-time Atom feed confirms activity -> DONE!
+  if (calResult === true || atomResult === true) return true;
+  console.log(`[Streak] GitHub check ${targetDate}: cal=${calResult}, atom=${atomResult}`);
+  // Calendar with IST timezone cookie is authoritative when it explicitly returns `false`
+  if (calResult === false) return false;
+  if (atomResult === false) return false;
 
   // 3) Fallback: public contributions JSON API (no GitHub REST IP rate limit + no cache)
   try {
