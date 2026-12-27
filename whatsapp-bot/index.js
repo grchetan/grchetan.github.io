@@ -539,35 +539,84 @@ async function checkGitHubDoneToday(username, sinceMs, dayKey = "") {
   if (!username) return null;
   const targetDate = dayKey || getStreakDayWindow().dayKey;
 
-  // 1) Official live GitHub contributions calendar (no api.github.com 60/hr IP rate limit + no CDN cache!)
-  try {
-    const resp = await fetchWithTimeout(
-      `https://github.com/users/${encodeURIComponent(username)}/contributions?_=${Date.now()}`,
-      {
-        cache: "no-store",
-        headers: {
-          "User-Agent": "Mozilla/5.0",
-          Accept: "text/html",
-          "Cache-Control": "no-cache",
+  // Run official GitHub Atom feed (exact UTC timestamps — works even at 12:01 AM IST!) + HTML calendar in parallel!
+  const fetchAtom = async () => {
+    try {
+      const resp = await fetchWithTimeout(
+        `https://github.com/${encodeURIComponent(username)}.atom?_=${Date.now()}`,
+        {
+          cache: "no-store",
+          headers: {
+            "User-Agent": "Mozilla/5.0",
+            Accept: "application/atom+xml, application/xml, text/xml",
+            "Cache-Control": "no-cache",
+          },
         },
-      },
-      7000
-    );
-    if (resp.ok) {
+        7000
+      );
+      if (!resp.ok) {
+        console.warn(`[Streak] GitHub atom HTTP ${resp.status}`);
+        return null;
+      }
+      const xml = await resp.text();
+      if (!xml.includes("<feed")) return null;
+      const entries = xml.match(/<entry>[\s\S]*?<\/entry>/g) || [];
+      if (entries.length === 0) return false;
+      const workRe =
+        /<id>[^<]*(PushEvent|PullRequestEvent|CreateEvent|IssuesEvent|IssueCommentEvent|PullRequestReviewEvent|CommitCommentEvent)/i;
+      return entries.some((entry) => {
+        if (!workRe.test(entry)) return false;
+        const tsMatch =
+          entry.match(/<updated>([^<]+)<\/updated>/i) ||
+          entry.match(/<published>([^<]+)<\/published>/i);
+        if (!tsMatch) return false;
+        const ts = Date.parse(tsMatch[1]);
+        return Number.isFinite(ts) && ts >= sinceMs;
+      });
+    } catch (err) {
+      console.warn("[Streak] GitHub atom error:", err?.message || err);
+      return null;
+    }
+  };
+
+  const fetchCalendar = async () => {
+    try {
+      const resp = await fetchWithTimeout(
+        `https://github.com/users/${encodeURIComponent(username)}/contributions?_=${Date.now()}`,
+        {
+          cache: "no-store",
+          headers: {
+            "User-Agent": "Mozilla/5.0",
+            Accept: "text/html",
+            "Cache-Control": "no-cache",
+          },
+        },
+        7000
+      );
+      if (!resp.ok) {
+        console.warn(`[Streak] GitHub calendar HTTP ${resp.status}`);
+        return null;
+      }
       const html = await resp.text();
       const tdMatch = html.match(new RegExp(`<td[^>]*data-date="${targetDate}"[^>]*>`, "i"));
       if (tdMatch) {
         const levelMatch = tdMatch[0].match(/data-level="(\d+)"/i);
         if (levelMatch) return Number(levelMatch[1]) > 0;
       }
-    } else {
-      console.warn(`[Streak] GitHub calendar HTTP ${resp.status}`);
+      return null;
+    } catch (err) {
+      console.warn("[Streak] GitHub calendar error:", err?.message || err);
+      return null;
     }
-  } catch (err) {
-    console.warn("[Streak] GitHub calendar error:", err?.message || err);
-  }
+  };
 
-  // 2) Fallback: public contributions JSON API (no GitHub REST IP rate limit + no cache)
+  const [atomResult, calResult] = await Promise.all([fetchAtom(), fetchCalendar()]);
+  // If EITHER real-time Atom feed OR contribution calendar confirms activity today -> DONE!
+  if (atomResult === true || calResult === true) return true;
+  // If EITHER definitively shows no activity (even between 12:00 AM–5:29 AM IST when UTC calendar hasn't rolled!) -> Pending!
+  if (calResult === false || atomResult === false) return false;
+
+  // 3) Fallback: public contributions JSON API (no GitHub REST IP rate limit + no cache)
   try {
     const resp = await fetchWithTimeout(
       `https://github-contributions-api.jogruber.de/v4/${encodeURIComponent(username)}?y=last&_=${Date.now()}`,
@@ -594,7 +643,7 @@ async function checkGitHubDoneToday(username, sinceMs, dayKey = "") {
     console.warn("[Streak] GitHub contrib-api error:", err?.message || err);
   }
 
-  // 3) Fallback: GitHub REST public events (uses optional GITHUB_TOKEN if configured)
+  // 4) Fallback: GitHub REST public events (uses optional GITHUB_TOKEN if configured)
   try {
     const ghToken = (process.env.GITHUB_TOKEN || "").trim();
     const headers = {
