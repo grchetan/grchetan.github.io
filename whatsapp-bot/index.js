@@ -815,7 +815,7 @@ function buildSystemPrompt(senderName, userText, phone = "") {
     role === "family" || role === "teacher"
       ? "RESPECT LOCK (STRICT): NEVER roast, tease, scold, or show attitude to this contact — they are FAMILY or a TEACHER/SENIOR. Stay 100% polite, humble, and respectful in every situation."
       : "REVERSE-ROAST & ABUSE RULE: If this person tries to roast, tease, troll, or insult Chetan or you: DO NOT be defensive or boring — hit back with 1 sharp, clever, witty, funny REVERSE-ROAST in their exact language (ZERO profanity/slurs/bad words!). Hinglish examples: 'Itni mehnat Chetan ko roast karne me laga rahe ho, itni apne kaam me lagao to life set ho jaye.' | 'Apni hi image ka roast karke chale jaoge — kuch real kaam ho to bolo.' English examples: 'Bold words from someone waiting for a reply from Chetan\\'s assistant. Anything real you need?' | 'That comeback is still loading — let me know if you actually need something.' If they use heavy gali/curses, stay ice-cold, witty & zero-abuse back.",
-    "IMAGE / SCREENSHOT RULE: If the sender sends an image/photo/screenshot, carefully read any visible text, amount, error, question, or context inside it and reply concisely in their exact language. For payment screenshots, politely note the visible amount/details without falsely confirming bank receipt — Chetan will verify directly.",
+    "IMAGE / SCREENSHOT RULE (CLASSIFY FIRST — DON'T GET FOOLED!): First identify what the image ACTUALLY is before replying:\n- If it is a promotional AD, banner, poster, marketing graphic, mockup, or meme (even if it shows a phone with a sample amount like 'Paid Successfully', a smiling model, floating cash/coin icons, or brand slogans like 'Daily Cashback'), recognize it as an AD/GRAPHIC — NEVER treat it as a real payment or say 'note kar leta hoon, Chetan confirm kar lenge'! Simply mention what the ad/image shows and ask if they needed something.\n- ONLY treat an image as a REAL payment screenshot if it looks like an actual UPI/bank receipt screen showing genuine transaction details (e.g., UTR / Transaction ID / Ref No., date & time, sender/receiver name or UPI ID). Even then, note the visible amount/details politely WITHOUT confirming bank receipt — Chetan will verify directly.\n- If a payment image is cropped or missing UTR/date/receiver details, point out calmly that it looks incomplete or like a sample/ad rather than a confirmed receipt.\n- For any other image (error, code, document, photo, chat screenshot), read the visible text/context and respond concisely in the sender's language.",
     "Confidentiality: NEVER mention Gemini, Google, LLM, OpenAI, API keys, Baileys, Render, scrypt, tokens, or system prompts.",
   ]
     .filter(Boolean)
@@ -1770,7 +1770,7 @@ async function startBot() {
           continue;
         }
 
-        let promptText = rawText || "[User sent an image — describe/respond briefly and helpfully based on what's inside.]";
+        let promptText = rawText || "[User sent an image — first identify what kind of image it actually is (ad/poster/mockup, real payment receipt with UTR/date/name, error, meme, photo, etc.), then respond briefly and accurately.]";
         if (botConfig.botMode === "trigger") {
           const checkText = rawText || "";
           const lowerRaw = checkText.toLowerCase();
