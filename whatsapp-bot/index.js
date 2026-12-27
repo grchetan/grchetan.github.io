@@ -1650,6 +1650,14 @@ const silentBaileysLogger = {
 
 async function startBot() {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+  // Persist Signal session/ratchet key rotations to Firebase (creds.update alone does NOT fire for session-* updates!)
+  if (state?.keys && typeof state.keys.set === "function") {
+    const originalKeysSet = state.keys.set.bind(state.keys);
+    state.keys.set = async (data) => {
+      await originalKeysSet(data);
+      cloudStore.scheduleSave(2500);
+    };
+  }
   const { version } = await fetchLatestBaileysVersion();
 
   const sock = makeWASocket({
@@ -2151,6 +2159,21 @@ process.on("unhandledRejection", (reason) => {
 process.on("uncaughtException", (err) => {
   console.error("[Runtime] uncaughtException:", err?.message || err);
 });
+
+let shuttingDown = false;
+async function flushAndExit(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[Shutdown] ${signal} received — flushing encrypted session to Firebase...`);
+  try {
+    await cloudStore.saveNow();
+  } catch (err) {
+    console.warn("[Shutdown] flush failed:", err?.message || err);
+  }
+  process.exit(0);
+}
+process.on("SIGTERM", () => void flushAndExit("SIGTERM"));
+process.on("SIGINT", () => void flushAndExit("SIGINT"));
 
 async function bootstrap() {
   startPrivateServer();
