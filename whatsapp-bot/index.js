@@ -633,9 +633,8 @@ async function checkGitHubDoneToday(username, sinceMs, dayKey = "") {
   // If EITHER IST calendar OR real-time Atom feed confirms activity -> DONE!
   if (calResult === true || atomResult === true) return true;
   console.log(`[Streak] GitHub check ${targetDate}: cal=${calResult}, atom=${atomResult}`);
-  // Calendar with IST timezone cookie is authoritative when it explicitly returns `false`
+  // IST calendar explicitly says 0 contributions -> definitely pending
   if (calResult === false) return false;
-  if (atomResult === false) return false;
 
   // 3) Fallback: public contributions JSON API (no GitHub REST IP rate limit + no cache)
   try {
@@ -700,6 +699,7 @@ async function checkGitHubDoneToday(username, sinceMs, dayKey = "") {
     console.warn("[Streak] GitHub events API error:", err?.message || err);
   }
 
+  if (atomResult === false) return false;
   return null;
 }
 
@@ -845,12 +845,32 @@ function startStreakScheduler() {
         return;
       }
 
+      const pending = [];
+      if (lcDone === false) pending.push("LeetCode");
+      if (ghDone === false) pending.push("GitHub");
+      const summaryLine =
+        pending.length === 2
+          ? "*Pending:* LeetCode & GitHub"
+          : pending.length === 1
+            ? `*Pending:* ${pending[0]}`
+            : "*Pending:* Check status below";
+      const actionLine =
+        pending.length === 1 && pending[0] === "GitHub"
+          ? "Action: Push to GitHub, then reply *done*."
+          : pending.length === 1 && pending[0] === "LeetCode"
+            ? "Action: Solve 1 LeetCode problem, then reply *done*."
+            : "Action: Finish pending tasks, then reply *done*.";
+
       const text = formatStreakCard({
         title: `🔥 *Streak Reminder · ${formatHourLabel(istHour)} IST*`,
+        subtitle: `Streak Day: ${formatDayKeyLabel(dayKey)}`,
         lcDone,
         ghDone,
         lines: [
-          "Reply *check* for live status, *done* to verify & lock, or *force done* to skip today.",
+          summaryLine,
+          actionLine,
+          "",
+          "Commands: *check* (live status) · *done* (verify & lock) · *force done* (skip today)",
         ],
       });
 
