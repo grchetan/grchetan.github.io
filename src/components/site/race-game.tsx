@@ -9,7 +9,7 @@
  * - Portal Fullscreen above Navbar + Zero-Leak Audio Lifecycle
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
@@ -328,7 +328,7 @@ function createPlateTexture(text = "CP 518 GT"): THREE.CanvasTexture | null {
   return tex;
 }
 
-function HyperRaceCar({
+const HyperRaceCar = memo(function HyperRaceCar({
   color,
   getPose,
   playerName,
@@ -489,18 +489,16 @@ function HyperRaceCar({
         />
       </mesh>
 
-      {/* Sculpted Beveled GT3 Main Fuselage (ExtrudeGeometry) */}
+      {/* Sculpted Beveled GT3 Main Fuselage (fast glossy standard material for locked 60 FPS) */}
       <mesh
         geometry={carGeos.bodyGeo}
         castShadow={castShadow}
         receiveShadow={castShadow}
       >
-        <meshPhysicalMaterial
+        <meshStandardMaterial
           color={color}
-          metalness={0.76}
+          metalness={0.78}
           roughness={0.18}
-          clearcoat={1}
-          clearcoatRoughness={0.05}
         />
       </mesh>
 
@@ -575,15 +573,13 @@ function HyperRaceCar({
       </mesh>
 
       {/* Sweeping Teardrop Glass Canopy (clearer in Cockpit POV!) */}
-      <mesh geometry={carGeos.canopyGeo} castShadow={castShadow}>
-        <meshPhysicalMaterial
+      <mesh geometry={carGeos.canopyGeo}>
+        <meshStandardMaterial
           color="#0a1624"
-          metalness={0.35}
-          roughness={0.06}
-          clearcoat={1}
-          clearcoatRoughness={0.02}
+          metalness={0.48}
+          roughness={0.08}
           transparent
-          opacity={isCockpitView ? 0.16 : 0.78}
+          opacity={isCockpitView ? 0.16 : 0.8}
         />
       </mesh>
 
@@ -614,17 +610,17 @@ function HyperRaceCar({
       {/* Sculpted Carbon Roof Scoop */}
       <mesh position={[0, 0.74, -0.26]}>
         <boxGeometry args={[0.22, 0.07, 0.42]} />
-        <meshPhysicalMaterial color="#0b1019" metalness={0.85} roughness={0.18} clearcoat={1} />
+        <meshStandardMaterial color="#0b1019" metalness={0.8} roughness={0.22} />
       </mesh>
 
       {/* Aerodynamic Wing Mirrors */}
       <mesh position={[-0.78, 0.37, 0.32]} rotation={[0, 0.2, 0]}>
         <boxGeometry args={[0.22, 0.06, 0.1]} />
-        <meshPhysicalMaterial color={color} metalness={0.8} clearcoat={1} />
+        <meshStandardMaterial color={color} metalness={0.75} roughness={0.22} />
       </mesh>
       <mesh position={[0.78, 0.37, 0.32]} rotation={[0, -0.2, 0]}>
         <boxGeometry args={[0.22, 0.06, 0.1]} />
-        <meshPhysicalMaterial color={color} metalness={0.8} clearcoat={1} />
+        <meshStandardMaterial color={color} metalness={0.75} roughness={0.22} />
       </mesh>
 
       {/* Swan-Neck Airfoil Carbon GT Rear Wing */}
@@ -637,16 +633,16 @@ function HyperRaceCar({
           <boxGeometry args={[0.045, 0.44, 0.14]} />
           <meshStandardMaterial color="#0f172a" metalness={0.85} roughness={0.28} />
         </mesh>
-        <mesh geometry={carGeos.wingGeo} rotation={[0.08, 0, 0]} castShadow={castShadow}>
+        <mesh geometry={carGeos.wingGeo} rotation={[0.08, 0, 0]}>
           <meshStandardMaterial color="#0a0e17" metalness={0.82} roughness={0.22} />
         </mesh>
         <mesh position={[-0.96, 0.0, 0]}>
           <boxGeometry args={[0.032, 0.24, 0.46]} />
-          <meshPhysicalMaterial color={color} metalness={0.8} clearcoat={1} />
+          <meshStandardMaterial color={color} metalness={0.75} roughness={0.22} />
         </mesh>
         <mesh position={[0.96, 0.0, 0]}>
           <boxGeometry args={[0.032, 0.24, 0.46]} />
-          <meshPhysicalMaterial color={color} metalness={0.8} clearcoat={1} />
+          <meshStandardMaterial color={color} metalness={0.75} roughness={0.22} />
         </mesh>
       </group>
 
@@ -758,7 +754,7 @@ function HyperRaceCar({
       </group>
     </group>
   );
-}
+});
 
 /* =========================================================================
    CINEMATIC 4-MODE CAMERA RIG (CHASE, COCKPIT, HOOD, TOP)
@@ -1532,7 +1528,7 @@ export function RaceGame({
         gateCrossed
       );
 
-      if (now - lastHudUpdateRef.current > 55) {
+      if (now - lastHudUpdateRef.current > 100) {
         lastHudUpdateRef.current = now;
 
         const remotePoses = Array.from(
@@ -1690,6 +1686,20 @@ export function RaceGame({
     [validPlayers, player.id]
   );
 
+  // Cached per-racer pose getters so memo(HyperRaceCar) never re-renders on HUD ticks!
+  const remotePoseGetters = useMemo(() => {
+    const map = new Map<string, () => CarVisualPose>();
+    for (const rp of remotePlayersList) {
+      map.set(rp.id, getRemotePoseCallback(rp));
+    }
+    return map;
+  }, [remotePlayersList, getRemotePoseCallback]);
+
+  const botPoseGetters = useMemo(
+    () => aiBotsRef.current.map((_, idx) => getBotPoseCallback(idx)),
+    [getBotPoseCallback]
+  );
+
   const handleExit = useCallback(() => {
     raceAudio.endSession();
     if (document.fullscreenElement) {
@@ -1722,12 +1732,12 @@ export function RaceGame({
           camera={{
             position: [initialSpawn.x - 8, 3.2, initialSpawn.z],
             fov: 60,
-            near: 0.25,
-            far: 1400,
+            near: 0.3,
+            far: 1050,
           }}
           gl={{
             powerPreference: "high-performance",
-            antialias: true,
+            antialias: graphicsQuality !== "perf",
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: graphicsPreset.exposure,
           }}
@@ -1773,7 +1783,7 @@ export function RaceGame({
               key={rp.id}
               color={rp.car.color}
               isRemote
-              getPose={getRemotePoseCallback(rp)}
+              getPose={remotePoseGetters.get(rp.id) ?? getLocalCarPose}
               playerName={rp.name}
               castShadow={graphicsPreset.shadows}
               headlightBeams={graphicsPreset.headlightBeams}
@@ -1787,7 +1797,7 @@ export function RaceGame({
                 key={bot.id}
                 color={bot.color}
                 isRemote
-                getPose={getBotPoseCallback(idx)}
+                getPose={botPoseGetters[idx] ?? getLocalCarPose}
                 playerName={bot.name}
                 castShadow={graphicsPreset.shadows}
                 headlightBeams={graphicsPreset.headlightBeams}

@@ -356,7 +356,7 @@ function HorizonSkyDome({ cloudsEnabled }: { cloudsEnabled: boolean }) {
         float fbm(vec2 p) {
           float v = 0.0;
           float amp = 0.5;
-          for (int i = 0; i < 4; i++) {
+          for (int i = 0; i < 2; i++) {
             v += amp * noise(p);
             p *= 2.04;
             amp *= 0.5;
@@ -501,13 +501,11 @@ function LagoDiSera({ envMapIntensity }: { envMapIntensity: number }) {
       {/* Calm Reflective Emerald-Teal Water Plane flanking left mountain valley */}
       <mesh position={[-540, -0.32, -80]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[520, 1200]} />
-        <meshPhysicalMaterial
+        <meshStandardMaterial
           color="#1e6466"
-          roughness={0.1}
-          metalness={0.15}
-          clearcoat={1}
-          clearcoatRoughness={0.08}
-          envMapIntensity={envMapIntensity * 1.1}
+          roughness={0.14}
+          metalness={0.28}
+          envMapIntensity={envMapIntensity}
         />
       </mesh>
       {/* Tiny crisp white alpine sailboats dotting the lake */}

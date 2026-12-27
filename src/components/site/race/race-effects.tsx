@@ -75,6 +75,7 @@ export function RaceParticlesFX({
   );
   const smokeCursor = useRef(0);
   const smokeSpawnAccum = useRef(0);
+  const smokeNeedsFlush = useRef(true);
 
   const skidCursor = useRef(0);
   const skidSpawnAccum = useRef(0);
@@ -95,6 +96,7 @@ export function RaceParticlesFX({
   );
   const sparkCursor = useRef(0);
   const lastSparkHitAt = useRef(0);
+  const sparkNeedsFlush = useRef(true);
 
   const dummy = useMemo(() => new THREE.Object3D(), []);
 
@@ -160,36 +162,48 @@ export function RaceParticlesFX({
         smokeSpawnAccum.current = 0;
       }
 
+      let anySmoke = false;
       for (let i = 0; i < SMOKE_COUNT; i++) {
         const p = smokePool.current[i]!;
-        if (!p.active) {
-          dummy.position.set(0, -30, 0);
-          dummy.scale.setScalar(0.01);
-          dummy.updateMatrix();
-          smokeRef.current.setMatrixAt(i, dummy.matrix);
-          continue;
-        }
-        p.age += delta;
-        if (p.age >= p.life) {
-          p.active = false;
-          dummy.position.set(0, -30, 0);
-          dummy.scale.setScalar(0.01);
-          dummy.updateMatrix();
-          smokeRef.current.setMatrixAt(i, dummy.matrix);
-          continue;
-        }
-        const t = p.age / p.life;
-        p.x += p.vx * delta;
-        p.y += p.vy * delta;
-        p.z += p.vz * delta;
-        const s = p.scale * (0.6 + t * 2.2) * (1 - t * 0.55);
-        dummy.position.set(p.x, p.y, p.z);
-        dummy.scale.setScalar(Math.max(0.02, s));
-        dummy.rotation.set(t * 2, t * 3, 0);
-        dummy.updateMatrix();
-        smokeRef.current.setMatrixAt(i, dummy.matrix);
+        if (!p.active) continue;
+        anySmoke = true;
+        break;
       }
-      smokeRef.current.instanceMatrix.needsUpdate = true;
+      if (anySmoke || smokeNeedsFlush.current || shouldSmoke) {
+        let stillActive = false;
+        for (let i = 0; i < SMOKE_COUNT; i++) {
+          const p = smokePool.current[i]!;
+          if (!p.active) {
+            dummy.position.set(0, -30, 0);
+            dummy.scale.setScalar(0.01);
+            dummy.updateMatrix();
+            smokeRef.current.setMatrixAt(i, dummy.matrix);
+            continue;
+          }
+          p.age += delta;
+          if (p.age >= p.life) {
+            p.active = false;
+            dummy.position.set(0, -30, 0);
+            dummy.scale.setScalar(0.01);
+            dummy.updateMatrix();
+            smokeRef.current.setMatrixAt(i, dummy.matrix);
+            continue;
+          }
+          stillActive = true;
+          const t = p.age / p.life;
+          p.x += p.vx * delta;
+          p.y += p.vy * delta;
+          p.z += p.vz * delta;
+          const s = p.scale * (0.6 + t * 2.2) * (1 - t * 0.55);
+          dummy.position.set(p.x, p.y, p.z);
+          dummy.scale.setScalar(Math.max(0.02, s));
+          dummy.rotation.set(t * 2, t * 3, 0);
+          dummy.updateMatrix();
+          smokeRef.current.setMatrixAt(i, dummy.matrix);
+        }
+        smokeRef.current.instanceMatrix.needsUpdate = true;
+        smokeNeedsFlush.current = stillActive;
+      }
     }
 
     // 2. Stamp Persistent Rear-Tire Skid Marks while Drifting or Hard Braking
@@ -214,12 +228,14 @@ export function RaceParticlesFX({
     }
 
     // 3. Guardrail Impact Sparks Burst
-    if (sparkRef.current) {
+      if (sparkRef.current) {
+      let spawnedSpark = false;
       if (
         fx.barrierHitAt > lastSparkHitAt.current &&
         fx.barrierHitAt - lastSparkHitAt.current > 90 &&
         Math.abs(fx.speed) > 10
       ) {
+        spawnedSpark = true;
         lastSparkHitAt.current = fx.barrierHitAt;
         for (let k = 0; k < 14; k++) {
           const idx = sparkCursor.current % SPARK_COUNT;
@@ -237,36 +253,41 @@ export function RaceParticlesFX({
         }
       }
 
-      for (let i = 0; i < SPARK_COUNT; i++) {
-        const sp = sparkPool.current[i]!;
-        if (!sp.active) {
-          dummy.position.set(0, -30, 0);
-          dummy.scale.setScalar(0.01);
+      if (spawnedSpark || sparkNeedsFlush.current) {
+        let stillActive = false;
+        for (let i = 0; i < SPARK_COUNT; i++) {
+          const sp = sparkPool.current[i]!;
+          if (!sp.active) {
+            dummy.position.set(0, -30, 0);
+            dummy.scale.setScalar(0.01);
+            dummy.updateMatrix();
+            sparkRef.current.setMatrixAt(i, dummy.matrix);
+            continue;
+          }
+          sp.age += delta;
+          if (sp.age >= sp.life) {
+            sp.active = false;
+            dummy.position.set(0, -30, 0);
+            dummy.scale.setScalar(0.01);
+            dummy.updateMatrix();
+            sparkRef.current.setMatrixAt(i, dummy.matrix);
+            continue;
+          }
+          stillActive = true;
+          sp.vy -= 22 * delta;
+          sp.x += sp.vx * delta;
+          sp.y = Math.max(0.08, sp.y + sp.vy * delta);
+          sp.z += sp.vz * delta;
+          const fade = 1 - sp.age / sp.life;
+          dummy.position.set(sp.x, sp.y, sp.z);
+          dummy.scale.set(0.14 * fade, 0.14 * fade, 0.42 * fade);
+          dummy.rotation.set(0, Math.atan2(sp.vx, sp.vz), 0);
           dummy.updateMatrix();
           sparkRef.current.setMatrixAt(i, dummy.matrix);
-          continue;
         }
-        sp.age += delta;
-        if (sp.age >= sp.life) {
-          sp.active = false;
-          dummy.position.set(0, -30, 0);
-          dummy.scale.setScalar(0.01);
-          dummy.updateMatrix();
-          sparkRef.current.setMatrixAt(i, dummy.matrix);
-          continue;
-        }
-        sp.vy -= 22 * delta;
-        sp.x += sp.vx * delta;
-        sp.y = Math.max(0.08, sp.y + sp.vy * delta);
-        sp.z += sp.vz * delta;
-        const fade = 1 - sp.age / sp.life;
-        dummy.position.set(sp.x, sp.y, sp.z);
-        dummy.scale.set(0.14 * fade, 0.14 * fade, 0.42 * fade);
-        dummy.rotation.set(0, Math.atan2(sp.vx, sp.vz), 0);
-        dummy.updateMatrix();
-        sparkRef.current.setMatrixAt(i, dummy.matrix);
+        sparkRef.current.instanceMatrix.needsUpdate = true;
+        sparkNeedsFlush.current = stillActive;
       }
-      sparkRef.current.instanceMatrix.needsUpdate = true;
     }
   });
 
@@ -278,7 +299,7 @@ export function RaceParticlesFX({
         args={[undefined, undefined, SMOKE_COUNT]}
         frustumCulled={false}
       >
-        <dodecahedronGeometry args={[0.55, 1]} />
+        <dodecahedronGeometry args={[0.55, 0]} />
         <meshStandardMaterial
           color="#cbd5e1"
           roughness={1}
