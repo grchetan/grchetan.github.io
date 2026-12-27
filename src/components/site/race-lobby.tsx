@@ -98,9 +98,10 @@ export function RaceLobby({
             <button
               type="button"
               onClick={onQuickRace}
-              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-cyan-500 via-sky-500 to-blue-600 px-5 py-3.5 font-mono text-xs font-bold uppercase tracking-[0.16em] text-white shadow-lg shadow-cyan-500/25 transition-all hover:scale-[1.02] hover:shadow-cyan-500/40 active:scale-95"
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-ink px-5 py-3.5 font-mono text-xs font-bold uppercase tracking-[0.14em] text-paper transition hover:opacity-90 active:scale-[0.98]"
             >
-              ⚡ Quick Race (vs AI Rivals)
+              <Flag className="size-4" />
+              Solo Practice (vs AI)
             </button>
           )}
           <button
@@ -217,7 +218,7 @@ export function RaceLobby({
   );
   const isHost = room.hostId === player.id;
   const canStart = players.length >= 1 && isHost && room.phase === "lobby";
-  const withAI = room.settings?.withAI ?? true;
+  const withAI = room.settings?.withAI ?? false;
 
   const pingBadgeColor =
     lobbyPingMs === null
@@ -310,7 +311,7 @@ export function RaceLobby({
             )}
           >
             <Bot className="size-3" />
-            AI Rivals: {withAI ? "ON" : "OFF"}
+            Bots: {withAI ? "ON" : "OFF (PvP Only)"}
           </button>
         </div>
       )}
@@ -362,14 +363,21 @@ export function RaceLobby({
             className="mt-6 grid gap-3"
           >
             {canStart ? (
-              <button
-                type="button"
-                onClick={onStart}
-                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-600 px-5 py-3.5 font-mono text-xs font-bold uppercase tracking-[0.14em] text-white shadow-lg shadow-cyan-500/25 transition hover:opacity-95"
-              >
-                <Users className="size-4" />
-                Start Race ({players.length}P)
-              </button>
+              <div className="grid gap-2">
+                {!withAI && players.length < 2 && (
+                  <p className="text-center font-mono text-[0.62rem] text-amber-500/90">
+                    Share code <b>{room.code}</b> for real PvP — bots are OFF.
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={onStart}
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-ink px-5 py-3.5 font-mono text-xs font-bold uppercase tracking-[0.14em] text-paper transition hover:opacity-90"
+                >
+                  <Users className="size-4" />
+                  Start Race ({players.length} {players.length === 1 ? "Player" : "Players"})
+                </button>
+              </div>
             ) : (
               <div className="rounded-2xl border border-ink/10 bg-paper/50 px-4 py-3 text-center text-sm text-ink-soft">
                 {isHost

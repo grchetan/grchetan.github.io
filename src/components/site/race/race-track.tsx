@@ -868,21 +868,25 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld({
     };
   }, [asphaltPbr, turfTex, cityWindowTex]);
 
-  // Geometries for road, gravel shoulders, white edge markings
+  // Geometries for road, asphalt apron, gravel shoulders, white edge markings, and dark rubber groove
   const geometries = useMemo(() => {
     const road = buildTrackRibbon(-W, W, 0.04, 1);
-    const gravel = buildTrackRibbon(-(W + 2.8), W + 2.8, 0.01, 1);
-    const leftLine = buildTrackRibbon(-(W - 0.15), -(W - 0.75), 0.055, 1);
-    const rightLine = buildTrackRibbon(W - 0.75, W - 0.15, 0.055, 1);
-    return { road, gravel, leftLine, rightLine };
+    const apron = buildTrackRibbon(-(W + 1.8), W + 1.8, 0.025, 1);
+    const gravel = buildTrackRibbon(-(W + 4.4), W + 4.4, 0.008, 1);
+    const leftLine = buildTrackRibbon(-(W - 0.12), -(W - 0.62), 0.055, 1);
+    const rightLine = buildTrackRibbon(W - 0.62, W - 0.12, 0.055, 1);
+    const racingLine = buildTrackRibbon(-3.4, 3.4, 0.046, 1);
+    return { road, apron, gravel, leftLine, rightLine, racingLine };
   }, [W]);
 
   useEffect(() => {
     return () => {
       geometries.road.dispose();
+      geometries.apron.dispose();
       geometries.gravel.dispose();
       geometries.leftLine.dispose();
       geometries.rightLine.dispose();
+      geometries.racingLine.dispose();
     };
   }, [geometries]);
 
@@ -896,6 +900,9 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld({
     const dummy = new THREE.Object3D();
 
     const barrierMats: THREE.Matrix4[] = [];
+    const barrierPostMats: THREE.Matrix4[] = [];
+    const lampPoleMats: THREE.Matrix4[] = [];
+    const lampHeadMats: THREE.Matrix4[] = [];
     const cornerRailMats: THREE.Matrix4[] = [];
     const redKerbMats: THREE.Matrix4[] = [];
     const whiteKerbMats: THREE.Matrix4[] = [];
@@ -909,21 +916,56 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld({
       const midZ = (sp.z + next.z) * 0.5;
       const angle = Math.atan2(next.x - sp.x, next.z - sp.z);
 
-      // Left & Right continuous safety walls at W + 2.4m
+      // Realistic double-rail galvanized Armco barriers with upright steel I-posts
       for (const side of [-1, 1]) {
-        const bx = midX + sp.normalX * side * (W + 2.4);
-        const bz = midZ + sp.normalZ * side * (W + 2.4);
-        dummy.position.set(bx, 0.65, bz);
+        const bx = midX + sp.normalX * side * (W + 2.55);
+        const bz = midZ + sp.normalZ * side * (W + 2.55);
+        // Upper W-beam rail
+        dummy.position.set(bx, 0.92, bz);
         dummy.rotation.set(0, angle, 0);
-        dummy.scale.set(0.55, 1.3, segLen);
+        dummy.scale.set(0.18, 0.34, segLen);
+        dummy.updateMatrix();
+        barrierMats.push(dummy.matrix.clone());
+        // Lower W-beam rail
+        dummy.position.set(bx, 0.44, bz);
+        dummy.scale.set(0.18, 0.28, segLen);
         dummy.updateMatrix();
         barrierMats.push(dummy.matrix.clone());
 
-        if (sp.isCorner || i % 3 === 0) {
-          dummy.position.set(bx, 1.38, bz);
-          dummy.scale.set(0.65, 0.16, segLen);
+        // Steel upright post every segment
+        const px = sp.x + sp.normalX * side * (W + 2.68);
+        const pz = sp.z + sp.normalZ * side * (W + 2.68);
+        dummy.position.set(px, 0.58, pz);
+        dummy.rotation.set(0, sp.headingAngle, 0);
+        dummy.scale.set(0.14, 1.16, 0.14);
+        dummy.updateMatrix();
+        barrierPostMats.push(dummy.matrix.clone());
+
+        if (sp.isCorner && i % 2 === 0) {
+          dummy.position.set(bx, 1.24, bz);
+          dummy.scale.set(0.22, 0.14, segLen * 0.9);
           dummy.updateMatrix();
           cornerRailMats.push(dummy.matrix.clone());
+        }
+
+        // Tall sleek trackside light poles around straights & outer corners
+        if (i % 20 === 0 && (side === 1 || !sp.isCorner)) {
+          const lx = sp.x + sp.normalX * side * (W + 3.6);
+          const lz = sp.z + sp.normalZ * side * (W + 3.6);
+          dummy.position.set(lx, 5.2, lz);
+          dummy.rotation.set(0, sp.headingAngle, 0);
+          dummy.scale.set(0.18, 10.4, 0.18);
+          dummy.updateMatrix();
+          lampPoleMats.push(dummy.matrix.clone());
+
+          dummy.position.set(
+            sp.x + sp.normalX * side * (W + 2.3),
+            10.2,
+            sp.z + sp.normalZ * side * (W + 2.3)
+          );
+          dummy.scale.set(2.4, 0.18, 0.55);
+          dummy.updateMatrix();
+          lampHeadMats.push(dummy.matrix.clone());
         }
       }
 
@@ -1089,6 +1131,9 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld({
 
     return {
       barrierMats,
+      barrierPostMats,
+      lampPoleMats,
+      lampHeadMats,
       cornerRailMats,
       redKerbMats,
       whiteKerbMats,
@@ -1141,7 +1186,12 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld({
 
       {/* Gravel / Runoff Border Belt Under Track */}
       <mesh geometry={geometries.gravel} receiveShadow={preset.shadows}>
-        <meshStandardMaterial color="#585f66" roughness={0.92} />
+        <meshStandardMaterial color="#585f66" roughness={0.94} />
+      </mesh>
+
+      {/* Smooth Asphalt Shoulder Apron */}
+      <mesh geometry={geometries.apron} receiveShadow={preset.shadows}>
+        <meshStandardMaterial color="#343b46" roughness={0.86} metalness={0.08} />
       </mesh>
 
       {/* Wet PBR Asphalt with Specular Rainwater Puddle Reflections */}
@@ -1155,6 +1205,17 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld({
           roughness={asphaltPbr ? 1 : 0.35}
           metalness={0.14}
           envMapIntensity={preset.envMapIntensity * 1.15}
+        />
+      </mesh>
+
+      {/* Subtle Rubberized Center Racing Groove */}
+      <mesh geometry={geometries.racingLine} receiveShadow={preset.shadows}>
+        <meshStandardMaterial
+          color="#131822"
+          transparent
+          opacity={0.28}
+          roughness={0.42}
+          depthWrite={false}
         />
       </mesh>
 
@@ -1175,7 +1236,7 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld({
         <meshStandardMaterial color="#e2e8f0" roughness={0.62} />
       </instancedMesh>
 
-      {/* Instanced Weathered Galvanized Steel Armco Guardrails */}
+      {/* Instanced Weathered Galvanized Steel Armco Double-Beam Guardrails + Upright Posts */}
       <instancedMesh
         ref={applyMatrices(instancedData.barrierMats)}
         args={[undefined, undefined, instancedData.barrierMats.length]}
@@ -1184,11 +1245,32 @@ const StaticCircuitWorld = memo(function StaticCircuitWorld({
       >
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial
-          color="#94a3b8"
-          metalness={0.68}
-          roughness={0.34}
-          envMapIntensity={preset.envMapIntensity * 0.9}
+          color="#a8b3c2"
+          metalness={0.76}
+          roughness={0.3}
+          envMapIntensity={preset.envMapIntensity * 1.0}
         />
+      </instancedMesh>
+      <instancedMesh
+        ref={applyMatrices(instancedData.barrierPostMats)}
+        args={[undefined, undefined, instancedData.barrierPostMats.length]}
+      >
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color="#475569" metalness={0.7} roughness={0.42} />
+      </instancedMesh>
+      <instancedMesh
+        ref={applyMatrices(instancedData.lampPoleMats)}
+        args={[undefined, undefined, instancedData.lampPoleMats.length]}
+      >
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color="#334155" metalness={0.72} roughness={0.4} />
+      </instancedMesh>
+      <instancedMesh
+        ref={applyMatrices(instancedData.lampHeadMats)}
+        args={[undefined, undefined, instancedData.lampHeadMats.length]}
+      >
+        <boxGeometry args={[1, 1, 1]} />
+        <meshBasicMaterial color="#fef3c7" />
       </instancedMesh>
 
       {/* Subtle Warm Amber Corner Reflectors on Guardrails (replaces loud cyan neon strip) */}

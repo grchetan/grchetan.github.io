@@ -1,8 +1,9 @@
 /**
  * Horizon Grand Prix — Vehicle Dynamics & 1,920m International Circuit Math
- * Tuned for crisp, controllable high-speed racing:
- * - Balanced top cruising speed (~180 km/h) and Nitro Overdrive (~223 km/h)
- * - Nitro Boost Tank with 30% minimum recharge cooldown lock (prevents uncontrollable spam)
+ * True 2D velocity + lateral tire grip physics:
+ * - Real momentum vector (vx, vz) separated into forward & lateral velocity
+ * - Progressive rear-grip slip during drift & high-speed cornering (real powerslides!)
+ * - Smooth angular inertia (yawRate), weight transfer & drift-exit boost punch
  * - Speed-sensitive progressive steering stability
  */
 
@@ -12,18 +13,22 @@ export const TRACK_CONFIG = {
   width: 26,
   halfWidth: 13,
   circuitLengthMeters: 1920,
-  maxSpeedForward: 50, // ~180 km/h crisp controllable cruising speed
+  maxSpeedForward: 52, // ~187 km/h crisp controllable cruising speed
   maxSpeedReverse: -18, // ~65 km/h reverse
-  accelForward: 44,
-  brakeRate: 64,
-  reverseAccel: 26,
-  nitroBoostMultiplier: 1.24, // ~223 km/h max boost speed (fast & controllable!)
-  nitroDrainRate: 32, // % per second (~3.1s continuous boost per full tank)
+  accelForward: 38,
+  brakeRate: 62,
+  reverseAccel: 24,
+  nitroBoostMultiplier: 1.24, // ~232 km/h max boost speed
+  nitroDrainRate: 30, // % per second (~3.3s continuous boost per full tank)
   nitroRechargeRate: 9, // % per second passive recharge
   nitroMinThreshold: 30, // Must recharge to 30% after depletion before boosting again
-  driftGainNitroRate: 24, // % per second bonus while drifting
-  normalFriction: 0.991,
-  driftFriction: 0.985,
+  driftGainNitroRate: 26, // % per second bonus while drifting
+  normalFriction: 0.992,
+  driftFriction: 0.989,
+  gripNormal: 9.8, // strong lateral tire grip when driving normally
+  gripDrift: 2.35, // rear slips out smoothly so you can hold real powerslides
+  gripTransition: 8.0, // how quickly tires transition between grip and slide
+  yawInertia: 11.5, // chassis rotation inertia
 };
 
 /** 20 Master Control Waypoints for the 1,920m Horizon Grand Prix Circuit */
@@ -223,6 +228,11 @@ export function getStartingGridPos(slotIndex: number): {
 export interface CarPhysicsState {
   x: number;
   z: number;
+  vx?: number | undefined;
+  vz?: number | undefined;
+  yawRate?: number | undefined;
+  lateralGrip?: number | undefined;
+  lateralG?: number | undefined;
   rotation: number;
   speed: number;
   steerAngle: number;
@@ -410,12 +420,29 @@ export function stepCarPhysics(
   const prevX = current.x;
   const prevZ = current.z;
 
-  let speed = current.speed;
   let rotation = current.rotation;
   let steerAngle = current.steerAngle;
+  let yawRate = current.yawRate ?? 0;
+  let lateralGrip = current.lateralGrip ?? TRACK_CONFIG.gripNormal;
   let nitro = current.nitroPercent;
   let isBoostCooldown = current.isBoostCooldown;
   let driftScore = current.driftScore;
+
+  // Recover true world velocity vector (backward-compatible if caller resets x/z/speed)
+  const prevFwdX = Math.sin(rotation);
+  const prevFwdZ = Math.cos(rotation);
+  const prevRightX = -prevFwdZ;
+  const prevRightZ = prevFwdX;
+
+  let vx =
+    typeof current.vx === "number" ? current.vx : prevFwdX * current.speed;
+  let vz =
+    typeof current.vz === "number" ? current.vz : prevFwdZ * current.speed;
+
+  // Decompose velocity into car-local Forward & Lateral (sideways slide) components
+  let vFwd = vx * prevFwdX + vz * prevFwdZ;
+  let vLat = vx * prevRightX + vz * prevRightZ;
+  const prevSpeedMag = Math.hypot(vx, vz);
 
   // --- NITRO BOOST WITH RECHARGE COOLDOWN LIMIT ---
   let isBoosting = false;
@@ -437,11 +464,44 @@ export function stepCarPhysics(
     }
   }
 
-  // --- DRIFTING & POWERSLIDING ---
-  const isDrifting = Boolean(inputs.drift && Math.abs(speed) > 12);
+  // --- SPEED-SENSITIVE PROGRESSIVE STEERING ---
+  let rawSteer = 0;
+  if (
+    typeof inputs.steerValue === "number" &&
+    Math.abs(inputs.steerValue) > 0.015
+  ) {
+    rawSteer = Math.max(-1, Math.min(1, inputs.steerValue));
+  } else {
+    rawSteer = (inputs.right ? 1 : 0) - (inputs.left ? 1 : 0);
+  }
+
+  const absFwd = Math.abs(vFwd);
+  // Steering feels heavy & stable at top speed, snappy in slow hairpins
+  const highSpeedDamp = 1 - Math.min(0.32, (absFwd / 66) * 0.32);
+  const targetSteerAngle = rawSteer * 0.56 * highSpeedDamp;
+  const steerLerp = Math.abs(rawSteer) > 0.05 ? 11.5 : 15.0; // faster self-centering
+  steerAngle = THREE.MathUtils.lerp(
+    steerAngle,
+    targetSteerAngle,
+    Math.min(1, d * steerLerp)
+  );
+
+  // --- DRIFT INITIATION (Handbrake/Drift button OR aggressive slip angle!) ---
+  const wantsDrift = Boolean(inputs.drift && prevSpeedMag > 11);
+  const naturalSlip = Math.abs(Math.atan2(vLat, Math.max(4, Math.abs(vFwd))));
+  const isDrifting =
+    wantsDrift || (naturalSlip > 0.22 && prevSpeedMag > 16);
+
+  // Mini drift-exit traction boost when straightening out after a real slide
+  const wasHardDrifting = current.isDrifting && Math.abs(current.driftSlipAngle) > 0.16;
+  const exitingDrift = wasHardDrifting && !wantsDrift && Math.abs(rawSteer) < 0.35;
+
   if (isDrifting) {
-    nitro = Math.min(100, nitro + d * TRACK_CONFIG.driftGainNitroRate);
-    driftScore += Math.round(Math.abs(speed) * 6 * d);
+    const slipBonus = Math.min(1.6, 0.75 + naturalSlip * 2.2);
+    nitro = Math.min(100, nitro + d * TRACK_CONFIG.driftGainNitroRate * slipBonus);
+    if (naturalSlip > 0.08) {
+      driftScore += Math.round(prevSpeedMag * slipBonus * 7 * d);
+    }
   }
 
   // --- ACCELERATION / BRAKING / REVERSE ---
@@ -449,74 +509,119 @@ export function stepCarPhysics(
   let isReversing = false;
 
   if (inputs.gas) {
-    const boostMult = isBoosting ? TRACK_CONFIG.nitroBoostMultiplier : 1.0;
-    speed += TRACK_CONFIG.accelForward * boostMult * d;
+    // Low-end torque curve feels punchy off the line, smooth at top end
+    const torqueCurve = 1.18 - Math.min(0.38, (absFwd / TRACK_CONFIG.maxSpeedForward) * 0.38);
+    const boostMult = isBoosting ? TRACK_CONFIG.nitroBoostMultiplier * 1.12 : 1.0;
+    vFwd += TRACK_CONFIG.accelForward * torqueCurve * boostMult * d;
   } else if (isBoosting) {
-    speed +=
-      TRACK_CONFIG.accelForward * TRACK_CONFIG.nitroBoostMultiplier * 1.05 * d;
+    vFwd += TRACK_CONFIG.accelForward * TRACK_CONFIG.nitroBoostMultiplier * 1.08 * d;
+  } else {
+    // Natural engine braking off-throttle
+    vFwd *= Math.pow(0.985, d * 60);
+  }
+
+  if (exitingDrift && vFwd > 14) {
+    vFwd += 2.6; // subtle satisfying snap-boost exiting a clean powerslide
   }
 
   if (inputs.brake) {
-    if (speed > 1.2) {
+    if (vFwd > 1.2) {
       isBraking = true;
-      speed -= TRACK_CONFIG.brakeRate * d;
+      vFwd -= TRACK_CONFIG.brakeRate * d;
     } else {
       isReversing = true;
-      speed -= TRACK_CONFIG.reverseAccel * d;
+      vFwd -= TRACK_CONFIG.reverseAccel * d;
     }
   }
 
-  // Rolling resistance
-  const friction = isDrifting
+  // Longitudinal rolling resistance & slight corner scrub while drifting
+  const longDrag = wantsDrift
     ? TRACK_CONFIG.driftFriction
     : TRACK_CONFIG.normalFriction;
-  speed *= Math.pow(friction, d * 60);
+  vFwd *= Math.pow(longDrag, d * 60);
+
+  // Subtle aero drag above 120 km/h
+  if (absFwd > 33) {
+    const excess = (absFwd - 33) / 30;
+    vFwd -= Math.sign(vFwd) * excess * excess * 4.2 * d;
+  }
 
   // Controllable top speed clamps
   const maxFwd = isBoosting
     ? TRACK_CONFIG.maxSpeedForward * TRACK_CONFIG.nitroBoostMultiplier
     : TRACK_CONFIG.maxSpeedForward;
-  speed = Math.max(TRACK_CONFIG.maxSpeedReverse, Math.min(speed, maxFwd));
+  vFwd = Math.max(TRACK_CONFIG.maxSpeedReverse, Math.min(vFwd, maxFwd));
 
-  // --- SPEED-SENSITIVE PROGRESSIVE STEERING ---
-  let rawSteer = 0;
-  if (
-    typeof inputs.steerValue === "number" &&
-    Math.abs(inputs.steerValue) > 0.02
-  ) {
-    rawSteer = Math.max(-1, Math.min(1, inputs.steerValue));
-  } else {
-    rawSteer = (inputs.right ? 1 : 0) - (inputs.left ? 1 : 0);
+  // --- ANGULAR YAW DYNAMICS (Real Chassis Inertia & Counter-Steer Feel) ---
+  const speedTurnWindow = Math.max(0.0, Math.min(1.0, prevSpeedMag / 8.5));
+  const dirSign = vFwd >= -0.4 ? 1 : -1;
+  const driftYawBoost = wantsDrift ? 1.58 : isDrifting ? 1.22 : 1.0;
+  const brakeTurnIn = isBraking ? 1.18 : 1.0;
+
+  // Target yaw rate responds crisply to steering, with counter-steer stabilization
+  const desiredYawRate =
+    -steerAngle * 3.1 * speedTurnWindow * driftYawBoost * brakeTurnIn * dirSign;
+
+  // Kick rear outward slightly when initiating a handbrake drift into a turn
+  const kickBonus =
+    wantsDrift && Math.abs(rawSteer) > 0.15 ? -rawSteer * 0.65 * speedTurnWindow : 0;
+
+  const yawBlend = wantsDrift ? 8.2 : TRACK_CONFIG.yawInertia;
+  yawRate = THREE.MathUtils.lerp(
+    yawRate,
+    desiredYawRate + kickBonus,
+    Math.min(1, d * yawBlend)
+  );
+  rotation += yawRate * d;
+
+  // --- LATERAL TIRE GRIP (THIS IS WHAT MAKES DRIFTING FEEL REAL!) ---
+  const targetGrip = wantsDrift
+    ? TRACK_CONFIG.gripDrift
+    : Math.abs(rawSteer) > 0.72 && absFwd > 32
+      ? 5.8 // slight natural tail-happy oversteer when throwing it hard at high speed!
+      : TRACK_CONFIG.gripNormal;
+  lateralGrip = THREE.MathUtils.lerp(
+    lateralGrip,
+    targetGrip,
+    Math.min(1, d * TRACK_CONFIG.gripTransition)
+  );
+
+  // Re-project world velocity into NEW rotated chassis frame -> inertia creates REAL slip angle!
+  const newFwdX = Math.sin(rotation);
+  const newFwdZ = Math.cos(rotation);
+  const newRightX = -newFwdZ;
+  const newRightZ = newFwdX;
+
+  // Carry world momentum across the heading change
+  const worldVxCarry = vFwd * prevFwdX + vLat * prevRightX;
+  const worldVzCarry = vFwd * prevFwdZ + vLat * prevRightZ;
+
+  let nextVFwd = worldVxCarry * newFwdX + worldVzCarry * newFwdZ;
+  let nextVLat = worldVxCarry * newRightX + worldVzCarry * newRightZ;
+
+  // Apply tire lateral damping (high = glued, low = gorgeous lingering sideways slide!)
+  nextVLat *= Math.exp(-lateralGrip * d);
+
+  // Clamp extreme sideways spinout so racing stays fun & recoverable
+  const maxLat = Math.max(8, Math.abs(nextVFwd) * 0.85);
+  nextVLat = Math.max(-maxLat, Math.min(maxLat, nextVLat));
+
+  // Add subtle outward weight kick when initiating drift for instant tactile feel
+  if (wantsDrift && Math.abs(rawSteer) > 0.15) {
+    nextVLat -= rawSteer * 5.2 * d;
   }
 
-  // Smoothly reduce max steering sensitivity at top/boost speeds so corners stay controlled
-  const absSpd = Math.abs(speed);
-  const highSpeedDamp = 1 - Math.min(0.28, (absSpd / 65) * 0.28);
-  const targetSteerAngle = rawSteer * 0.52 * highSpeedDamp;
-  steerAngle = THREE.MathUtils.lerp(steerAngle, targetSteerAngle, d * 18);
-
-  const speedFactor = Math.max(0.45, Math.min(1.1, absSpd / 7.5));
-  const brakingTurnBonus = isBraking ? 1.22 : 1.0;
-  const driftBonus = isDrifting ? 1.72 : 1.0;
-  const turnRate =
-    -steerAngle *
-    2.95 *
-    speedFactor *
-    driftBonus *
-    brakingTurnBonus *
-    Math.sign(speed || 1);
-
-  rotation += turnRate * d;
-
-  const driftSlipAngle = isDrifting ? -steerAngle * 0.5 : 0;
-
-  // --- POSITION TRANSLATION ---
-  const forwardAngle = rotation + driftSlipAngle;
-  const vx = Math.sin(forwardAngle) * speed;
-  const vz = Math.cos(forwardAngle) * speed;
+  // Reconstruct final world velocity vector
+  vx = nextVFwd * newFwdX + nextVLat * newRightX;
+  vz = nextVFwd * newFwdZ + nextVLat * newRightZ;
 
   let x = current.x + vx * d;
   let z = current.z + vz * d;
+  let speed = nextVFwd;
+
+  // Real slip angle between car heading and velocity vector (drives smoke, camera & roll!)
+  const realSlipAngle = Math.atan2(nextVLat, Math.max(3.5, Math.abs(nextVFwd)));
+  const lateralG = Math.max(-2.2, Math.min(2.2, (yawRate * nextVFwd) / 14));
 
   // --- TRACK BORDER COLLISION ---
   const borderRes = resolveTrackBorders(
@@ -528,11 +633,19 @@ export function stepCarPhysics(
   );
   x = borderRes.x;
   z = borderRes.z;
-  speed = borderRes.speed;
-  rotation = borderRes.rotation;
   const barrierHit = borderRes.collided;
   const isOnKerb = borderRes.isOnKerb;
   const nearestSampleIdx = borderRes.nearestIdx;
+  if (barrierHit) {
+    speed = borderRes.speed;
+    rotation = borderRes.rotation;
+    // Deflect actual velocity along the barrier smoothly instead of dead-stopping
+    const bFwdX = Math.sin(rotation);
+    const bFwdZ = Math.cos(rotation);
+    vx = bFwdX * speed;
+    vz = bFwdZ * speed;
+    yawRate *= 0.25;
+  }
 
   // --- CHECKPOINT / GATE PASSING ---
   const nextGateIdx = (current.checkpoint + 1) % TOTAL_GATES;
@@ -561,6 +674,7 @@ export function stepCarPhysics(
   }
 
   // --- WRONG WAY DETECTION ---
+  const absSpd = Math.hypot(vx, vz);
   const nearestSample = CIRCUIT_SAMPLES[nearestSampleIdx]!;
   let angleDiff = Math.abs(rotation - nearestSample.headingAngle);
   while (angleDiff > Math.PI) angleDiff = Math.abs(angleDiff - Math.PI * 2);
@@ -580,22 +694,27 @@ export function stepCarPhysics(
   else if (kmh < 84) currentGear = "2";
   else if (kmh < 126) currentGear = "3";
   else if (kmh < 164) currentGear = "4";
-  else if (kmh < 195) currentGear = "5";
+  else if (kmh < 198) currentGear = "5";
   else currentGear = "6";
 
   const nextState: CarPhysicsState = {
     x,
     z,
+    vx,
+    vz,
+    yawRate,
+    lateralGrip,
+    lateralG,
     rotation,
     speed,
     steerAngle,
-    isDrifting,
+    isDrifting: wantsDrift || Math.abs(realSlipAngle) > 0.16 && absSpd > 14,
     isBoosting,
     isBoostCooldown,
     isBraking,
     isReversing,
     isOnKerb,
-    driftSlipAngle,
+    driftSlipAngle: realSlipAngle,
     driftScore,
     nitroPercent: Math.round(nitro),
     currentGear,

@@ -185,7 +185,7 @@ function RacePage() {
     setRoomCode(null);
     setView("room");
     scrollToStage();
-    toast.success("Quick Race started on 1.92km Horizon GP!");
+    toast.success("Solo Practice started on Horizon Circuit!");
   };
 
   const handleJoin = async (code: string) => {
@@ -348,10 +348,10 @@ function RacePage() {
                 type="button"
                 onClick={() => handleQuickRace()}
                 disabled={isCreatingPlayer}
-                className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-cyan-500 via-sky-500 to-blue-600 px-5 py-3.5 font-mono text-xs font-bold uppercase tracking-[0.16em] text-white shadow-lg shadow-cyan-500/25 transition-all hover:scale-[1.02] hover:shadow-cyan-500/40 active:scale-95 disabled:opacity-50"
+                className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-ink px-5 py-3.5 font-mono text-xs font-bold uppercase tracking-[0.14em] text-paper transition hover:opacity-90 active:scale-[0.98] disabled:opacity-50"
               >
-                <Zap className="size-4 animate-bounce" />
-                ⚡ Instant Quick Race (vs AI)
+                <Zap className="size-4" />
+                Solo Practice (vs AI)
               </button>
 
               <div className="my-5 flex items-center gap-3">

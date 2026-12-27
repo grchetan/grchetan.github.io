@@ -60,9 +60,13 @@ export type CameraMode = "chase" | "cockpit" | "bumper" | "top";
 interface CarVisualPose {
   x: number;
   z: number;
+  vx?: number;
+  vz?: number;
   rotation: number;
   speed: number;
   steerAngle: number;
+  lateralG?: number;
+  driftSlipAngle?: number;
   isDrifting: boolean;
   isBoosting: boolean;
   isBraking: boolean;
@@ -70,8 +74,164 @@ interface CarVisualPose {
 }
 
 /* =========================================================================
-   SCULPTED METALLIC CLEARCOAT HYPERCAR 3D MODEL (WITH INTERIOR COCKPIT)
+   SCULPTED GT3 / HYPERCAR 3D MODEL (EXTRUDED AERO BODY & 5-SPOKE WHEELS)
    ========================================================================= */
+
+function createCarBodyGeometries() {
+  // 1) Main sculpted side-profile body extruded across width, rotated so +Z is nose
+  const bodyShape = new THREE.Shape();
+  bodyShape.moveTo(-1.62, -0.14); // rear diffuser bottom
+  bodyShape.lineTo(-1.58, 0.04);
+  bodyShape.quadraticCurveTo(-1.56, 0.25, -1.36, 0.3); // rear deck tail
+  bodyShape.lineTo(-0.52, 0.34); // engine deck
+  bodyShape.quadraticCurveTo(-0.08, 0.34, 0.36, 0.28); // beltline
+  bodyShape.quadraticCurveTo(1.08, 0.24, 1.48, 0.06); // sloping nose hood
+  bodyShape.quadraticCurveTo(1.66, -0.02, 1.66, -0.14); // front splitter lip
+  bodyShape.lineTo(1.22, -0.18);
+  bodyShape.lineTo(-1.26, -0.18);
+  bodyShape.closePath();
+
+  const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, {
+    depth: 1.54,
+    bevelEnabled: true,
+    bevelThickness: 0.14,
+    bevelSize: 0.08,
+    bevelSegments: 4,
+    curveSegments: 16,
+  });
+  bodyGeo.translate(0, 0, -0.77);
+  bodyGeo.rotateY(-Math.PI / 2); // shape +X -> world +Z (forward)
+  bodyGeo.computeVertexNormals();
+
+  // 2) Sweeping teardrop fastback cabin canopy
+  const canopyShape = new THREE.Shape();
+  canopyShape.moveTo(-1.05, 0.24);
+  canopyShape.quadraticCurveTo(-0.55, 0.68, -0.05, 0.72); // smooth fastback slope
+  canopyShape.quadraticCurveTo(0.32, 0.72, 0.62, 0.34); // raked windshield
+  canopyShape.lineTo(0.62, 0.22);
+  canopyShape.lineTo(-1.05, 0.22);
+  canopyShape.closePath();
+
+  const canopyGeo = new THREE.ExtrudeGeometry(canopyShape, {
+    depth: 0.94,
+    bevelEnabled: true,
+    bevelThickness: 0.12,
+    bevelSize: 0.06,
+    bevelSegments: 4,
+    curveSegments: 16,
+  });
+  canopyGeo.translate(0, 0, -0.47);
+  canopyGeo.rotateY(-Math.PI / 2);
+  canopyGeo.computeVertexNormals();
+
+  // 3) Sculpted wheel arch haunch (front/rear curved fender flare)
+  const fenderShape = new THREE.Shape();
+  fenderShape.moveTo(-0.56, -0.12);
+  fenderShape.quadraticCurveTo(-0.5, 0.32, 0.0, 0.35);
+  fenderShape.quadraticCurveTo(0.5, 0.32, 0.56, -0.12);
+  fenderShape.lineTo(0.42, -0.12);
+  fenderShape.absarc(0, -0.08, 0.38, 0, Math.PI, false);
+  fenderShape.closePath();
+
+  const fenderGeo = new THREE.ExtrudeGeometry(fenderShape, {
+    depth: 0.32,
+    bevelEnabled: true,
+    bevelThickness: 0.05,
+    bevelSize: 0.03,
+    bevelSegments: 3,
+    curveSegments: 16,
+  });
+  fenderGeo.translate(0, 0, -0.16);
+  fenderGeo.rotateY(-Math.PI / 2);
+  fenderGeo.computeVertexNormals();
+
+  // 4) Swept GT Airfoil rear wing blade
+  const wingShape = new THREE.Shape();
+  wingShape.moveTo(-0.22, 0.02);
+  wingShape.quadraticCurveTo(0, 0.08, 0.22, 0.04);
+  wingShape.quadraticCurveTo(0, -0.02, -0.22, 0.02);
+  const wingGeo = new THREE.ExtrudeGeometry(wingShape, {
+    depth: 1.88,
+    bevelEnabled: true,
+    bevelThickness: 0.02,
+    bevelSize: 0.015,
+    bevelSegments: 2,
+  });
+  wingGeo.translate(0, 0, -0.94);
+  wingGeo.rotateY(-Math.PI / 2);
+  wingGeo.computeVertexNormals();
+
+  return { bodyGeo, canopyGeo, fenderGeo, wingGeo };
+}
+
+function AlloyWheel({
+  radius,
+  width,
+  side,
+  accentColor,
+}: {
+  radius: number;
+  width: number;
+  side: -1 | 1;
+  accentColor: string;
+}) {
+  const rimR = radius * 0.68;
+  const spokeAngles = [0, 1, 2, 3, 4].map((i) => (i * Math.PI * 2) / 5);
+  return (
+    <group>
+      {/* Tire Tread */}
+      <mesh rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[radius, radius, width, 28]} />
+        <meshStandardMaterial color="#111318" roughness={0.86} metalness={0.05} />
+      </mesh>
+      {/* Rounded Tire Sidewall Shoulder */}
+      <mesh position={[side * (width * 0.44), 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+        <torusGeometry args={[radius * 0.84, radius * 0.14, 10, 28]} />
+        <meshStandardMaterial color="#15181f" roughness={0.8} />
+      </mesh>
+      {/* Recessed Dark Alloy Barrel */}
+      <mesh position={[side * 0.01, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[rimR, rimR, width * 0.96, 20]} />
+        <meshStandardMaterial color="#0b0f17" metalness={0.7} roughness={0.35} />
+      </mesh>
+      {/* Outer Machined Rim Lip */}
+      <mesh position={[side * (width * 0.48), 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+        <torusGeometry args={[rimR * 0.96, 0.018, 8, 28]} />
+        <meshStandardMaterial color="#e2e8f0" metalness={0.95} roughness={0.14} />
+      </mesh>
+      {/* Cross-Drilled Brake Rotor Disc */}
+      <mesh position={[side * (width * 0.14), 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[rimR * 0.72, rimR * 0.72, 0.035, 22]} />
+        <meshStandardMaterial color="#64748b" metalness={0.88} roughness={0.34} />
+      </mesh>
+      {/* Painted Brembo Brake Caliper */}
+      <mesh position={[side * (width * 0.18), rimR * 0.18, -rimR * 0.52]}>
+        <boxGeometry args={[0.07, 0.17, 0.09]} />
+        <meshStandardMaterial color={accentColor} metalness={0.5} roughness={0.28} />
+      </mesh>
+      {/* 5 Split-Twin Metallic Alloy Spokes */}
+      {spokeAngles.map((ang, i) => (
+        <group key={i} rotation={[ang, 0, 0]}>
+          <mesh position={[side * (width * 0.45), rimR * 0.47, 0]}>
+            <boxGeometry args={[0.026, rimR * 0.92, 0.048]} />
+            <meshStandardMaterial color="#cbd5e1" metalness={0.94} roughness={0.16} />
+          </mesh>
+        </group>
+      ))}
+      {/* Center-Lock Hub Nut */}
+      <mesh position={[side * (width * 0.46), 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[rimR * 0.19, rimR * 0.22, 0.05, 12]} />
+        <meshStandardMaterial color="#f59e0b" metalness={0.9} roughness={0.2} />
+      </mesh>
+    </group>
+  );
+}
+
+let sharedCarGeos: ReturnType<typeof createCarBodyGeometries> | null = null;
+function getSharedCarGeos() {
+  if (!sharedCarGeos) sharedCarGeos = createCarBodyGeometries();
+  return sharedCarGeos;
+}
 
 function createGroundShadowTexture(): THREE.CanvasTexture | null {
   if (typeof document === "undefined") return null;
@@ -149,8 +309,9 @@ function HyperRaceCar({
   const nitroCoreRight = useRef<THREE.Mesh>(null);
   const nitroGlow = useRef<THREE.PointLight>(null);
 
+  const carGeos = useMemo(() => getSharedCarGeos(), []);
   const shadowTex = useMemo(() => createGroundShadowTexture(), []);
-  const plateTex = useMemo(() => createPlateTexture("CP 518 GT"), []);
+  const plateTex = useMemo(() => createPlateTexture("HRZN GT3"), []);
   useEffect(() => {
     return () => {
       shadowTex?.dispose();
@@ -189,21 +350,24 @@ function HyperRaceCar({
       carGroup.current.position.set(pose.x, 0.38, pose.z);
       carGroup.current.rotation.y = pose.rotation;
 
-      // Subtle dynamic suspension roll & squat
-      const rollAmount = (pose.steerAngle * pose.speed) / 145;
-      const pitchAmount =
-        (pose.isBraking ? 0.042 : pose.isBoosting ? -0.045 : 0) *
-        (Math.abs(pose.speed) / TRACK_CONFIG.maxSpeedForward);
+      // Real suspension body roll (from lateral G!) + acceleration squat / brake nose-dive
+      const latG = pose.lateralG ?? (pose.steerAngle * pose.speed) / 28;
+      const rollTarget = THREE.MathUtils.clamp(latG * 0.055, -0.1, 0.1);
+      const pitchTarget =
+        (pose.isBraking ? 0.055 : pose.isBoosting ? -0.052 : Math.abs(pose.speed) > 12 ? -0.012 : 0);
       carGroup.current.rotation.z = THREE.MathUtils.lerp(
         carGroup.current.rotation.z,
-        rollAmount,
-        Math.min(1, delta * 12)
+        rollTarget,
+        Math.min(1, delta * 11)
       );
       carGroup.current.rotation.x = THREE.MathUtils.lerp(
         carGroup.current.rotation.x,
-        pitchAmount,
-        Math.min(1, delta * 12)
+        pitchTarget,
+        Math.min(1, delta * 11)
       );
+      // Slight downward squat under kerb vibration or boost
+      const squatY = 0.37 - (pose.isBoosting ? 0.025 : 0) - Math.abs(latG) * 0.008;
+      carGroup.current.position.y = squatY;
     }
 
     // Wheel rotation & front wheel steering
@@ -268,230 +432,172 @@ function HyperRaceCar({
 
       {/* Grounded Ambient Contact Shadow */}
       <mesh position={[0, -0.32, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[2.5, 4.3]} />
+        <planeGeometry args={[2.75, 4.65]} />
         <meshBasicMaterial
           map={shadowTex}
           transparent
-          opacity={0.85}
+          opacity={0.9}
           depthWrite={false}
         />
       </mesh>
 
-      {/* Main Sculpted Lower Tub & Mid-Engine Chassis */}
-      <mesh position={[0, -0.02, 0]} castShadow={castShadow} receiveShadow={castShadow}>
-        <boxGeometry args={[1.46, 0.34, 3.18]} />
+      {/* Sculpted Beveled GT3 Main Fuselage (ExtrudeGeometry) */}
+      <mesh
+        geometry={carGeos.bodyGeo}
+        castShadow={castShadow}
+        receiveShadow={castShadow}
+      >
         <meshPhysicalMaterial
           color={color}
-          metalness={0.82}
-          roughness={0.14}
-          clearcoat={1}
-          clearcoatRoughness={0.06}
-        />
-      </mesh>
-
-      {/* Tapered Sloped Front Hood (visible from Cockpit Cam!) */}
-      <mesh position={[0, 0.14, 1.02]} rotation={[0.14, 0, 0]} castShadow={castShadow}>
-        <boxGeometry args={[1.28, 0.18, 1.15]} />
-        <meshPhysicalMaterial
-          color={color}
-          metalness={0.82}
-          roughness={0.14}
-          clearcoat={1}
-          clearcoatRoughness={0.06}
-        />
-      </mesh>
-
-      {/* Center Carbon Racing Livery Stripe */}
-      <mesh position={[0, 0.235, 1.02]} rotation={[0.14, 0, 0]}>
-        <boxGeometry args={[0.26, 0.015, 1.12]} />
-        <meshStandardMaterial color="#0f172a" metalness={0.6} roughness={0.3} />
-      </mesh>
-
-      {/* Flared Front Left & Right Wheel Arch Fenders */}
-      <mesh position={[-0.76, 0.12, 1.02]} rotation={[0.08, 0, 0]}>
-        <boxGeometry args={[0.34, 0.24, 0.96]} />
-        <meshPhysicalMaterial
-          color={color}
-          metalness={0.78}
+          metalness={0.76}
           roughness={0.18}
           clearcoat={1}
-        />
-      </mesh>
-      <mesh position={[0.76, 0.12, 1.02]} rotation={[0.08, 0, 0]}>
-        <boxGeometry args={[0.34, 0.24, 0.96]} />
-        <meshPhysicalMaterial
-          color={color}
-          metalness={0.78}
-          roughness={0.18}
-          clearcoat={1}
+          clearcoatRoughness={0.05}
         />
       </mesh>
 
-      {/* Flared Rear Left & Right Haunches & Side Air Intakes */}
-      <mesh position={[-0.78, 0.16, -0.92]}>
-        <boxGeometry args={[0.38, 0.32, 1.16]} />
-        <meshPhysicalMaterial
-          color={color}
-          metalness={0.78}
-          roughness={0.18}
-          clearcoat={1}
-        />
-      </mesh>
-      <mesh position={[0.78, 0.16, -0.92]}>
-        <boxGeometry args={[0.38, 0.32, 1.16]} />
-        <meshPhysicalMaterial
-          color={color}
-          metalness={0.78}
-          roughness={0.18}
-          clearcoat={1}
-        />
+      {/* Center Matte-Carbon Hood Duct & Racing Stripe */}
+      <mesh position={[0, 0.275, 0.96]} rotation={[0.145, 0, 0]}>
+        <boxGeometry args={[0.38, 0.02, 1.02]} />
+        <meshStandardMaterial color="#0b1019" metalness={0.5} roughness={0.35} />
       </mesh>
 
-      {/* Carbon Side Intakes & Side Skirts */}
-      <mesh position={[-0.78, 0.04, -0.2]}>
-        <boxGeometry args={[0.16, 0.22, 0.9]} />
-        <meshStandardMaterial color="#090d16" roughness={0.4} metalness={0.6} />
+      {/* Sculpted Widebody Rounded Wheel Arch Fenders (Front + Rear) */}
+      <mesh geometry={carGeos.fenderGeo} position={[-0.79, 0.0, 1.02]} castShadow={castShadow}>
+        <meshPhysicalMaterial color={color} metalness={0.74} roughness={0.2} clearcoat={1} clearcoatRoughness={0.06} />
       </mesh>
-      <mesh position={[0.78, 0.04, -0.2]}>
-        <boxGeometry args={[0.16, 0.22, 0.9]} />
-        <meshStandardMaterial color="#090d16" roughness={0.4} metalness={0.6} />
+      <mesh geometry={carGeos.fenderGeo} position={[0.79, 0.0, 1.02]} castShadow={castShadow}>
+        <meshPhysicalMaterial color={color} metalness={0.74} roughness={0.2} clearcoat={1} clearcoatRoughness={0.06} />
       </mesh>
-      <mesh position={[-0.86, -0.17, 0]}>
-        <boxGeometry args={[0.16, 0.06, 2.2]} />
-        <meshStandardMaterial color="#090d16" roughness={0.4} />
+      <mesh geometry={carGeos.fenderGeo} position={[-0.81, 0.02, -0.96]} scale={[1.08, 1.08, 1.06]} castShadow={castShadow}>
+        <meshPhysicalMaterial color={color} metalness={0.74} roughness={0.2} clearcoat={1} clearcoatRoughness={0.06} />
       </mesh>
-      <mesh position={[0.86, -0.17, 0]}>
-        <boxGeometry args={[0.16, 0.06, 2.2]} />
-        <meshStandardMaterial color="#090d16" roughness={0.4} />
+      <mesh geometry={carGeos.fenderGeo} position={[0.81, 0.02, -0.96]} scale={[1.08, 1.08, 1.06]} castShadow={castShadow}>
+        <meshPhysicalMaterial color={color} metalness={0.74} roughness={0.2} clearcoat={1} clearcoatRoughness={0.06} />
       </mesh>
 
-      {/* Aggressive Carbon Front Splitter + Side Canards */}
-      <mesh position={[0, -0.17, 1.64]}>
-        <boxGeometry args={[1.82, 0.055, 0.38]} />
-        <meshStandardMaterial color="#090d16" metalness={0.7} roughness={0.35} />
+      {/* Carbon Aero Side Skirts & Recessed Side Air Intakes */}
+      <mesh position={[-0.84, -0.17, 0.02]}>
+        <boxGeometry args={[0.2, 0.05, 1.3]} />
+        <meshStandardMaterial color="#090d16" roughness={0.38} metalness={0.65} />
       </mesh>
-      <mesh position={[-0.89, -0.1, 1.62]}>
-        <boxGeometry args={[0.04, 0.16, 0.3]} />
+      <mesh position={[0.84, -0.17, 0.02]}>
+        <boxGeometry args={[0.2, 0.05, 1.3]} />
+        <meshStandardMaterial color="#090d16" roughness={0.38} metalness={0.65} />
+      </mesh>
+      <mesh position={[-0.84, 0.05, -0.25]}>
+        <boxGeometry args={[0.06, 0.24, 0.62]} />
+        <meshStandardMaterial color="#05070c" roughness={0.5} />
+      </mesh>
+      <mesh position={[0.84, 0.05, -0.25]}>
+        <boxGeometry args={[0.06, 0.24, 0.62]} />
+        <meshStandardMaterial color="#05070c" roughness={0.5} />
+      </mesh>
+
+      {/* Sculpted Carbon Front Splitter & Dive Planes */}
+      <mesh position={[0, -0.21, 1.66]}>
+        <boxGeometry args={[1.88, 0.045, 0.34]} />
+        <meshStandardMaterial color="#0a0e17" metalness={0.72} roughness={0.32} />
+      </mesh>
+      <mesh position={[-0.92, -0.13, 1.56]} rotation={[0.08, 0.2, 0]}>
+        <boxGeometry args={[0.04, 0.14, 0.32]} />
         <meshStandardMaterial color={color} metalness={0.8} roughness={0.2} />
       </mesh>
-      <mesh position={[0.89, -0.1, 1.62]}>
-        <boxGeometry args={[0.04, 0.16, 0.3]} />
+      <mesh position={[0.92, -0.13, 1.56]} rotation={[0.08, -0.2, 0]}>
+        <boxGeometry args={[0.04, 0.14, 0.32]} />
         <meshStandardMaterial color={color} metalness={0.8} roughness={0.2} />
       </mesh>
 
-      {/* Rear Engine Louvers & Carbon Diffuser Fins */}
-      <mesh position={[0, 0.22, -0.96]} rotation={[-0.14, 0, 0]}>
-        <boxGeometry args={[1.0, 0.16, 0.95]} />
-        <meshStandardMaterial color="#0f172a" metalness={0.85} roughness={0.22} />
+      {/* Rear Carbon Diffuser + 4 Vertical Aero Fins */}
+      <mesh position={[0, -0.16, -1.66]}>
+        <boxGeometry args={[1.56, 0.14, 0.24]} />
+        <meshStandardMaterial color="#05070c" roughness={0.45} metalness={0.5} />
       </mesh>
-      <mesh position={[0, -0.15, -1.62]}>
-        <boxGeometry args={[1.55, 0.14, 0.24]} />
-        <meshStandardMaterial color="#020617" roughness={0.5} />
+      {[-0.52, -0.18, 0.18, 0.52].map((fx, i) => (
+        <mesh key={i} position={[fx, -0.14, -1.72]}>
+          <boxGeometry args={[0.035, 0.18, 0.26]} />
+          <meshStandardMaterial color="#111827" metalness={0.7} roughness={0.35} />
+        </mesh>
+      ))}
+
+      {/* Darkened Rear Engine Bay Louvers */}
+      <mesh position={[0, 0.31, -0.96]} rotation={[-0.08, 0, 0]}>
+        <boxGeometry args={[0.94, 0.04, 0.78]} />
+        <meshStandardMaterial color="#0f172a" metalness={0.85} roughness={0.25} />
       </mesh>
 
-      {/* ── TRANSPARENT COCKPIT CANOPY & DETAILED INTERIOR ── */}
-      {/* Interior Dashboard Cowl & Glowing Digital Cluster */}
-      <mesh position={[0, 0.24, 0.36]}>
-        <boxGeometry args={[1.04, 0.18, 0.32]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.7} />
-      </mesh>
-      <mesh position={[0, 0.31, 0.21]} rotation={[-0.25, 0, 0]}>
-        <planeGeometry args={[0.42, 0.1]} />
-        <meshBasicMaterial color="#22d3ee" />
+      {/* Sweeping Teardrop Glass Canopy (clearer in Cockpit POV!) */}
+      <mesh geometry={carGeos.canopyGeo} castShadow={castShadow}>
+        <meshPhysicalMaterial
+          color="#0a1624"
+          metalness={0.35}
+          roughness={0.06}
+          clearcoat={1}
+          clearcoatRoughness={0.02}
+          transparent
+          opacity={isCockpitView ? 0.16 : 0.78}
+        />
       </mesh>
 
-      {/* Rotating Interior GT Steering Wheel */}
-      <group ref={interiorWheelRef} position={[0, 0.34, 0.16]}>
+      {/* Interior Dashboard Cowl, Cluster & Rotating GT Wheel (visible in Cockpit) */}
+      <mesh position={[0, 0.27, 0.34]}>
+        <boxGeometry args={[0.96, 0.14, 0.28]} />
+        <meshStandardMaterial color="#0f172a" roughness={0.72} />
+      </mesh>
+      <mesh position={[0, 0.33, 0.2]} rotation={[-0.28, 0, 0]}>
+        <planeGeometry args={[0.36, 0.08]} />
+        <meshBasicMaterial color="#e2e8f0" />
+      </mesh>
+      <group ref={interiorWheelRef} position={[0, 0.36, 0.14]}>
         <mesh rotation={[0.2, 0, 0]}>
-          <torusGeometry args={[0.13, 0.022, 8, 20]} />
+          <torusGeometry args={[0.125, 0.02, 8, 22]} />
           <meshStandardMaterial color="#1e293b" roughness={0.5} />
         </mesh>
-        <mesh position={[0, 0.125, 0]}>
-          <boxGeometry args={[0.03, 0.03, 0.03]} />
+        <mesh position={[0, 0.12, 0]}>
+          <boxGeometry args={[0.025, 0.025, 0.025]} />
           <meshBasicMaterial color="#ef4444" />
         </mesh>
         <mesh>
-          <boxGeometry args={[0.22, 0.035, 0.02]} />
+          <boxGeometry args={[0.21, 0.032, 0.02]} />
           <meshStandardMaterial color="#475569" metalness={0.8} />
         </mesh>
       </group>
 
-      {/* Racing Seat Headrest */}
-      <mesh position={[0, 0.38, -0.45]}>
-        <boxGeometry args={[0.38, 0.42, 0.14]} />
-        <meshStandardMaterial color="#1e293b" roughness={0.8} />
-      </mesh>
-
-      {/* Sleek Cockpit Roof & A-Pillars */}
-      <mesh position={[0, 0.62, -0.22]}>
-        <boxGeometry args={[1.02, 0.07, 0.92]} />
-        <meshPhysicalMaterial
-          color="#090d16"
-          metalness={0.85}
-          roughness={0.12}
-          clearcoat={1}
-        />
-      </mesh>
-      {/* Roof Air Scoop */}
-      <mesh position={[0, 0.68, -0.35]}>
-        <boxGeometry args={[0.28, 0.09, 0.45]} />
-        <meshPhysicalMaterial color={color} metalness={0.8} clearcoat={1} />
-      </mesh>
-      {/* A-Pillars framing Cockpit */}
-      <mesh position={[-0.49, 0.44, 0.34]} rotation={[0.58, 0, 0.1]}>
-        <boxGeometry args={[0.055, 0.46, 0.06]} />
-        <meshStandardMaterial color="#090d16" metalness={0.8} />
-      </mesh>
-      <mesh position={[0.49, 0.44, 0.34]} rotation={[0.58, 0, -0.1]}>
-        <boxGeometry args={[0.055, 0.46, 0.06]} />
-        <meshStandardMaterial color="#090d16" metalness={0.8} />
+      {/* Sculpted Carbon Roof Scoop */}
+      <mesh position={[0, 0.74, -0.26]}>
+        <boxGeometry args={[0.22, 0.07, 0.42]} />
+        <meshPhysicalMaterial color="#0b1019" metalness={0.85} roughness={0.18} clearcoat={1} />
       </mesh>
 
       {/* Aerodynamic Wing Mirrors */}
-      <mesh position={[-0.78, 0.34, 0.32]}>
-        <boxGeometry args={[0.2, 0.08, 0.12]} />
+      <mesh position={[-0.78, 0.37, 0.32]} rotation={[0, 0.2, 0]}>
+        <boxGeometry args={[0.22, 0.06, 0.1]} />
         <meshPhysicalMaterial color={color} metalness={0.8} clearcoat={1} />
       </mesh>
-      <mesh position={[0.78, 0.34, 0.32]}>
-        <boxGeometry args={[0.2, 0.08, 0.12]} />
+      <mesh position={[0.78, 0.37, 0.32]} rotation={[0, -0.2, 0]}>
+        <boxGeometry args={[0.22, 0.06, 0.1]} />
         <meshPhysicalMaterial color={color} metalness={0.8} clearcoat={1} />
       </mesh>
 
-      {/* Tinted Windshield Glass (ultra-clear in Cockpit POV) */}
-      <mesh position={[0, 0.43, 0.35]} rotation={[0.62, 0, 0]}>
-        <planeGeometry args={[0.96, 0.56]} />
-        <meshPhysicalMaterial
-          color="#0ea5e9"
-          roughness={0.05}
-          metalness={0.2}
-          transparent
-          opacity={isCockpitView ? 0.12 : 0.42}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
-
-      {/* Swan-Neck Carbon GT Rear Spoiler */}
-      <group position={[0, 0.62, -1.48]}>
-        <mesh position={[-0.44, -0.2, 0.04]} rotation={[-0.18, 0, 0]}>
-          <boxGeometry args={[0.06, 0.42, 0.14]} />
-          <meshStandardMaterial color="#0f172a" metalness={0.85} />
+      {/* Swan-Neck Airfoil Carbon GT Rear Wing */}
+      <group position={[0, 0.66, -1.48]}>
+        <mesh position={[-0.42, -0.2, 0.04]} rotation={[-0.22, 0, 0]}>
+          <boxGeometry args={[0.045, 0.44, 0.14]} />
+          <meshStandardMaterial color="#0f172a" metalness={0.85} roughness={0.28} />
         </mesh>
-        <mesh position={[0.44, -0.2, 0.04]} rotation={[-0.18, 0, 0]}>
-          <boxGeometry args={[0.06, 0.42, 0.14]} />
-          <meshStandardMaterial color="#0f172a" metalness={0.85} />
+        <mesh position={[0.42, -0.2, 0.04]} rotation={[-0.22, 0, 0]}>
+          <boxGeometry args={[0.045, 0.44, 0.14]} />
+          <meshStandardMaterial color="#0f172a" metalness={0.85} roughness={0.28} />
         </mesh>
-        {/* Main Wing Plane */}
-        <mesh position={[0, 0.03, 0]} rotation={[0.08, 0, 0]}>
-          <boxGeometry args={[1.94, 0.055, 0.38]} />
-          <meshStandardMaterial color="#090d16" metalness={0.8} roughness={0.25} />
+        <mesh geometry={carGeos.wingGeo} rotation={[0.08, 0, 0]} castShadow={castShadow}>
+          <meshStandardMaterial color="#0a0e17" metalness={0.82} roughness={0.22} />
         </mesh>
-        {/* Wing Endplates */}
-        <mesh position={[-0.98, 0.0, 0]}>
-          <boxGeometry args={[0.04, 0.24, 0.44]} />
+        <mesh position={[-0.96, 0.0, 0]}>
+          <boxGeometry args={[0.032, 0.24, 0.46]} />
           <meshPhysicalMaterial color={color} metalness={0.8} clearcoat={1} />
         </mesh>
-        <mesh position={[0.98, 0.0, 0]}>
-          <boxGeometry args={[0.04, 0.24, 0.44]} />
+        <mesh position={[0.96, 0.0, 0]}>
+          <boxGeometry args={[0.032, 0.24, 0.46]} />
           <meshPhysicalMaterial color={color} metalness={0.8} clearcoat={1} />
         </mesh>
       </group>
@@ -585,29 +691,15 @@ function HyperRaceCar({
         </group>
       ))}
 
-      {/* 4 Multi-Spoke Wheels with Glowing Brake Calipers */}
+      {/* 4 Multi-Spoke Hollow Alloy Wheels with Brake Rotors & Calipers */}
       {[
-        { ref: frontLeftWheel, pos: [-0.88, -0.1, 1.02] as const, r: 0.34, rimOffset: -0.025 },
-        { ref: frontRightWheel, pos: [0.88, -0.1, 1.02] as const, r: 0.34, rimOffset: 0.025 },
-        { ref: rearLeftWheel, pos: [-0.9, -0.09, -0.96] as const, r: 0.36, rimOffset: -0.025 },
-        { ref: rearRightWheel, pos: [0.9, -0.09, -0.96] as const, r: 0.36, rimOffset: 0.025 },
+        { ref: frontLeftWheel, pos: [-0.88, -0.09, 1.02] as const, r: 0.34, w: 0.28, side: -1 as const },
+        { ref: frontRightWheel, pos: [0.88, -0.09, 1.02] as const, r: 0.34, w: 0.28, side: 1 as const },
+        { ref: rearLeftWheel, pos: [-0.91, -0.08, -0.96] as const, r: 0.37, w: 0.32, side: -1 as const },
+        { ref: rearRightWheel, pos: [0.91, -0.08, -0.96] as const, r: 0.37, w: 0.32, side: 1 as const },
       ].map((w, idx) => (
         <group key={idx} ref={w.ref} position={[w.pos[0], w.pos[1], w.pos[2]]}>
-          {/* Tire */}
-          <mesh rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[w.r, w.r, 0.28, 22]} />
-            <meshStandardMaterial color="#09090b" roughness={0.85} />
-          </mesh>
-          {/* Metallic Alloy Rim */}
-          <mesh position={[w.rimOffset, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[w.r * 0.64, w.r * 0.64, 0.29, 14]} />
-            <meshStandardMaterial color="#cbd5e1" metalness={0.94} roughness={0.12} />
-          </mesh>
-          {/* Inner Brake Caliper Disc */}
-          <mesh position={[w.rimOffset * 0.5, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[w.r * 0.36, w.r * 0.36, 0.3, 10]} />
-            <meshBasicMaterial color={color} />
-          </mesh>
+          <AlloyWheel radius={w.r} width={w.w} side={w.side} accentColor={color} />
         </group>
       ))}
     </group>
@@ -625,10 +717,15 @@ function CyberCameraRig({
   getTarget: () => {
     x: number;
     z: number;
+    vx: number;
+    vz: number;
     rotation: number;
     speed: number;
     steerAngle: number;
+    lateralG: number;
+    driftSlipAngle: number;
     isBoosting: boolean;
+    isDrifting: boolean;
     isOnKerb: boolean;
   };
   mode: CameraMode;
@@ -640,12 +737,13 @@ function CyberCameraRig({
   const currentLookAt = useRef(
     new THREE.Vector3(START_GRID_POS.x + 14, 1.0, START_GRID_POS.z)
   );
+  const smoothCamAngle = useRef<number | null>(null);
 
   useFrame((_, rawDelta) => {
     const delta = Math.min(0.05, rawDelta);
     const target = getTarget();
-    const speed = Math.abs(target.speed);
-    const speedRatio = speed / TRACK_CONFIG.maxSpeedForward;
+    const speed = Math.hypot(target.vx, target.vz);
+    const speedRatio = Math.min(1.25, speed / TRACK_CONFIG.maxSpeedForward);
 
     const sinR = Math.sin(target.rotation);
     const cosR = Math.cos(target.rotation);
@@ -654,33 +752,47 @@ function CyberCameraRig({
     const desiredLook = new THREE.Vector3(target.x, 0.9, target.z);
 
     if (mode === "chase") {
-      // STRADA-inspired Low-to-Mid Scenic Grand Touring Chase Camera
-      const dist = 6.1 + speedRatio * 1.45 + (target.isBoosting ? 0.85 : 0);
-      const height = 2.18 - speedRatio * 0.14;
-      desiredPos.set(target.x - sinR * dist, height, target.z - cosR * dist);
+      // Velocity-aware Chase Camera: lags behind heading during real drifts so you SEE the rear kicking out!
+      const travelAngle =
+        speed > 6 ? Math.atan2(target.vx, target.vz) : target.rotation;
+      let diff = travelAngle - target.rotation;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const blendAngle = target.rotation + diff * (target.isDrifting ? 0.58 : 0.32);
+
+      if (smoothCamAngle.current === null) {
+        smoothCamAngle.current = blendAngle;
+      } else {
+        let angErr = blendAngle - smoothCamAngle.current;
+        while (angErr > Math.PI) angErr -= Math.PI * 2;
+        while (angErr < -Math.PI) angErr += Math.PI * 2;
+        smoothCamAngle.current += angErr * (1 - Math.exp(-delta * 6.5));
+      }
+
+      const sinC = Math.sin(smoothCamAngle.current);
+      const cosC = Math.cos(smoothCamAngle.current);
+      const dist = 6.2 + speedRatio * 1.55 + (target.isBoosting ? 0.85 : 0);
+      const height = 2.24 - speedRatio * 0.14;
+      // Subtle lateral offset from real lateral G force during hard cornering
+      const gShift = THREE.MathUtils.clamp(target.lateralG * 0.42, -0.75, 0.75);
+      desiredPos.set(
+        target.x - sinC * dist - cosC * gShift,
+        height,
+        target.z - cosC * dist + sinC * gShift
+      );
       desiredLook.set(
-        target.x + sinR * 15,
-        0.98,
-        target.z + cosR * 15
+        target.x + sinR * 12 + target.vx * 0.12,
+        0.95,
+        target.z + cosR * 12 + target.vz * 0.12
       );
     } else if (mode === "cockpit") {
-      // True Driver Interior POV looking over rotating steering wheel & hood
-      desiredPos.set(target.x - sinR * 0.14, 0.88, target.z - cosR * 0.14);
-      desiredLook.set(
-        target.x + sinR * 18,
-        0.74,
-        target.z + cosR * 18
-      );
+      // True Driver Interior POV looking over rotating steering wheel & sculpted hood
+      desiredPos.set(target.x - sinR * 0.14, 0.9, target.z - cosR * 0.14);
+      desiredLook.set(target.x + sinR * 18, 0.74, target.z + cosR * 18);
     } else if (mode === "bumper") {
-      // Hood / Nose Cam
       desiredPos.set(target.x + sinR * 0.85, 0.86, target.z + cosR * 0.85);
-      desiredLook.set(
-        target.x + sinR * 20,
-        0.78,
-        target.z + cosR * 20
-      );
+      desiredLook.set(target.x + sinR * 20, 0.78, target.z + cosR * 20);
     } else {
-      // Top-Down Tactical Cam
       desiredPos.set(target.x, 58, target.z - 0.1);
       desiredLook.set(target.x, 0, target.z);
     }
@@ -689,7 +801,7 @@ function CyberCameraRig({
       currentPos.current.copy(desiredPos);
       currentLookAt.current.copy(desiredLook);
     } else {
-      const lerpRate = 1 - Math.exp(-delta * 13);
+      const lerpRate = 1 - Math.exp(-delta * 11.5);
       currentPos.current.lerp(desiredPos, lerpRate);
       currentLookAt.current.lerp(desiredLook, lerpRate);
     }
@@ -700,7 +812,11 @@ function CyberCameraRig({
     const persCam = camera as THREE.PerspectiveCamera;
     if (persCam.fov !== undefined) {
       const baseFov = mode === "cockpit" ? 72 : 60;
-      const targetFov = target.isBoosting ? baseFov + 10 : baseFov + speedRatio * 6;
+      const targetFov = target.isBoosting
+        ? baseFov + 10
+        : target.isDrifting
+          ? baseFov + 4 + speedRatio * 5
+          : baseFov + speedRatio * 6;
       persCam.fov = THREE.MathUtils.lerp(
         persCam.fov,
         targetFov,
@@ -714,7 +830,7 @@ function CyberCameraRig({
       target.isOnKerb ||
       (speedRatio > 0.88 && mode === "chase")
     ) {
-      const shakeAmt = target.isBoosting ? 0.04 : target.isOnKerb ? 0.035 : 0.014;
+      const shakeAmt = target.isBoosting ? 0.04 : target.isOnKerb ? 0.038 : 0.012;
       camera.position.x += (Math.random() - 0.5) * shakeAmt;
       camera.position.y += (Math.random() - 0.5) * shakeAmt;
     }
@@ -761,11 +877,19 @@ export function RaceGame({
   );
 
   const isMultiplayer = room.code !== "SOLO";
-  const withAI = room.settings?.withAI ?? true;
+  // Never spawn bots by default in Multiplayer rooms — host can opt-in explicitly!
+  const withAI = isMultiplayer
+    ? Boolean(room.settings?.withAI)
+    : (room.settings?.withAI ?? true);
 
   const physicsRef = useRef<CarPhysicsState>({
     x: initialSpawn.x,
     z: initialSpawn.z,
+    vx: 0,
+    vz: 0,
+    yawRate: 0,
+    lateralGrip: TRACK_CONFIG.gripNormal,
+    lateralG: 0,
     rotation: initialSpawn.rotation,
     speed: 0,
     steerAngle: 0,
@@ -826,8 +950,11 @@ export function RaceGame({
   );
   const graphicsPreset = GRAPHICS_PRESETS[graphicsQuality];
   const [isMuted, setIsMuted] = useState(raceAudio.isMuted);
-  const [autoDrive, setAutoDrive] = useState(true);
+  // Default autoDrive OFF so GAS/Accelerator, Brake, Drift & Nitro pedals are ALL clearly visible on mobile!
+  const [autoDrive, setAutoDrive] = useState(false);
   const [isLandscape, setIsLandscape] = useState(false);
+  const [showRotatePrompt, setShowRotatePrompt] = useState(false);
+  const [isPortraitMobile, setIsPortraitMobile] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   const [activeKeys, setActiveKeys] = useState({
@@ -920,8 +1047,70 @@ export function RaceGame({
       navigator.maxTouchPoints > 0;
     if (isMobile) {
       setControlsMode("touch");
+      const checkOrient = () => {
+        const portrait = window.innerHeight > window.innerWidth;
+        setIsPortraitMobile(portrait);
+      };
+      checkOrient();
+      // Show pre-race Landscape Auto-Rotate & Permission prompt immediately if opening in portrait
+      if (window.innerHeight > window.innerWidth) {
+        setShowRotatePrompt(true);
+      }
+      window.addEventListener("resize", checkOrient);
+      window.addEventListener("orientationchange", checkOrient);
+      return () => {
+        window.removeEventListener("resize", checkOrient);
+        window.removeEventListener("orientationchange", checkOrient);
+      };
     }
+    return undefined;
   }, []);
+
+  const handleEnableLandscapeAndStart = useCallback(async () => {
+    setShowRotatePrompt(false);
+    setIsLandscape(true);
+    startTimeRef.current = Date.now();
+    lapStartRef.current = Date.now();
+    raceAudio.resume();
+    try {
+      await document.documentElement.requestFullscreen?.();
+      if (window.screen?.orientation && "lock" in window.screen.orientation) {
+        await (
+          window.screen.orientation as unknown as {
+            lock: (o: string) => Promise<void>;
+          }
+        )
+          .lock("landscape")
+          .catch(() => {});
+      }
+    } catch {
+      // iOS Safari may not support orientation.lock; CSS fullscreen landscape still engages
+    }
+    // Optional iOS gyroscope permission request right inside the user gesture
+    if (
+      mobileControlType === "tilt" &&
+      typeof DeviceOrientationEvent !== "undefined" &&
+      typeof (
+        DeviceOrientationEvent as unknown as {
+          requestPermission?: () => Promise<string>;
+        }
+      ).requestPermission === "function"
+    ) {
+      try {
+        const res = await (
+          DeviceOrientationEvent as unknown as {
+            requestPermission: () => Promise<string>;
+          }
+        ).requestPermission();
+        if (res !== "granted") {
+          setMobileControlType("pad");
+          localStorage.setItem("race_mobile_steer", "pad");
+        }
+      } catch {
+        // ignore if unsupported
+      }
+    }
+  }, [mobileControlType]);
 
   const handleCycleMobileControl = useCallback(async () => {
     const nextOrder: MobileControlType[] = ["pad", "wheel", "tilt"];
@@ -1049,9 +1238,15 @@ export function RaceGame({
       ...cur,
       x: sp.x,
       z: sp.z,
+      vx: 0,
+      vz: 0,
+      yawRate: 0,
+      lateralGrip: TRACK_CONFIG.gripNormal,
+      lateralG: 0,
       rotation: sp.headingAngle,
       speed: 0,
       steerAngle: 0,
+      driftSlipAngle: 0,
       isDrifting: false,
       isBoosting: false,
       isBraking: false,
@@ -1139,6 +1334,7 @@ export function RaceGame({
   const onPhysicsStep = useCallback(
     (delta: number) => {
       if (finishedRef.current) return;
+      if (showRotatePrompt && isPortraitMobile) return;
 
       const current = physicsRef.current;
       const rawInputs = inputsRef.current;
@@ -1331,6 +1527,8 @@ export function RaceGame({
       autoDrive,
       controlsMode,
       withAI,
+      showRotatePrompt,
+      isPortraitMobile,
       onFinish,
       room.settings?.laps,
       showBanner,
@@ -1342,9 +1540,13 @@ export function RaceGame({
     return {
       x: s.x,
       z: s.z,
+      vx: s.vx ?? 0,
+      vz: s.vz ?? 0,
       rotation: s.rotation,
       speed: s.speed,
       steerAngle: s.steerAngle,
+      lateralG: s.lateralG ?? 0,
+      driftSlipAngle: s.driftSlipAngle,
       isDrifting: s.isDrifting,
       isBoosting: s.isBoosting,
       isBraking: s.isBraking,
@@ -1357,10 +1559,15 @@ export function RaceGame({
     return {
       x: s.x,
       z: s.z,
+      vx: s.vx ?? Math.sin(s.rotation) * s.speed,
+      vz: s.vz ?? Math.cos(s.rotation) * s.speed,
       rotation: s.rotation,
       speed: s.speed,
       steerAngle: s.steerAngle,
+      lateralG: s.lateralG ?? 0,
+      driftSlipAngle: s.driftSlipAngle,
       isBoosting: s.isBoosting,
+      isDrifting: s.isDrifting,
       isOnKerb: s.isOnKerb,
     };
   }, []);
@@ -1611,6 +1818,56 @@ export function RaceGame({
           inputsRef.current.nitro = v;
         }}
       />
+
+      {/* Pre-Race Mobile Landscape Auto-Rotate & Permission Prompt */}
+      {showRotatePrompt && isPortraitMobile && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/88 p-5 backdrop-blur-md">
+          <div className="w-full max-w-xs rounded-2xl border border-white/15 bg-[#0f1623] p-6 text-center shadow-2xl">
+            <div className="mx-auto flex size-12 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-white">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="size-6"
+              >
+                <rect x="4" y="6" width="16" height="10" rx="2" />
+                <path d="M9 20h6" />
+                <path d="m16 2 3 3-3 3" />
+              </svg>
+            </div>
+            <h3 className="mt-4 font-display text-lg font-bold text-white">
+              Rotate for Best Drive
+            </h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+              Switch to landscape fullscreen for wider track view and ergonomic
+              steering, gas, brake & drift controls.
+            </p>
+            <div className="mt-5 grid gap-2">
+              <button
+                type="button"
+                onClick={() => void handleEnableLandscapeAndStart()}
+                className="w-full rounded-xl bg-white px-4 py-3 font-mono text-xs font-bold uppercase tracking-wider text-slate-950 transition active:scale-95"
+              >
+                Rotate & Play Fullscreen
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  startTimeRef.current = Date.now();
+                  lapStartRef.current = Date.now();
+                  setShowRotatePrompt(false);
+                }}
+                className="w-full rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 font-mono text-[0.68rem] font-semibold uppercase tracking-wider text-slate-300 transition active:scale-95"
+              >
+                Continue in Portrait
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 

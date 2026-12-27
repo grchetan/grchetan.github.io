@@ -141,7 +141,7 @@ export function sanitizeRoom(raw: RaceRoom | null | undefined): RaceRoom | null 
     settings: {
       laps: raw.settings?.laps ?? 3,
       maxPlayers: raw.settings?.maxPlayers ?? 6,
-      withAI: raw.settings?.withAI ?? true,
+      withAI: raw.settings?.withAI ?? false,
     },
     players,
   };
@@ -223,7 +223,7 @@ export function setRacePlayer(player: Player) {
 
 export async function createRaceRoom(
   player: Player,
-  settings: RoomSettings = { laps: 3, maxPlayers: 6, withAI: true }
+  settings: RoomSettings = { laps: 3, maxPlayers: 6, withAI: false }
 ): Promise<RaceRoom> {
   const code = randomRoomCode();
   const spawn = getStartingGridPos(0);
