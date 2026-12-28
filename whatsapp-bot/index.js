@@ -857,21 +857,54 @@ function isSelfChatJid(jid, msg, sock) {
 
 function startStreakScheduler() {
   let streakTickBusy = false;
+  let lastSkipReason = "";
+  const logSkip = (reason) => {
+    if (reason !== lastSkipReason) {
+      lastSkipReason = reason;
+      console.log(`[Streak] Scheduler status: ${reason}`);
+    }
+  };
+
   const tick = async () => {
     if (streakTickBusy) return;
     streakTickBusy = true;
     try {
-      if (!botConfig.streakEnabled || connectionState !== "connected" || !activeSock) return;
+      if (!botConfig.streakEnabled) {
+        logSkip("disabled (streakEnabled=false)");
+        return;
+      }
+      if (connectionState !== "connected" || !activeSock) {
+        logSkip(`waiting for WhatsApp connection (state=${connectionState})`);
+        return;
+      }
       syncStreakDay();
-      if (streakState.done) return;
+      if (streakState.done) {
+        logSkip(`already locked for ${streakState.dayKey} (${streakState.doneReason || "done"})`);
+        return;
+      }
 
       const { dayKey, startUtcMs, istHour } = getStreakDayWindow();
       const hours = cleanHoursList(botConfig.streakHours);
-      if (!hours.includes(istHour)) return;
-      if (streakState.sentHours.includes(istHour)) return;
+      // Map hours onto the 4:00 AM -> 3:59 AM streak day timeline (so 12 AM..3 AM come AFTER 11 PM!)
+      const dayOrder = (h) => (h < 4 ? h + 24 : h);
+      const nowOrder = dayOrder(istHour);
+      // Catch-up logic: trigger if current IST time >= any scheduled hour not yet sent today!
+      const dueHours = hours
+        .filter((h) => dayOrder(h) <= nowOrder && !streakState.sentHours.includes(h))
+        .sort((a, b) => dayOrder(a) - dayOrder(b));
+      if (dueHours.length === 0) {
+        logSkip(`active for ${dayKey} — waiting next hour (now=${istHour} IST, schedule=[${hours.join(",")}], sent=[${streakState.sentHours.join(",")}])`);
+        return;
+      }
+      // Never spam multiple missed hours at once — send 1 reminder for the latest due hour and mark all earlier due hours handled
+      const triggerHour = dueHours[dueHours.length - 1];
 
       const selfJid = getOwnSelfJid(activeSock);
-      if (!selfJid) return;
+      if (!selfJid) {
+        logSkip("missing own self JID");
+        return;
+      }
+      lastSkipReason = "";
 
       const [lcDone, ghDone] = await Promise.all([
         checkLeetCodeDoneToday(botConfig.leetcodeUser, startUtcMs),
@@ -884,7 +917,7 @@ function startStreakScheduler() {
           dayKey,
           done: true,
           doneReason: "auto (LeetCode + GitHub)",
-          sentHours: Array.from(new Set([...streakState.sentHours, istHour])),
+          sentHours: Array.from(new Set([...streakState.sentHours, ...dueHours])),
         });
         console.log(`[Streak] Both LeetCode & GitHub done for ${dayKey} — auto-locked!`);
         return;
@@ -906,8 +939,9 @@ function startStreakScheduler() {
             ? "Action: Solve 1 LeetCode problem, then reply *done*."
             : "Action: Finish pending tasks, then reply *done*.";
 
+      const isCatchUp = triggerHour !== istHour;
       const text = formatStreakCard({
-        title: `🔥 *Streak Reminder · ${formatHourLabel(istHour)} IST*`,
+        title: `🔥 *Streak Reminder · ${formatHourLabel(triggerHour)} IST${isCatchUp ? " (catch-up)" : ""}*`,
         subtitle: `Streak Day: ${formatDayKeyLabel(dayKey)}`,
         lcDone,
         ghDone,
@@ -925,9 +959,11 @@ function startStreakScheduler() {
       saveStreakState({
         ...streakState,
         dayKey,
-        sentHours: Array.from(new Set([...streakState.sentHours, istHour])),
+        sentHours: Array.from(new Set([...streakState.sentHours, ...dueHours])),
       });
-      console.log(`[Streak] Sent ${formatHourLabel(istHour)} check (LC=${lcDone}, GH=${ghDone})`);
+      console.log(
+        `[Streak] Sent ${formatHourLabel(triggerHour)} check${isCatchUp ? " (catch-up)" : ""} (LC=${lcDone}, GH=${ghDone})`
+      );
     } catch (err) {
       console.warn("[Streak] check error (will retry next min):", err?.message || err);
     } finally {
@@ -937,7 +973,7 @@ function startStreakScheduler() {
 
   setTimeout(() => void tick(), 10 * 1000);
   setInterval(() => void tick(), 60 * 1000);
-  console.log("[Streak] Guardian active — checks IST schedule every 60s (0 AI credits).");
+  console.log("[Streak] Guardian active — checks IST schedule every 60s with catch-up (0 AI credits).");
 }
 
 function saveBotConfig(next) {
