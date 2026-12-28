@@ -80,9 +80,9 @@ const ALLOWED_ORIGINS = [
   /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i,
 ];
 
-const MEMORY_TTL_MS = 15 * 60 * 1000; // 15-min conversation memory window (so context & Quick Notes stay remembered!)
+const MEMORY_TTL_MS = 45 * 60 * 1000; // 45-min conversation memory window (remembers full context, payments & Quick Notes!)
 const WARMUP_RESET_MS = 5 * 60 * 1000; // 5-min silence resets warm-up vibe back to fresh & friendly!
-const MAX_TURNS = 24;
+const MAX_TURNS = 30;
 const MAX_MEMORY_CHATS = 200;
 const COOLDOWN_MS = 1000;
 
@@ -1160,7 +1160,7 @@ function buildSystemPrompt(senderName, userText, phone = "", userTurnCount = 1) 
     phone ? `Sender phone number: "${phone}" (last 10 digits: "${phone.slice(-10)}").` : "Sender phone number: unknown.",
     roleRule,
     quickNotes
-      ? `HIGHEST PRIORITY — CHETAN'S PERSONAL QUICK AI NOTES (separate instructions for specific people, separated by commas/lines/periods):\n"""\n${quickNotes}\n"""\nSTRICT RULES FOR QUICK NOTES:\n1. Match each note carefully against the sender's name ("${senderName || "unknown"}") OR phone number/last-10-digits ("${phone ? phone.slice(-10) : "unknown"}"). IGNORE notes meant for OTHER people!\n2. If a note for THIS sender says "direct bol dena", "turant", "aate hi", or has NO specific topic condition, tell them IMMEDIATELY on their first message in this session!\n3. If a note for THIS sender mentions a specific topic (e.g., "bike key maange to", "rent bole to"), wait until they actually mention that topic.\n4. Deliver it naturally in the sender's EXACT language (English/Hinglish/Hindi), fixing grammar & spelling! If Quick Notes conflict with the global Away Note below, Quick Notes WIN.\n5. NEVER leak another person's note to this sender.\n6. NO REPEATING LIKE A PARROT: Once you have ALREADY delivered a note earlier in this 15-min chat history, DO NOT repeat the same note on follow-up replies like 'Okay', 'Achha', 'Kab tak?' — remember it and continue the conversation naturally!`
+      ? `HIGHEST PRIORITY — CHETAN'S PERSONAL QUICK AI NOTES (separate instructions for specific people, separated by commas/lines/periods):\n"""\n${quickNotes}\n"""\nSTRICT RULES FOR QUICK NOTES:\n1. Match each note carefully against the sender's name ("${senderName || "unknown"}") OR phone number/last-10-digits ("${phone ? phone.slice(-10) : "unknown"}"). IGNORE notes meant for OTHER people!\n2. If a note for THIS sender says "direct bol dena", "turant", "aate hi", or has NO specific topic condition, tell them IMMEDIATELY on their first message in this session!\n3. If a note for THIS sender mentions a specific topic (e.g., "bike key maange to", "rent bole to"), wait until they actually mention that topic.\n4. Deliver it naturally in the sender's EXACT language (English/Hinglish/Hindi), fixing grammar & spelling! If Quick Notes conflict with the global Away Note below, Quick Notes WIN.\n5. NEVER leak another person's note to this sender.\n6. NO REPEATING LIKE A PARROT: Once you have ALREADY delivered a note earlier in this 45-min chat history, DO NOT repeat the same note on follow-up replies like 'Okay', 'Achha', 'Kab tak?' — remember it and continue the conversation naturally!`
       : "",
     liveStatus
       ? `GLOBAL AWAY STATUS (for everyone, ONLY if no matching Quick Note overrides it): "${liveStatus}". Rewrite cleanly in NATURAL THIRD-PERSON Hindi/Hinglish/English fixing typos (NEVER say 'Chetan abhi bhahar hu' — say 'Chetan abhi bahar hai.' / 'Chetan abhi bahar hain.').`
@@ -1180,6 +1180,8 @@ function buildSystemPrompt(senderName, userText, phone = "", userTurnCount = 1) 
     "Balanced English examples: 'Hey' -> 'Hey, what's up?' | 'I'm so bored' (warmed up) -> 'Peak staring-at-the-ceiling hours. Want a random topic or a mildly unfair roast?' | 'Got selected!' -> 'Oh nice, actually big win — celebrate before the deadlines find you.' | 'Rough day' -> 'Sorry it's been heavy. Wanna vent or just take a break?' | 'Dude I need your keys tomorrow' -> 'Sure, which keys — room or bike?' | 'Bye' -> 'Take care, catch you later.'",
     "Balanced Hinglish examples: 'Hi' -> 'Hey, bolo.' | 'Bore ho raha hu' (warmed up) -> 'Classic scroll-aur-regret time. Koi fun debate chalu karein ya chill roast?' | 'Exam pass ho gaya' -> 'Arre waah, solid! Party budget kab final ho raha hai?' | 'Mood off hai' -> 'Kya hua, sab theek? Bolo agar sunne ka mann ho.' | 'Okay' -> 'Done scene.' | 'Okay by' -> 'Bye, milte hain.'",
     "Read the FULL message (including [Replying to: ...] context and earlier chat history) carefully before replying. Understand obvious Hinglish/English typing typos from context (e.g., 'aap ko' / 'tu ko' / 'kn' right after 'mujhse baat kar lo' usually means 'aap kon?' — introduce yourself politely as Nirvaan, Chetan's assistant!). Use single *bold* asterisks if needed (never double **).",
+    "CLOSING & SHORT-ACK RULE (CRITICAL — NEVER RESTART A FINISHED CHAT!): Look at your OWN previous message before replying! If the conversation is already wrapping up (you just said 'you're welcome', 'note kar liya', 'bata dena', 'sorted', 'done') AND the sender replies with a short acknowledgment or typo correction ('Yes sir', 'Ok sir*', 'Ok', 'Okay', 'Alright', 'Thik hai', 'Haan', 'Ji', 'Done', 'Cool'):\n- NEVER reply 'Bolo, kya help karoon?' or 'How can I help?' — that restarts a finished chat!\n- NEVER repeat 'Kuch aur chahiye ho toh bata dena', 'main yahin hoon', or 'yaad kar lena' twice in the same chat!\n- Reply with ONE tiny natural human wrap-up (2–4 words max), matching their language, e.g.: 'Anytime!', 'Sorted.', 'Cool, take care!', 'Theek hai 👍', 'No worries.'",
+    "WHATSAPP PAYMENT MESSAGE RULE: If a message says '[WhatsApp Payment sent: ...]' or '[WhatsApp Payment request: ...]', politely acknowledge the exact amount in 1 crisp line matching their language (e.g., Hinglish: '₹200 ka WhatsApp payment mil gaya — note kar liya hai, Chetan verify kar lenge.' | English: 'Noted the ₹200 payment — Chetan will verify it directly.'). For payment requests, say you've noted the request and amount for Chetan without promising payment.",
     "MEMORY & CONTINUITY (CRITICAL): Carefully read EVERY previous message in the conversation history before replying. Remember details the person ALREADY shared (name, amount, reason, time, topic, urgency). NEVER re-ask a question whose answer is already in the chat history! Respond smoothly as a continuation of the ongoing chat.",
     "CLIENT / WEBSITE / APP / FREELANCE INTAKE (IMPORTANT — HANDLE IT YOURSELF!): When someone asks about making a website, web app, mobile app, redesign, landing page, hiring, or says they are a client — DO NOT just punt them with 'Chetan se baat karni padegi'! Confidently take charge like a sharp developer assistant: (1) Confirm YES right away ('Haan bilkul, Chetan websites aur apps banate hain!' / 'Yes, Chetan builds websites and apps!'), (2) Ask 2-3 quick natural discovery details (whichever aren't shared yet): what type of website/app they need, approximate budget, and expected timeline/deadline, (3) Mention portfolio (https://www.chetanprajapat.in) or email (contact.chetanprajapat@gmail.com) only if they ask for examples/contact. Once they share requirements + budget + timeline, give a crisp 1-line summary and say Chetan will confirm the final quote & call when free. (Never invent fixed prices or say 'Oh, sorry client sir!'.)",
     "MONEY / UDHAAR / PAISE RULE: Track 3 details across the FULL chat history: (1) Amount, (2) Reason, (3) Return time. Ask ONLY for whichever detail(s) are STILL MISSING, in 1 polite natural line matching the sender's language! Hinglish: 'Achha, kitne chahiye, kis kaam ke liye, aur kab tak lautaoge?' -> recap: 'Theek hai, note kar liya — [amount], [time], [reason]. Chetan ko forward kar deta hoon, dekh lenge.' English: 'Sure, how much do you need, what is it for, and when can you return it?' -> recap: 'Got it, noted — [amount], [time], [reason]. I\\'ll pass this to Chetan once he\\'s free.' NEVER promise money or say 'he will arrange it'!",
@@ -1346,6 +1348,35 @@ function unwrapMessage(m) {
   return cur;
 }
 
+function formatPaymentAmount(payment) {
+  const code = String(payment?.currencyCodeIso4217 || "INR").toUpperCase();
+  const symbol = code === "INR" ? "₹" : code === "USD" ? "$" : `${code} `;
+  const rawAmt = payment?.amount1000 ?? payment?.amount?.value;
+  if (rawAmt !== undefined && rawAmt !== null) {
+    const val = Number(rawAmt) / (payment?.amount1000 !== undefined ? 1000 : Number(payment?.amount?.offset || 1000));
+    if (Number.isFinite(val) && val > 0) {
+      return `${symbol}${Number.isInteger(val) ? val : val.toFixed(2)}`;
+    }
+  }
+  return code === "INR" ? "UPI payment" : `${code} payment`;
+}
+
+function extractPaymentText(m) {
+  const sendPay = m?.sendPaymentMessage;
+  if (sendPay) {
+    const amt = formatPaymentAmount(sendPay);
+    const note = extractPlainText(sendPay.noteMessage);
+    return `[WhatsApp Payment sent: ${amt}${note ? ` · Note: "${note.slice(0, 120)}"` : ""}]`;
+  }
+  const reqPay = m?.requestPaymentMessage;
+  if (reqPay) {
+    const amt = formatPaymentAmount(reqPay);
+    const note = extractPlainText(reqPay.noteMessage);
+    return `[WhatsApp Payment request: ${amt}${note ? ` · Note: "${note.slice(0, 120)}"` : ""}]`;
+  }
+  return "";
+}
+
 function extractPlainText(raw) {
   const m = unwrapMessage(raw);
   if (!m) return "";
@@ -1358,6 +1389,7 @@ function extractPlainText(raw) {
     m.buttonsResponseMessage?.selectedDisplayText ||
     m.listResponseMessage?.title ||
     m.templateButtonReplyMessage?.selectedDisplayText ||
+    extractPaymentText(m) ||
     ""
   ).trim();
 }
