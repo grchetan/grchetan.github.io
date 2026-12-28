@@ -482,16 +482,19 @@ function getIstMidnightWindow(nowMs = Date.now()) {
 
 function loadStreakState() {
   const { dayKey } = getStreakDayWindow();
-  const fallback = { dayKey, done: false, doneReason: "", sentHours: [] };
+  const fallback = { dayKey, done: false, doneReason: "", sentHours: [], selfChatJid: "" };
   try {
     if (!fs.existsSync(STREAK_FILE)) return fallback;
     const raw = JSON.parse(fs.readFileSync(STREAK_FILE, "utf8"));
-    if (!raw || raw.dayKey !== dayKey) return fallback;
+    const savedSelfJid =
+      raw && typeof raw.selfChatJid === "string" ? raw.selfChatJid.trim() : "";
+    if (!raw || raw.dayKey !== dayKey) return { ...fallback, selfChatJid: savedSelfJid };
     return {
       dayKey,
       done: Boolean(raw.done),
       doneReason: typeof raw.doneReason === "string" ? raw.doneReason : "",
       sentHours: Array.isArray(raw.sentHours) ? raw.sentHours : [],
+      selfChatJid: savedSelfJid,
     };
   } catch {
     return fallback;
@@ -514,7 +517,13 @@ function saveStreakState(next) {
 function syncStreakDay() {
   const { dayKey } = getStreakDayWindow();
   if (streakState.dayKey !== dayKey) {
-    saveStreakState({ dayKey, done: false, doneReason: "", sentHours: [] });
+    saveStreakState({
+      dayKey,
+      done: false,
+      doneReason: "",
+      sentHours: [],
+      selfChatJid: streakState.selfChatJid || "",
+    });
   }
 }
 
@@ -835,6 +844,40 @@ function getOwnSelfLid(sock) {
   return raw.split("@")[0].split(":")[0].replace(/\D/g, "");
 }
 
+function getOwnSelfLidJid(sock) {
+  const lid = getOwnSelfLid(sock);
+  return lid ? `${lid}@lid` : "";
+}
+
+async function sendStreakMessageToSelf(sock, text) {
+  const candidates = Array.from(
+    new Set(
+      [
+        streakState.selfChatJid,
+        getOwnSelfLidJid(sock),
+        getOwnSelfJid(sock),
+      ].filter(Boolean)
+    )
+  );
+  let lastErr = null;
+  for (const targetJid of candidates) {
+    try {
+      const sent = await sock.sendMessage(targetJid, { text });
+      rememberStreakMsgId(sent?.key?.id);
+      if (streakState.selfChatJid !== targetJid) {
+        saveStreakState({ ...streakState, selfChatJid: targetJid });
+      }
+      return { sent, targetJid };
+    } catch (err) {
+      lastErr = err;
+      console.warn(
+        `[Streak] sendMessage failed on ${targetJid}: ${err?.message || err}`
+      );
+    }
+  }
+  throw lastErr || new Error("No valid self-chat JID available");
+}
+
 function isSelfChatJid(jid, msg, sock) {
   const ownJid = getOwnSelfJid(sock);
   const ownDigits = ownJid ? ownJid.split("@")[0] : "";
@@ -899,8 +942,12 @@ function startStreakScheduler() {
       // Never spam multiple missed hours at once — send 1 reminder for the latest due hour and mark all earlier due hours handled
       const triggerHour = dueHours[dueHours.length - 1];
 
-      const selfJid = getOwnSelfJid(activeSock);
-      if (!selfJid) {
+      const selfCandidates = [
+        streakState.selfChatJid,
+        getOwnSelfLidJid(activeSock),
+        getOwnSelfJid(activeSock),
+      ].filter(Boolean);
+      if (selfCandidates.length === 0) {
         logSkip("missing own self JID");
         return;
       }
@@ -914,6 +961,7 @@ function startStreakScheduler() {
       // If BOTH are confirmed done today, silently lock the day and send ZERO reminder!
       if (lcDone === true && ghDone === true) {
         saveStreakState({
+          ...streakState,
           dayKey,
           done: true,
           doneReason: "auto (LeetCode + GitHub)",
@@ -953,27 +1001,26 @@ function startStreakScheduler() {
         ],
       });
 
-      const sent = await activeSock.sendMessage(selfJid, { text });
-      rememberStreakMsgId(sent?.key?.id);
-      // Save sentHours ONLY after sendMessage succeeds so network blips auto-retry next minute!
+      const { targetJid } = await sendStreakMessageToSelf(activeSock, text);
+      // Save sentHours ONLY after sendMessage succeeds so network blips auto-retry next tick!
       saveStreakState({
         ...streakState,
         dayKey,
         sentHours: Array.from(new Set([...streakState.sentHours, ...dueHours])),
       });
       console.log(
-        `[Streak] Sent ${formatHourLabel(triggerHour)} check${isCatchUp ? " (catch-up)" : ""} (LC=${lcDone}, GH=${ghDone})`
+        `[Streak] Sent ${formatHourLabel(triggerHour)} check${isCatchUp ? " (catch-up)" : ""} via ${targetJid} (LC=${lcDone}, GH=${ghDone})`
       );
     } catch (err) {
-      console.warn("[Streak] check error (will retry next min):", err?.message || err);
+      console.warn("[Streak] check error (will retry in 30s):", err?.message || err);
     } finally {
       streakTickBusy = false;
     }
   };
 
   setTimeout(() => void tick(), 10 * 1000);
-  setInterval(() => void tick(), 60 * 1000);
-  console.log("[Streak] Guardian active — checks IST schedule every 60s with catch-up (0 AI credits).");
+  setInterval(() => void tick(), 30 * 1000);
+  console.log("[Streak] Guardian active — checks IST schedule every 30s with @lid fallback & catch-up (0 AI credits).");
 }
 
 function saveBotConfig(next) {
@@ -2005,6 +2052,9 @@ async function startBot() {
               }
               {
                 syncStreakDay();
+                if (jid && streakState.selfChatJid !== jid) {
+                  saveStreakState({ ...streakState, selfChatJid: jid });
+                }
                 const sendStreakReply = async (text) => {
                   const sent = await sock.sendMessage(jid, { text });
                   rememberStreakMsgId(sent?.key?.id);
