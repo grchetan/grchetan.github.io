@@ -1808,9 +1808,15 @@ function startPrivateServer() {
     if (req.method === "POST" && urlPath === "/api/config") {
       try {
         const body = await readJsonBody(req);
+        const wasEnabled = botConfig.enabled;
         botConfig = {
           enabled: typeof body.enabled === "boolean" ? body.enabled : botConfig.enabled,
-          botMode: body.botMode === "dm" ? "dm" : "trigger",
+          botMode:
+            body.botMode === "dm"
+              ? "dm"
+              : body.botMode === "trigger"
+                ? "trigger"
+                : botConfig.botMode,
           triggerPrefix:
             typeof body.triggerPrefix === "string" && body.triggerPrefix.trim()
               ? body.triggerPrefix.trim().slice(0, 20)
@@ -1846,6 +1852,12 @@ function startPrivateServer() {
               : botConfig.githubUser,
         };
         saveBotConfig(botConfig);
+        // On resume (PAUSED -> ON), clear stale cooldown/flood mutes so the very next message replies instantly!
+        if (!wasEnabled && botConfig.enabled) {
+          lastReplyAt.clear();
+          spamTracker.clear();
+          console.log("[CFG] Bot resumed — cleared cooldown & flood mutes.");
+        }
         console.log(
           `[CFG] Saved live: enabled=${botConfig.enabled} mode=${botConfig.botMode} ignored=[${botConfig.ignoredNumbers.join(",")}] allowed=[${botConfig.allowedNumbers.join(",")}]`
         );
@@ -1890,6 +1902,8 @@ function startPrivateServer() {
       connectedUser = "";
       contactsMap.clear();
       chatMemory.clear();
+      lastReplyAt.clear();
+      spamTracker.clear();
       void cloudStore.saveNow(); // persist cleared session (keeps bot-config.json!)
       connectionState = "reconnecting";
       if ((req.headers.accept || "").includes("application/json")) {

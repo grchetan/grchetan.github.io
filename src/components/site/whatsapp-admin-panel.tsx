@@ -331,8 +331,8 @@ export function WhatsAppAdminPanel() {
     return () => window.clearInterval(id);
   }, [status?.connectionState, token, cleanBase, fetchStatusWithToken]);
 
-  async function pushConfigLive(nextCfg: BotConfig, successMsg: string) {
-    if (!token) return;
+  async function pushConfigLive(nextCfg: BotConfig, successMsg: string): Promise<boolean> {
+    if (!token) return false;
     setSaving(true);
     try {
       const resp = await fetch(`${cleanBase()}/api/config`, {
@@ -353,11 +353,11 @@ export function WhatsAppAdminPanel() {
         setToken(null);
         setStatus(null);
         toast.error("Session expired — sign in again.");
-        return;
+        return false;
       }
       if (!resp.ok || !data.ok) {
         toast.error(data.error || "Could not save settings.");
-        return;
+        return false;
       }
       if (data.config) {
         const hrs = Array.isArray(data.config.streakHours) && data.config.streakHours.length
@@ -378,8 +378,10 @@ export function WhatsAppAdminPanel() {
         setStatus((prev) => (prev ? { ...prev, config: synced } : null));
       }
       toast.success(successMsg);
+      return true;
     } catch {
       toast.error("Failed to reach bot server.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -635,11 +637,17 @@ export function WhatsAppAdminPanel() {
               </h3>
               <button
                 type="button"
-                onClick={() =>
-                  setConfig((prev) => ({ ...prev, enabled: !prev.enabled }))
-                }
+                disabled={saving}
+                onClick={() => {
+                  const nextEnabled = !config.enabled;
+                  const nextCfg: BotConfig = { ...config, enabled: nextEnabled };
+                  void pushConfigLive(
+                    nextCfg,
+                    nextEnabled ? "Bot resumed LIVE!" : "Bot paused LIVE!",
+                  );
+                }}
                 className={cn(
-                  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[0.74rem] font-semibold transition-colors",
+                  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[0.74rem] font-semibold transition-colors disabled:opacity-60",
                   config.enabled
                     ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
                     : "border-rose-500/35 bg-rose-500/12 text-rose-600 dark:text-rose-400",
@@ -922,12 +930,20 @@ export function WhatsAppAdminPanel() {
                   ) : null}
                   <button
                     type="button"
-                    onClick={() =>
-                      setConfig((prev) => ({
-                        ...prev,
-                        streakEnabled: !(prev.streakEnabled ?? true),
-                      }))
-                    }
+                    disabled={saving}
+                    onClick={() => {
+                      const nextStreak = !(config.streakEnabled ?? true);
+                      const nextCfg: BotConfig = {
+                        ...config,
+                        streakEnabled: nextStreak,
+                      };
+                      void pushConfigLive(
+                        nextCfg,
+                        nextStreak
+                          ? "Daily streak reminder ON (live)!"
+                          : "Daily streak reminder OFF (live)!",
+                      );
+                    }}
                     className={cn(
                       "cursor-pointer rounded-md border px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider transition-colors",
                       (config.streakEnabled ?? true)
