@@ -71,45 +71,91 @@ type BotStatus = {
   config: BotConfig;
 };
 
-const MAX_QR_BYTES = 220_000;
+const MAX_QR_BYTES = 420_000;
+const ALLOWED_QR_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
-async function compressQrImage(file: File): Promise<{ mimeType: string; base64: string; dataUrl: string }> {
+async function prepareHighQualityQrImage(
+  file: File,
+): Promise<{ mimeType: string; base64: string; dataUrl: string; preservedOriginal: boolean }> {
   const rawDataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ""));
     reader.onerror = () => reject(new Error("Could not read image file."));
     reader.readAsDataURL(file);
   });
+
+  // 1) ZERO quality loss: if uploaded PNG/JPG/WebP already fits <= 420 KB, upload exact original bytes untouched!
+  const fileMime = (file.type || "").split(";")[0].trim().toLowerCase();
+  const rawBase64 = rawDataUrl.split(",")[1] || "";
+  if (
+    ALLOWED_QR_MIMES.has(fileMime) &&
+    file.size > 0 &&
+    file.size <= MAX_QR_BYTES &&
+    rawBase64
+  ) {
+    return {
+      mimeType: fileMime,
+      base64: rawBase64,
+      dataUrl: rawDataUrl,
+      preservedOriginal: true,
+    };
+  }
+
+  // 2) Only when larger than 420 KB (e.g. multi-MB screenshot): resize cleanly to crisp 1440px max
   const img = await new Promise<HTMLImageElement>((resolve, reject) => {
     const el = new Image();
     el.onload = () => resolve(el);
     el.onerror = () => reject(new Error("Invalid image file."));
     el.src = rawDataUrl;
   });
-  const maxSide = 720;
-  const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
-  const w = Math.max(1, Math.round((img.width || 1) * scale));
-  const h = Math.max(1, Math.round((img.height || 1) * scale));
-  const canvas = document.createElement("canvas");
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas unavailable in this browser.");
-  // White backdrop keeps transparent PNG QR codes sharp & scannable everywhere
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, w, h);
-  ctx.drawImage(img, 0, 0, w, h);
+  const maxSides = [1440, 1080];
+  for (const maxSide of maxSides) {
+    const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+    const w = Math.max(1, Math.round((img.width || 1) * scale));
+    const h = Math.max(1, Math.round((img.height || 1) * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas unavailable in this browser.");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    // White backdrop keeps transparent PNG QR codes sharp & scannable everywhere
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
 
-  const qualities = [0.85, 0.72, 0.58];
-  for (const q of qualities) {
-    const dataUrl = canvas.toDataURL("image/jpeg", q);
-    const base64 = dataUrl.split(",")[1] || "";
-    const approxBytes = Math.floor((base64.length * 3) / 4);
-    if (approxBytes > 0 && approxBytes <= MAX_QR_BYTES) {
-      return { mimeType: "image/jpeg", base64, dataUrl };
+    // Try lossless PNG first (razor-sharp black/white QR modules, zero ringing/blur!)
+    const pngUrl = canvas.toDataURL("image/png");
+    const pngB64 = pngUrl.split(",")[1] || "";
+    const pngBytes = Math.floor((pngB64.length * 3) / 4);
+    if (pngBytes > 0 && pngBytes <= MAX_QR_BYTES) {
+      return { mimeType: "image/png", base64: pngB64, dataUrl: pngUrl, preservedOriginal: false };
+    }
+
+    // Next try high-quality WebP (much sharper edges on QR codes than JPEG)
+    for (const q of [0.95, 0.92, 0.88]) {
+      const webpUrl = canvas.toDataURL("image/webp", q);
+      if (webpUrl.startsWith("data:image/webp;")) {
+        const webpB64 = webpUrl.split(",")[1] || "";
+        const webpBytes = Math.floor((webpB64.length * 3) / 4);
+        if (webpBytes > 0 && webpBytes <= MAX_QR_BYTES) {
+          return { mimeType: "image/webp", base64: webpB64, dataUrl: webpUrl, preservedOriginal: false };
+        }
+      }
+    }
+
+    // Final fallback: high-quality JPEG (never blurry low quality!)
+    for (const q of [0.95, 0.92, 0.88]) {
+      const jpgUrl = canvas.toDataURL("image/jpeg", q);
+      const jpgB64 = jpgUrl.split(",")[1] || "";
+      const jpgBytes = Math.floor((jpgB64.length * 3) / 4);
+      if (jpgBytes > 0 && jpgBytes <= MAX_QR_BYTES) {
+        return { mimeType: "image/jpeg", base64: jpgB64, dataUrl: jpgUrl, preservedOriginal: false };
+      }
     }
   }
-  throw new Error("Image is still too large after compression (>220 KB). Please crop tighter around the QR code.");
+  throw new Error("Image is still too large (>420 KB). Please crop tighter around the QR code.");
 }
 
 const LEGACY_CREDS_KEY = "nirvaan_wa_admin_creds_v1";
@@ -542,17 +588,19 @@ export function WhatsAppAdminPanel() {
     if (!file) return;
     setQrUploading(true);
     try {
-      const compressed = await compressQrImage(file);
-      setQrDataUrl(compressed.dataUrl);
-      setQrPending({ mimeType: compressed.mimeType, base64: compressed.base64 });
+      const processed = await prepareHighQualityQrImage(file);
+      setQrDataUrl(processed.dataUrl);
+      setQrPending({ mimeType: processed.mimeType, base64: processed.base64 });
       const ok = await savePaymentQrLive(
         {
           enabled: qrHasSaved ? qrEnabled : true,
           upiId: qrUpiId.trim(),
-          mimeType: compressed.mimeType,
-          base64: compressed.base64,
+          mimeType: processed.mimeType,
+          base64: processed.base64,
         },
-        "Payment QR uploaded & encrypted live!",
+        processed.preservedOriginal
+          ? "Original HD QR uploaded untouched (zero quality loss)!"
+          : `HD QR uploaded (${processed.mimeType.replace("image/", "").toUpperCase()})!`,
       );
       if (!ok) {
         toast.info("Tap Save QR to retry uploading.");

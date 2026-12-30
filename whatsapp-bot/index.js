@@ -30,8 +30,8 @@ const CONTACTS_FILE = path.resolve(AUTH_DIR, "contacts.json");
 const MEMORY_FILE = path.resolve(AUTH_DIR, "memory.json");
 const STREAK_FILE = path.resolve(AUTH_DIR, "streak-state.json");
 const PAYMENT_QR_FILE = path.resolve(AUTH_DIR, "payment-qr.json");
-const PAYMENT_QR_MAX_BYTES = 220_000; // <= 220 KB raw image (~295 KB base64) so Firestore encrypted backup stays well under 900 KB
-const PAYMENT_QR_BODY_MAX_BYTES = 380_000; // Allow base64 JSON only on POST /api/payment-qr
+const PAYMENT_QR_MAX_BYTES = 420_000; // <= 420 KB raw (supports original crisp PNG/JPG without quality loss; stays well inside Firestore 900 KB gzipped limit!)
+const PAYMENT_QR_BODY_MAX_BYTES = 620_000; // Allow base64 JSON only on POST /api/payment-qr
 const PAYMENT_QR_COOLDOWN_MS = 10 * 60 * 1000; // 10-min per-contact anti-spam cooldown
 const PAYMENT_QR_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const PAYMENT_QR_TAG_RE = /\[SEND_PAYMENT_QR\]/gi;
@@ -2069,7 +2069,7 @@ function startPrivateServer() {
             res.writeHead(400, { "Content-Type": "application/json" });
             res.end(
               JSON.stringify({
-                error: `QR image too large (${Math.round(decoded.length / 1024)} KB). Max allowed is 220 KB.`,
+                error: `QR image too large (${Math.round(decoded.length / 1024)} KB). Max allowed is 420 KB.`,
               })
             );
             return;
@@ -2092,7 +2092,7 @@ function startPrivateServer() {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: true, paymentQr: paymentQrMeta() }));
       } catch (err) {
-        const msg = err?.message === "Body too large" ? "QR image payload too large (max 220 KB)." : "Invalid JSON payload";
+        const msg = err?.message === "Body too large" ? "QR image payload too large (max 420 KB)." : "Invalid JSON payload";
         res.writeHead(err?.message === "Body too large" ? 413 : 400, {
           "Content-Type": "application/json",
         });
