@@ -64,9 +64,11 @@ const PREFERRED_MODELS = Array.from(
   new Set(
     [
       (process.env.GEMINI_MODEL || "").trim(),
-      "gemini-3.5-flash-lite",
       "gemini-flash-lite-latest",
+      "gemini-3.5-flash-lite",
+      "gemini-flash-latest",
       "gemini-2.5-flash",
+      "gemini-2.0-flash-lite",
       "gemini-3.8-flash",
     ].filter(Boolean)
   )
@@ -1272,64 +1274,79 @@ async function askGemini(systemInstruction, turns, imagePart = null) {
     });
   }
 
-  const now = Date.now();
   const orderedModels = [
     ...(lastGoodModel ? [lastGoodModel] : []),
     ...PREFERRED_MODELS.filter((m) => m !== lastGoodModel),
   ];
 
-  for (const model of orderedModels) {
-    if ((modelCooldownUntil.get(model) || 0) > now) continue;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), imagePart ? 10000 : 6500);
-    try {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": GEMINI_API_KEY,
-          },
-          signal: controller.signal,
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemInstruction }] },
-            contents,
-            generationConfig: {
-              temperature: 0.72,
-              maxOutputTokens: 280,
-              topP: 0.92,
+  // Try available models first; if all fail transiently (429/503/timeout), wait 1.2s and do 1 clean retry pass!
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const now = Date.now();
+    const candidates =
+      attempt === 0
+        ? orderedModels.filter((m) => (modelCooldownUntil.get(m) || 0) <= now)
+        : orderedModels.slice(0, 3);
+    const listToTry = candidates.length > 0 ? candidates : orderedModels.slice(0, 2);
+
+    if (attempt === 1) {
+      await sleep(1200);
+    }
+
+    for (const model of listToTry) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), imagePart ? 14000 : 10000);
+      try {
+        const resp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": GEMINI_API_KEY,
             },
-          }),
+            signal: controller.signal,
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemInstruction }] },
+              contents,
+              generationConfig: {
+                temperature: 0.72,
+                maxOutputTokens: 280,
+                topP: 0.92,
+              },
+            }),
+          }
+        );
+        if (!resp.ok) {
+          const errBody = await resp.text().catch(() => "");
+          console.warn(`[Gemini] ${model} HTTP ${resp.status}: ${errBody.slice(0, 140)}`);
+          // 404 (not found): 30m cooldown | 429 (burst rate-limit): short 45s cooldown | 500/503: 15s cooldown
+          if (resp.status === 404) modelCooldownUntil.set(model, Date.now() + 30 * 60 * 1000);
+          else if (resp.status === 429) modelCooldownUntil.set(model, Date.now() + 45 * 1000);
+          else if (resp.status >= 500) modelCooldownUntil.set(model, Date.now() + 15 * 1000);
+          continue;
         }
-      );
-      if (!resp.ok) {
-        const errBody = await resp.text().catch(() => "");
-        console.warn(`[Gemini] ${model} HTTP ${resp.status}: ${errBody.slice(0, 140)}`);
-        // Put 404 (not found) on 30-min cooldown and 429 (quota) on 3-min cooldown for instant replies!
-        if (resp.status === 404) modelCooldownUntil.set(model, Date.now() + 30 * 60 * 1000);
-        else if (resp.status === 429) modelCooldownUntil.set(model, Date.now() + 3 * 60 * 1000);
-        continue;
+        const data = await resp.json();
+        const text =
+          data?.candidates?.[0]?.content?.parts
+            ?.filter((p) => !p.thought)
+            .map((p) => p.text || "")
+            .join("")
+            .trim() || "";
+        if (text) {
+          lastGoodModel = model;
+          return formatWhatsApp(text);
+        }
+      } catch (err) {
+        console.warn(`[Gemini] ${model} failed:`, err?.message || err);
+      } finally {
+        clearTimeout(timer);
       }
-      const data = await resp.json();
-      const text =
-        data?.candidates?.[0]?.content?.parts
-          ?.filter((p) => !p.thought)
-          .map((p) => p.text || "")
-          .join("")
-          .trim() || "";
-      if (text) {
-        lastGoodModel = model;
-        return formatWhatsApp(text);
-      }
-    } catch (err) {
-      console.warn(`[Gemini] ${model} failed:`, err?.message || err);
-    } finally {
-      clearTimeout(timer);
     }
   }
 
-  return "Abhi main thoda break par hoon ☕ Thodi der baad milte hain!";
+  // NEVER send an embarrassing "break par hoon ☕" message to real clients/friends — stay silent cleanly!
+  console.warn("[Gemini] All models unavailable after retry — skipping reply silently.");
+  return null;
 }
 
 function unwrapMessage(m) {
@@ -2415,6 +2432,17 @@ async function startBot() {
           imagePart
         );
         imagePart = null; // release base64 buffer immediately
+        if (!reply) {
+          void sock.sendPresenceUpdate("paused", jid).catch(() => {});
+          // Keep user's message in memory so next turn still has context, without sending a fake "break" text!
+          chatMemory.set(jid, {
+            savedAt: Date.now(),
+            warmupCount: userTurnCount,
+            turns: nextTurns,
+          });
+          scheduleSaveMemory();
+          continue;
+        }
         let sentMsg = null;
         try {
           sentMsg = await sock.sendMessage(jid, { text: reply }, { quoted: msg });
