@@ -6,9 +6,11 @@ import {
   MessageCircle,
   Plus,
   Power,
+  QrCode,
   RefreshCw,
   ShieldCheck,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -42,6 +44,21 @@ type BotConfig = {
   githubUser?: string;
 };
 
+type PaymentQrMeta = {
+  enabled: boolean;
+  hasQr: boolean;
+  upiId: string;
+  updatedAt: number;
+};
+
+type PaymentQrPayload = {
+  enabled: boolean;
+  upiId: string;
+  mimeType: string;
+  base64: string;
+  updatedAt: number;
+};
+
 type BotStatus = {
   connectionState: string;
   qrDataUrl: string;
@@ -50,8 +67,50 @@ type BotStatus = {
   uptimeMin: number;
   keySource: string;
   streakState?: StreakState;
+  paymentQr?: PaymentQrMeta;
   config: BotConfig;
 };
+
+const MAX_QR_BYTES = 220_000;
+
+async function compressQrImage(file: File): Promise<{ mimeType: string; base64: string; dataUrl: string }> {
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Could not read image file."));
+    reader.readAsDataURL(file);
+  });
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error("Invalid image file."));
+    el.src = rawDataUrl;
+  });
+  const maxSide = 720;
+  const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+  const w = Math.max(1, Math.round((img.width || 1) * scale));
+  const h = Math.max(1, Math.round((img.height || 1) * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas unavailable in this browser.");
+  // White backdrop keeps transparent PNG QR codes sharp & scannable everywhere
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(img, 0, 0, w, h);
+
+  const qualities = [0.85, 0.72, 0.58];
+  for (const q of qualities) {
+    const dataUrl = canvas.toDataURL("image/jpeg", q);
+    const base64 = dataUrl.split(",")[1] || "";
+    const approxBytes = Math.floor((base64.length * 3) / 4);
+    if (approxBytes > 0 && approxBytes <= MAX_QR_BYTES) {
+      return { mimeType: "image/jpeg", base64, dataUrl };
+    }
+  }
+  throw new Error("Image is still too large after compression (>220 KB). Please crop tighter around the QR code.");
+}
 
 const LEGACY_CREDS_KEY = "nirvaan_wa_admin_creds_v1";
 const PREFS_KEY = "nirvaan_wa_prefs_v2"; // non-secret URL + username (persists permanently)
@@ -169,11 +228,41 @@ export function WhatsAppAdminPanel() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [qrEnabled, setQrEnabled] = useState(false);
+  const [qrUpiId, setQrUpiId] = useState("");
+  const [qrDataUrl, setQrDataUrl] = useState("");
+  const [qrHasSaved, setQrHasSaved] = useState(false);
+  const [qrPending, setQrPending] = useState<{ mimeType: string; base64: string } | null>(null);
+  const [qrUploading, setQrUploading] = useState(false);
+  const [qrSaving, setQrSaving] = useState(false);
 
   const cleanBase = useCallback(
     () => url.trim().replace(/\/+$/, ""),
     [url],
   );
+
+  const fetchPaymentQr = useCallback(async (baseUrl: string, bearer: string) => {
+    try {
+      const resp = await fetch(`${baseUrl}/api/payment-qr`, {
+        headers: { Authorization: `Bearer ${bearer}` },
+      });
+      if (!resp.ok) return;
+      const qr = (await resp.json().catch(() => ({}))) as Partial<PaymentQrPayload>;
+      setQrEnabled(Boolean(qr.enabled));
+      setQrUpiId(typeof qr.upiId === "string" ? qr.upiId : "");
+      if (typeof qr.base64 === "string" && qr.base64) {
+        const mime = typeof qr.mimeType === "string" && qr.mimeType ? qr.mimeType : "image/jpeg";
+        setQrDataUrl(`data:${mime};base64,${qr.base64}`);
+        setQrHasSaved(true);
+      } else {
+        setQrDataUrl("");
+        setQrHasSaved(false);
+      }
+      setQrPending(null);
+    } catch {
+      // ignore if bot server is restarting or older version
+    }
+  }, []);
 
   const fetchStatusWithToken = useCallback(
     async (baseUrl: string, bearer: string, silent = false) => {
@@ -216,6 +305,7 @@ export function WhatsAppAdminPanel() {
               leetcodeUser: typeof data.config.leetcodeUser === "string" ? data.config.leetcodeUser : "chetanprajapat07",
               githubUser: typeof data.config.githubUser === "string" ? data.config.githubUser : "grchetan",
             });
+            void fetchPaymentQr(baseUrl, bearer);
           }
         }
       } catch {
@@ -228,7 +318,7 @@ export function WhatsAppAdminPanel() {
         if (!silent) setLoading(false);
       }
     },
-    [],
+    [fetchPaymentQr],
   );
 
   // Restore saved Bot URL, username & signed 24h token (never a plaintext password!)
@@ -300,6 +390,11 @@ export function WhatsAppAdminPanel() {
     setToken(null);
     setStatus(null);
     setPass("");
+    setQrDataUrl("");
+    setQrPending(null);
+    setQrHasSaved(false);
+    setQrEnabled(false);
+    setQrUpiId("");
     if (activeToken && base) {
       try {
         await fetch(`${base}/api/logout-admin`, {
@@ -389,6 +484,118 @@ export function WhatsAppAdminPanel() {
 
   async function saveConfig() {
     await pushConfigLive(config, "WhatsApp bot settings saved live!");
+  }
+
+  async function savePaymentQrLive(
+    payload: { enabled: boolean; upiId: string; mimeType?: string; base64?: string },
+    successMsg: string,
+  ): Promise<boolean> {
+    if (!token) return false;
+    setQrSaving(true);
+    try {
+      const resp = await fetch(`${cleanBase()}/api/payment-qr`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        paymentQr?: PaymentQrMeta;
+        error?: string;
+      };
+      if (resp.status === 401) {
+        saveSession(null);
+        setToken(null);
+        setStatus(null);
+        toast.error("Session expired — sign in again.");
+        return false;
+      }
+      if (!resp.ok || !data.ok) {
+        toast.error(data.error || "Could not save payment QR.");
+        return false;
+      }
+      if (data.paymentQr) {
+        setQrEnabled(data.paymentQr.enabled);
+        setQrUpiId(data.paymentQr.upiId);
+        setQrHasSaved(data.paymentQr.hasQr);
+        setStatus((prev) => (prev ? { ...prev, paymentQr: data.paymentQr } : null));
+      }
+      if (payload.base64) {
+        setQrPending(null);
+      }
+      toast.success(successMsg);
+      return true;
+    } catch {
+      toast.error("Failed to reach bot server.");
+      return false;
+    } finally {
+      setQrSaving(false);
+    }
+  }
+
+  async function handleQrFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setQrUploading(true);
+    try {
+      const compressed = await compressQrImage(file);
+      setQrDataUrl(compressed.dataUrl);
+      setQrPending({ mimeType: compressed.mimeType, base64: compressed.base64 });
+      const ok = await savePaymentQrLive(
+        {
+          enabled: qrHasSaved ? qrEnabled : true,
+          upiId: qrUpiId.trim(),
+          mimeType: compressed.mimeType,
+          base64: compressed.base64,
+        },
+        "Payment QR uploaded & encrypted live!",
+      );
+      if (!ok) {
+        toast.info("Tap Save QR to retry uploading.");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not process QR image.");
+    } finally {
+      setQrUploading(false);
+    }
+  }
+
+  async function removePaymentQrLive() {
+    if (!token) return;
+    if (!window.confirm("Remove your saved payment QR from the bot server?")) return;
+    setQrSaving(true);
+    try {
+      const resp = await fetch(`${cleanBase()}/api/payment-qr/delete`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!resp.ok) {
+        toast.error("Could not remove payment QR.");
+        return;
+      }
+      setQrEnabled(false);
+      setQrUpiId("");
+      setQrDataUrl("");
+      setQrHasSaved(false);
+      setQrPending(null);
+      setStatus((prev) =>
+        prev
+          ? {
+              ...prev,
+              paymentQr: { enabled: false, hasQr: false, upiId: "", updatedAt: 0 },
+            }
+          : null,
+      );
+      toast.success("Payment QR removed from server.");
+    } catch {
+      toast.error("Failed to reach bot server.");
+    } finally {
+      setQrSaving(false);
+    }
   }
 
   async function disconnectAndRelink() {
@@ -914,6 +1121,123 @@ export function WhatsAppAdminPanel() {
                 maxLength={1200}
                 className="admin-field !mt-1 resize-y leading-relaxed"
               />
+            </div>
+
+            {/* Payment QR Auto-Send (Encrypted on bot server — never on GitHub!) */}
+            <div className="space-y-2.5 rounded-xl border border-ink/10 bg-paper p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="label !mb-0 inline-flex items-center gap-1.5">
+                  <QrCode className="size-3.5 text-accent" />
+                  Payment QR Auto-Send
+                </span>
+                <button
+                  type="button"
+                  disabled={qrSaving || qrUploading || (!qrHasSaved && !qrEnabled)}
+                  onClick={() => {
+                    const nextOn = !qrEnabled;
+                    setQrEnabled(nextOn);
+                    void savePaymentQrLive(
+                      { enabled: nextOn, upiId: qrUpiId.trim() },
+                      nextOn
+                        ? "Payment QR auto-send ON (live)!"
+                        : "Payment QR auto-send OFF (live)!",
+                    ).then((ok) => {
+                      if (!ok) setQrEnabled(!nextOn);
+                    });
+                  }}
+                  className={cn(
+                    "cursor-pointer rounded-md border px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider transition-colors disabled:opacity-50",
+                    qrEnabled && qrHasSaved
+                      ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                      : "border-ink/15 bg-paper text-ink-soft",
+                  )}
+                >
+                  {qrEnabled && qrHasSaved ? "ON" : "OFF"}
+                </button>
+              </div>
+              <p className="text-[0.72rem] text-ink-soft">
+                Automatically sends your QR image when someone asks to pay you (e.g. &ldquo;QR bhej do&rdquo;, &ldquo;UPI?&rdquo;). Encrypted privately on your bot server — never committed to GitHub.
+              </p>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+                <div className="flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-ink/15 bg-white p-1">
+                  {qrDataUrl ? (
+                    <img
+                      src={qrDataUrl}
+                      alt="Payment QR preview"
+                      className="size-full object-contain"
+                    />
+                  ) : (
+                    <QrCode className="size-8 text-slate-300" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 space-y-2">
+                  <label className="block">
+                    <span className="text-[0.64rem] font-semibold uppercase tracking-wider text-ink-soft">
+                      UPI ID (Optional)
+                    </span>
+                    <input
+                      type="text"
+                      value={qrUpiId}
+                      onChange={(e) => setQrUpiId(e.target.value)}
+                      placeholder="e.g. name@upi"
+                      maxLength={80}
+                      className="admin-field !mt-1"
+                    />
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <label className="press-btn-outline cursor-pointer !py-1.5 text-xs">
+                      {qrUploading ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="size-3.5" />
+                      )}
+                      {qrHasSaved ? "Replace QR" : "Upload QR"}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="sr-only"
+                        disabled={qrUploading || qrSaving}
+                        onChange={(e) => void handleQrFileChange(e)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={qrSaving || qrUploading}
+                      onClick={() =>
+                        void savePaymentQrLive(
+                          qrPending
+                            ? {
+                                enabled: qrEnabled,
+                                upiId: qrUpiId.trim(),
+                                mimeType: qrPending.mimeType,
+                                base64: qrPending.base64,
+                              }
+                            : { enabled: qrEnabled, upiId: qrUpiId.trim() },
+                          "Payment QR settings saved live!",
+                        )
+                      }
+                      className="press-btn !py-1.5 text-xs"
+                    >
+                      {qrSaving ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="size-3.5" />
+                      )}
+                      Save QR
+                    </button>
+                    {qrHasSaved || qrDataUrl ? (
+                      <button
+                        type="button"
+                        disabled={qrSaving || qrUploading}
+                        onClick={() => void removePaymentQrLive()}
+                        className="cursor-pointer rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-500/15 disabled:opacity-50 dark:text-rose-300"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
             </div>
 
             {/* Daily Streak Guardian (LeetCode + GitHub Auto-Check — 0 AI credits!) */}

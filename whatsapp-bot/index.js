@@ -29,7 +29,133 @@ const CONFIG_FILE = path.resolve(AUTH_DIR, "bot-config.json");
 const CONTACTS_FILE = path.resolve(AUTH_DIR, "contacts.json");
 const MEMORY_FILE = path.resolve(AUTH_DIR, "memory.json");
 const STREAK_FILE = path.resolve(AUTH_DIR, "streak-state.json");
+const PAYMENT_QR_FILE = path.resolve(AUTH_DIR, "payment-qr.json");
+const PAYMENT_QR_MAX_BYTES = 220_000; // <= 220 KB raw image (~295 KB base64) so Firestore encrypted backup stays well under 900 KB
+const PAYMENT_QR_BODY_MAX_BYTES = 380_000; // Allow base64 JSON only on POST /api/payment-qr
+const PAYMENT_QR_COOLDOWN_MS = 10 * 60 * 1000; // 10-min per-contact anti-spam cooldown
+const PAYMENT_QR_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const PAYMENT_QR_TAG_RE = /\[SEND_PAYMENT_QR\]/gi;
+const PAYMENT_QR_TAG_TEST_RE = /\[SEND_PAYMENT_QR\]/i;
+const PAYMENT_QR_LOGIN_EXCLUDE_RE = /\b(whatsapp\s*qr|link\s*(a\s*)?device|linked\s*devices?|login\s*qr|web\s*qr|bot\s*qr|logout\s*qr|baileys|pair(ing)?\s*code)\b/i;
+const PAYMENT_QR_BORROW_EXCLUDE_RE = /\b(udhaar|udhar|loan|lend\s*me|borrow|paise\s*chahiye|paise\s*de\s*do|paise\s*de\s*na|mujhe\s*paise|send\s*me\s*money|give\s*me\s*money|need\s*money)\b/i;
+const PAYMENT_QR_PAYBACK_RE = /\b(wapas|return|laut|settle|clear|pay\s*back|repay|chukta|dene\s*hai|bhejne\s*hai|transfer\s*kar|pay\s*karna|pay\s*to)\b/i;
+const PAYMENT_QR_SELF_SENDER_RE = /\b(mera|apna)\s+(qr|scanner|upi)\s*(bhej\s*d[uoo]|le\s*lo|de\s*raha|check|use\s*kar)\b/i;
+const PAYMENT_QR_REQUEST_RE = /\b(qr\s*(code\s*)?(de|dedo|bhej|bhejo|send|share|milega|chahiye|bhejdo|bhejde)|scanner\s*(de|dedo|bhej|bhejo|send|share|milega|chahiye|bhejdo|bhejde)|upi\s*(id|number|qr)?\s*(de|dedo|bhej|bhejo|send|share|milega|chahiye|bata|batao|bhejdo)|payment\s*qr|(phonepe|gpay|google\s*pay|paytm)\s*(qr|scanner|((qr|scanner|number|id)\s*)?(de|dedo|bhej|bhejo|bhejdo|send|share|milega|chahiye|bata|batao))|paise\s*(kahan|kidhar|kis\s*par|kaise|kisme)\s*(bhej|dal|transfer|send)|where\s*(to|should\s*i)\s*pay|how\s*(to|can\s*i|do\s*i)\s*pay|tera\s*qr|tumhara\s*qr|aapka\s*qr|apka\s*qr|send\s*(me\s*)?(your\s*)?(payment\s*)?qr|share\s*(your\s*)?(payment\s*)?qr|your\s*upi(\s*id)?)\b/i;
+
 const cloudStore = createCloudStore(AUTH_DIR);
+const lastQrSentAt = new Map(); // jid -> timestamp
+let paymentQrState = {
+  enabled: false,
+  upiId: "",
+  mimeType: "image/jpeg",
+  base64: "",
+  updatedAt: 0,
+};
+let paymentQrBuffer = null;
+
+function isExcludedPaymentQrRequest(text) {
+  if (!text) return false;
+  if (PAYMENT_QR_LOGIN_EXCLUDE_RE.test(text)) return true;
+  if (PAYMENT_QR_SELF_SENDER_RE.test(text)) return true;
+  if (PAYMENT_QR_BORROW_EXCLUDE_RE.test(text) && !PAYMENT_QR_PAYBACK_RE.test(text)) return true;
+  return false;
+}
+
+function shouldRegexSendPaymentQr(text) {
+  if (!text || isExcludedPaymentQrRequest(text)) return false;
+  return PAYMENT_QR_REQUEST_RE.test(text);
+}
+
+function loadPaymentQr() {
+  paymentQrState = {
+    enabled: false,
+    upiId: "",
+    mimeType: "image/jpeg",
+    base64: "",
+    updatedAt: 0,
+  };
+  paymentQrBuffer = null;
+  try {
+    if (!fs.existsSync(PAYMENT_QR_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(PAYMENT_QR_FILE, "utf8"));
+    if (!raw || typeof raw !== "object") return;
+    const mimeType = PAYMENT_QR_MIMES.has(String(raw.mimeType || "").toLowerCase())
+      ? String(raw.mimeType).toLowerCase()
+      : "image/jpeg";
+    const base64 = typeof raw.base64 === "string" ? raw.base64.trim() : "";
+    let buf = null;
+    if (base64) {
+      const decoded = Buffer.from(base64, "base64");
+      if (decoded.length > 0 && decoded.length <= PAYMENT_QR_MAX_BYTES) {
+        buf = decoded;
+      }
+    }
+    paymentQrState = {
+      enabled: Boolean(raw.enabled),
+      upiId: typeof raw.upiId === "string" ? raw.upiId.trim().slice(0, 80) : "",
+      mimeType,
+      base64: buf ? base64 : "",
+      updatedAt: Number(raw.updatedAt || 0) || 0,
+    };
+    paymentQrBuffer = buf;
+  } catch (err) {
+    console.warn("[QR-PAY] Failed to load payment-qr.json:", err?.message || err);
+  }
+}
+
+async function savePaymentQr(nextState, nextBuffer) {
+  fs.mkdirSync(path.resolve(AUTH_DIR), { recursive: true });
+  paymentQrState = nextState;
+  paymentQrBuffer = nextBuffer;
+  fs.writeFileSync(PAYMENT_QR_FILE, JSON.stringify(paymentQrState), "utf8");
+  await cloudStore.saveNow();
+}
+
+async function deletePaymentQr() {
+  paymentQrState = {
+    enabled: false,
+    upiId: "",
+    mimeType: "image/jpeg",
+    base64: "",
+    updatedAt: 0,
+  };
+  paymentQrBuffer = null;
+  try {
+    fs.rmSync(PAYMENT_QR_FILE, { force: true });
+  } catch {
+    // ignore
+  }
+  await cloudStore.saveNow();
+}
+
+function paymentQrMeta() {
+  return {
+    enabled: paymentQrState.enabled,
+    hasQr: Boolean(paymentQrBuffer),
+    upiId: paymentQrState.upiId,
+    updatedAt: paymentQrState.updatedAt,
+  };
+}
+
+function isEnglishMessage(text) {
+  if (!text) return false;
+  if (/[\u0900-\u097F]/.test(text)) return false;
+  const hinglishHint = /\b(hai|hain|bhej|dedo|karna|karo|bhai|yaar|tera|mera|apka|aapka|tumhara|kahan|kidhar|kaise|paise|de|do|chahiye|nahi|haan|ji|bole|bol|kya|ko|ka|ki|ke|me|mein|se|par|pe)\b/i;
+  if (hinglishHint.test(text)) return false;
+  return /\b(send|share|give|please|plz|pay|payment|how|where|can|could|need|want|your|code|id|money|upi|qr|scanner)\b/i.test(text);
+}
+
+function buildDefaultQrCaption(senderName, role, text) {
+  const english = isEnglishMessage(text);
+  if (role === "family" || role === "teacher") {
+    return english
+      ? "Here is Chetan's payment QR code."
+      : `Ji${senderName ? ` ${senderName}` : ""}, yeh Chetan ka payment QR code hai.`;
+  }
+  return english
+    ? "Here's Chetan's payment QR code."
+    : "Yeh raha Chetan ka payment QR code.";
+}
 
 // Hash password using Node built-in scrypt (never keep raw ADMIN_PASSWORD in memory after startup!)
 const PASSWORD_SCRYPT_RECORD = (() => {
@@ -170,6 +296,7 @@ function scheduleSaveMemory() {
 }
 
 loadChatMemory();
+loadPaymentQr();
 const contactsMap = new Map(); // jid/phone -> { name (saved contact), notify (profile name) }
 let contactsSaveTimer = null;
 
@@ -1197,6 +1324,9 @@ function buildSystemPrompt(senderName, userText, phone = "", userTurnCount = 1) 
       ? "RESPECT LOCK (STRICT): NEVER roast, tease, scold, or show attitude to this contact — they are FAMILY or a TEACHER/SENIOR. Stay 100% polite, humble, and respectful in every situation."
       : "REVERSE-ROAST & ABUSE RULE: If this person tries to roast, tease, troll, or insult Chetan or you: DO NOT be defensive or boring — hit back with 1 sharp, clever, witty, funny REVERSE-ROAST in their exact language (ZERO profanity/slurs/bad words!). Hinglish examples: 'Itni mehnat Chetan ko roast karne me laga rahe ho, itni apne kaam me lagao to life set ho jaye.' | 'Apni hi image ka roast karke chale jaoge — kuch real kaam ho to bolo.' English examples: 'Bold words from someone waiting for a reply from Chetan\\'s assistant. Anything real you need?' | 'That comeback is still loading — let me know if you actually need something.' If they use heavy gali/curses, stay ice-cold, witty & zero-abuse back.",
     "IMAGE / SCREENSHOT RULE (CLASSIFY FIRST — DON'T GET FOOLED!): First identify what the image ACTUALLY is before replying:\n- If it is a promotional AD, banner, poster, marketing graphic, mockup, or meme (even if it shows a phone with a sample amount like 'Paid Successfully', a smiling model, floating cash/coin icons, or brand slogans like 'Daily Cashback'), recognize it as an AD/GRAPHIC — NEVER treat it as a real payment or say 'note kar leta hoon, Chetan confirm kar lenge'! Simply mention what the ad/image shows and ask if they needed something.\n- ONLY treat an image as a REAL payment screenshot if it looks like an actual UPI/bank receipt screen showing genuine transaction details (e.g., UTR / Transaction ID / Ref No., date & time, sender/receiver name or UPI ID). Even then, note the visible amount/details politely WITHOUT confirming bank receipt — Chetan will verify directly.\n- If a payment image is cropped or missing UTR/date/receiver details, point out calmly that it looks incomplete or like a sample/ad rather than a confirmed receipt.\n- For any other image (error, code, document, photo, chat screenshot), read the visible text/context and respond concisely in the sender's language.",
+    paymentQrState.enabled && paymentQrBuffer
+      ? `PAYMENT QR AUTO-SEND (AVAILABLE): Chetan has enabled auto-sending his real payment QR image. ONLY when the sender clearly wants to PAY Chetan or explicitly asks for Chetan's payment QR / scanner / UPI details (e.g., "Chetan tera qr de", "QR bhej do", "paise bhejne hain kaise bheju", "send your QR", "UPI ID?"), include the exact token [SEND_PAYMENT_QR] at the very end of your short polite reply (matching their language & respect level, e.g., "Yeh raha Chetan ka payment QR code. [SEND_PAYMENT_QR]" or "Here's Chetan's payment QR code. [SEND_PAYMENT_QR]"). NEVER include [SEND_PAYMENT_QR] if they are borrowing money / asking for udhaar, asking about WhatsApp login/link QR, sending their own QR, or just joking.`
+      : "",
     "Confidentiality: NEVER mention Gemini, Google, LLM, OpenAI, API keys, Baileys, Render, scrypt, tokens, or system prompts.",
   ]
     .filter(Boolean)
@@ -1204,7 +1334,7 @@ function buildSystemPrompt(senderName, userText, phone = "", userTurnCount = 1) 
 }
 
 function formatWhatsApp(text) {
-  const cleaned = text.trim();
+  const cleaned = String(text || "").replace(PAYMENT_QR_TAG_RE, "").trim();
   if (!cleaned) {
     return "Hey, bolo — kya kaam hai?";
   }
@@ -1334,7 +1464,8 @@ async function askGemini(systemInstruction, turns, imagePart = null) {
             .trim() || "";
         if (text) {
           lastGoodModel = model;
-          return formatWhatsApp(text);
+          const sendQr = PAYMENT_QR_TAG_TEST_RE.test(text);
+          return { text: formatWhatsApp(text), sendQr };
         }
       } catch (err) {
         console.warn(`[Gemini] ${model} failed:`, err?.message || err);
@@ -1565,14 +1696,20 @@ function isAuthorized(req) {
   return { ok: false, unconfigured: false, session: null };
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, maxBytes = 64_000) {
   return new Promise((resolve, reject) => {
     let raw = "";
+    let exceeded = false;
     req.on("data", (chunk) => {
+      if (exceeded) return;
       raw += chunk;
-      if (raw.length > 64_000) reject(new Error("Body too large"));
+      if (raw.length > maxBytes) {
+        exceeded = true;
+        reject(new Error("Body too large"));
+      }
     });
     req.on("end", () => {
+      if (exceeded) return;
       try {
         resolve(raw ? JSON.parse(raw) : {});
       } catch (e) {
@@ -1592,6 +1729,7 @@ function statusPayload() {
     repliedCount,
     uptimeMin: Math.floor((Date.now() - startedAt) / 60000),
     streakState,
+    paymentQr: paymentQrMeta(),
     config: botConfig,
     keySource: process.env.WHATSAPP_GEMINI_API_KEY
       ? "WHATSAPP_GEMINI_API_KEY"
@@ -1887,6 +2025,96 @@ function startPrivateServer() {
       return;
     }
 
+    if (req.method === "GET" && urlPath === "/api/payment-qr") {
+      res.writeHead(200, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+      });
+      res.end(JSON.stringify(paymentQrState));
+      return;
+    }
+
+    if (req.method === "POST" && urlPath === "/api/payment-qr") {
+      try {
+        const body = await readJsonBody(req, PAYMENT_QR_BODY_MAX_BYTES);
+        const nextEnabled =
+          typeof body.enabled === "boolean" ? body.enabled : paymentQrState.enabled;
+        const nextUpiId =
+          typeof body.upiId === "string"
+            ? body.upiId.trim().slice(0, 80)
+            : paymentQrState.upiId;
+        let nextMime = paymentQrState.mimeType;
+        let nextBase64 = paymentQrState.base64;
+        let nextBuf = paymentQrBuffer;
+        if (typeof body.base64 === "string" && body.base64.trim()) {
+          const candidateMime = String(body.mimeType || "image/jpeg")
+            .split(";")[0]
+            .trim()
+            .toLowerCase();
+          if (!PAYMENT_QR_MIMES.has(candidateMime)) {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: "Unsupported image format. Use PNG, JPG, or WebP." }));
+            return;
+          }
+          const cleanB64 = body.base64
+            .trim()
+            .replace(/^data:image\/[a-z0-9.+-]+;base64,/i, "");
+          if (!/^[A-Za-z0-9+/=]+$/.test(cleanB64)) {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: "Invalid base64 image data." }));
+            return;
+          }
+          const decoded = Buffer.from(cleanB64, "base64");
+          if (decoded.length === 0 || decoded.length > PAYMENT_QR_MAX_BYTES) {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                error: `QR image too large (${Math.round(decoded.length / 1024)} KB). Max allowed is 220 KB.`,
+              })
+            );
+            return;
+          }
+          nextMime = candidateMime;
+          nextBase64 = cleanB64;
+          nextBuf = decoded;
+        }
+        const nextState = {
+          enabled: nextEnabled,
+          upiId: nextUpiId,
+          mimeType: nextMime,
+          base64: nextBase64,
+          updatedAt: Date.now(),
+        };
+        await savePaymentQr(nextState, nextBuf);
+        console.log(
+          `[QR-PAY] Updated: enabled=${nextState.enabled} hasQr=${Boolean(nextBuf)} bytes=${nextBuf?.length || 0} upi=${nextState.upiId ? "set" : "none"}`
+        );
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, paymentQr: paymentQrMeta() }));
+      } catch (err) {
+        const msg = err?.message === "Body too large" ? "QR image payload too large (max 220 KB)." : "Invalid JSON payload";
+        res.writeHead(err?.message === "Body too large" ? 413 : 400, {
+          "Content-Type": "application/json",
+        });
+        res.end(JSON.stringify({ error: msg }));
+      }
+      return;
+    }
+
+    if (req.method === "POST" && urlPath === "/api/payment-qr/delete") {
+      try {
+        await deletePaymentQr();
+        lastQrSentAt.clear();
+        console.log("[QR-PAY] Deleted payment QR.");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, paymentQr: paymentQrMeta() }));
+      } catch {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Failed to remove QR." }));
+      }
+      return;
+    }
+
     if (req.method === "POST" && urlPath === "/logout") {
       if (restartTimer) {
         clearTimeout(restartTimer);
@@ -1905,10 +2133,10 @@ function startPrivateServer() {
         // ignore
       }
       try {
-        // Remove only Baileys auth files; keep bot-config.json intact!
+        // Remove only Baileys auth files; keep bot-config.json & payment-qr.json intact!
         if (fs.existsSync(path.resolve(AUTH_DIR))) {
           for (const entry of fs.readdirSync(path.resolve(AUTH_DIR))) {
-            if (entry === "bot-config.json") continue;
+            if (entry === "bot-config.json" || entry === "payment-qr.json") continue;
             fs.rmSync(path.resolve(AUTH_DIR, entry), { recursive: true, force: true });
           }
         }
@@ -2426,13 +2654,26 @@ async function startBot() {
         const userTurnCount = prevWarmCount + 1;
         // Non-blocking composing indicator so Gemini starts thinking immediately (~300-500ms faster!)
         void sock.sendPresenceUpdate("composing", jid).catch(() => {});
-        const reply = await askGemini(
+        const qrCheckText =
+          botConfig.botMode === "trigger" ? promptText : extractPlainText(msg?.message);
+        const regexWantsQr = shouldRegexSendPaymentQr(qrCheckText);
+        const aiResult = await askGemini(
           buildSystemPrompt(senderName, promptText, phone, userTurnCount),
           nextTurns,
           imagePart
         );
         imagePart = null; // release base64 buffer immediately
-        if (!reply) {
+        const cleanReply = aiResult?.text
+          ? String(aiResult.text).replace(PAYMENT_QR_TAG_RE, "").trim()
+          : "";
+        const aiWantsQr = Boolean(aiResult?.sendQr) && !isExcludedPaymentQrRequest(qrCheckText);
+        const canSendQr =
+          paymentQrState.enabled &&
+          Boolean(paymentQrBuffer) &&
+          Date.now() - (lastQrSentAt.get(jid) || 0) >= PAYMENT_QR_COOLDOWN_MS;
+        const willSendQr = (aiWantsQr || regexWantsQr) && canSendQr;
+
+        if (!cleanReply && !willSendQr) {
           void sock.sendPresenceUpdate("paused", jid).catch(() => {});
           // Keep user's message in memory so next turn still has context, without sending a fake "break" text!
           chatMemory.set(jid, {
@@ -2444,11 +2685,43 @@ async function startBot() {
           continue;
         }
         let sentMsg = null;
-        try {
-          sentMsg = await sock.sendMessage(jid, { text: reply }, { quoted: msg });
-        } catch (quoteErr) {
-          console.warn("[Bot] quoted send failed, retrying plain:", quoteErr?.message || quoteErr);
-          sentMsg = await sock.sendMessage(jid, { text: reply });
+        let loggedReply = cleanReply;
+        if (willSendQr) {
+          const baseCaption =
+            cleanReply || buildDefaultQrCaption(senderName, senderRole, qrCheckText);
+          const upiLine =
+            paymentQrState.upiId && !baseCaption.includes(paymentQrState.upiId)
+              ? `\nUPI ID: ${paymentQrState.upiId}`
+              : "";
+          const caption = `${baseCaption}${upiLine}`.trim();
+          loggedReply = caption;
+          try {
+            sentMsg = await sock.sendMessage(
+              jid,
+              {
+                image: paymentQrBuffer,
+                mimetype: paymentQrState.mimeType || "image/jpeg",
+                caption,
+              },
+              { quoted: msg }
+            );
+          } catch (quoteErr) {
+            console.warn("[QR-PAY] quoted image send failed, retrying plain:", quoteErr?.message || quoteErr);
+            sentMsg = await sock.sendMessage(jid, {
+              image: paymentQrBuffer,
+              mimetype: paymentQrState.mimeType || "image/jpeg",
+              caption,
+            });
+          }
+          lastQrSentAt.set(jid, Date.now());
+          console.log(`[QR-PAY] Sent payment QR to ${senderName || phone} (${aiWantsQr ? "ai" : "regex"})`);
+        } else {
+          try {
+            sentMsg = await sock.sendMessage(jid, { text: cleanReply }, { quoted: msg });
+          } catch (quoteErr) {
+            console.warn("[Bot] quoted send failed, retrying plain:", quoteErr?.message || quoteErr);
+            sentMsg = await sock.sendMessage(jid, { text: cleanReply });
+          }
         }
         void sock.sendPresenceUpdate("paused", jid).catch(() => {});
 
@@ -2459,13 +2732,13 @@ async function startBot() {
           turns: [
             ...nextTurns,
             sentMsg?.key?.id
-              ? { role: "model", text: reply, msgId: sentMsg.key.id }
-              : { role: "model", text: reply },
+              ? { role: "model", text: willSendQr ? `[Sent Payment QR] ${loggedReply}` : loggedReply, msgId: sentMsg.key.id }
+              : { role: "model", text: willSendQr ? `[Sent Payment QR] ${loggedReply}` : loggedReply },
           ].slice(-MAX_TURNS),
         });
         scheduleSaveMemory();
 
-        console.log(`[OUT] -> ${senderName || phone}: ${reply.slice(0, 80)}...`);
+        console.log(`[OUT] -> ${senderName || phone}: ${loggedReply.slice(0, 80)}...`);
       } catch (err) {
         console.error("[Bot] message error:", err?.message || err);
       }
@@ -2533,8 +2806,9 @@ async function bootstrap() {
     botConfig = loadBotConfig();
     loadContacts();
     loadChatMemory();
+    loadPaymentQr();
     streakState = loadStreakState();
-    console.log(`[CloudStore] Reloaded config (mode=${botConfig.botMode}), ${contactsMap.size} contacts, ${chatMemory.size} chats.`);
+    console.log(`[CloudStore] Reloaded config (mode=${botConfig.botMode}), ${contactsMap.size} contacts, ${chatMemory.size} chats, paymentQr=${Boolean(paymentQrBuffer)}.`);
   }
   await startBot();
   startStreakScheduler();
