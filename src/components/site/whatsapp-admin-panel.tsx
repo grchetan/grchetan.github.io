@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
+  BookOpen,
   CheckCircle2,
   Loader2,
   MessageCircle,
@@ -37,6 +38,7 @@ type BotConfig = {
   ignoredNumbers: string[];
   ownerStatus?: string;
   quickNotes?: string;
+  ownerKnowledge?: string;
   contactRules?: ContactRule[];
   streakEnabled?: boolean;
   streakHours?: number[];
@@ -345,6 +347,7 @@ export function WhatsAppAdminPanel() {
               ...data.config,
               ownerStatus: typeof data.config.ownerStatus === "string" ? data.config.ownerStatus : "",
               quickNotes: typeof data.config.quickNotes === "string" ? data.config.quickNotes : "",
+              ownerKnowledge: typeof data.config.ownerKnowledge === "string" ? data.config.ownerKnowledge : "",
               contactRules: Array.isArray(data.config.contactRules) ? data.config.contactRules : [],
               streakEnabled: typeof data.config.streakEnabled === "boolean" ? data.config.streakEnabled : true,
               streakHours: hrs,
@@ -509,6 +512,7 @@ export function WhatsAppAdminPanel() {
           ...data.config,
           ownerStatus: typeof data.config.ownerStatus === "string" ? data.config.ownerStatus : "",
           quickNotes: typeof data.config.quickNotes === "string" ? data.config.quickNotes : "",
+          ownerKnowledge: typeof data.config.ownerKnowledge === "string" ? data.config.ownerKnowledge : "",
           contactRules: Array.isArray(data.config.contactRules) ? data.config.contactRules : [],
           streakEnabled: typeof data.config.streakEnabled === "boolean" ? data.config.streakEnabled : true,
           streakHours: hrs,
@@ -1288,6 +1292,73 @@ export function WhatsAppAdminPanel() {
               </div>
             </div>
 
+            {/* Personal Knowledge Base (Encrypted in Firebase — NEVER on GitHub!) */}
+            <div className="space-y-2 rounded-xl border border-ink/10 bg-paper p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="label !mb-0 inline-flex items-center gap-1.5">
+                  <BookOpen className="size-3.5 text-accent" />
+                  Personal Knowledge (About You)
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[0.65rem] text-ink-soft">
+                    {(config.ownerKnowledge || "").length}/3000
+                  </span>
+                  <label className="cursor-pointer rounded border border-ink/15 px-1.5 py-0.5 text-[0.65rem] font-medium text-ink-soft hover:bg-paper-tint hover:text-ink">
+                    Import .txt
+                    <input
+                      type="file"
+                      accept=".txt,.md,text/plain,text/markdown"
+                      className="sr-only"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          const text = String(reader.result || "").trim().slice(0, 3000);
+                          if (!text) {
+                            toast.error("File is empty.");
+                            return;
+                          }
+                          setConfig((prev) => ({ ...prev, ownerKnowledge: text }));
+                          toast.success("Loaded! Tap Save to encrypt & apply live.");
+                        };
+                        reader.onerror = () => toast.error("Could not read file.");
+                        reader.readAsText(file);
+                      }}
+                    />
+                  </label>
+                  {(config.ownerKnowledge || "").trim() ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfig((prev) => ({ ...prev, ownerKnowledge: "" }))
+                      }
+                      className="cursor-pointer rounded border border-rose-500/25 px-1.5 py-0.5 text-[0.65rem] font-medium text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
+                    >
+                      Clear
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+              <p className="text-[0.72rem] text-ink-soft">
+                Add facts AI should know about you (your UPI ID, laptop, phone, college, email, services, etc.). Encrypted privately in your Firebase database — never committed to GitHub.
+              </p>
+              <textarea
+                rows={4}
+                value={config.ownerKnowledge || ""}
+                onChange={(e) =>
+                  setConfig((prev) => ({
+                    ...prev,
+                    ownerKnowledge: e.target.value,
+                  }))
+                }
+                placeholder={"Example:\n- My UPI ID: yourname@bank\n- Laptop: ...\n- Phone: ...\n- College: ...\n- Services: React, Node, Full-stack websites"}
+                maxLength={3000}
+                className="admin-field !mt-1 resize-y leading-relaxed"
+              />
+            </div>
+
             {/* Daily Streak Guardian (LeetCode + GitHub Auto-Check — 0 AI credits!) */}
             <div className="space-y-2.5 rounded-xl border border-ink/10 bg-paper p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1396,6 +1467,7 @@ export function WhatsAppAdminPanel() {
                 config.triggerPrefix !== savedCfg.triggerPrefix ||
                 (config.ownerStatus || "") !== (savedCfg.ownerStatus || "") ||
                 (config.quickNotes || "") !== (savedCfg.quickNotes || "") ||
+                (config.ownerKnowledge || "") !== (savedCfg.ownerKnowledge || "") ||
                 (config.streakEnabled ?? true) !== (savedCfg.streakEnabled ?? true) ||
                 (config.leetcodeUser || "") !== (savedCfg.leetcodeUser || "") ||
                 (config.githubUser || "") !== (savedCfg.githubUser || "") ||
