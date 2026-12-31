@@ -68,13 +68,49 @@ function getTakeoverKeys(jid, msg) {
   return Array.from(keys);
 }
 
+function hasHumanMessageContent(raw) {
+  // Checks ONLY key presence (never reads message text!) so silent crypto/protocol packets don't trigger a false 5-min pause
+  const m = unwrapMessage(raw);
+  if (!m || typeof m !== "object") return false;
+  return Boolean(
+    m.conversation ||
+      m.extendedTextMessage ||
+      m.imageMessage ||
+      m.videoMessage ||
+      m.audioMessage ||
+      m.documentMessage ||
+      m.stickerMessage ||
+      m.locationMessage ||
+      m.contactMessage ||
+      m.contactsArrayMessage ||
+      m.sendPaymentMessage ||
+      m.requestPaymentMessage
+  );
+}
+
 function markOwnerTakeover(jid, msg) {
   const until = Date.now() + OWNER_TAKEOVER_PAUSE_MS;
-  for (const key of getTakeoverKeys(jid, msg)) {
+  const takeoverKeys = getTakeoverKeys(jid, msg);
+  const keySet = new Set(takeoverKeys);
+  for (const key of takeoverKeys) {
     ownerTakeoverUntil.set(key, until);
   }
-  // Clear stale bot memory ONLY for this single chat so it starts fresh after 5 min (zero confusion!)
-  if (chatMemory.delete(jid)) {
+  // Clear stale bot memory ONLY for this single contact (covers @lid & @s.whatsapp.net aliases!)
+  let cleared = false;
+  for (const memJid of Array.from(chatMemory.keys())) {
+    if (memJid === jid) {
+      chatMemory.delete(memJid);
+      cleared = true;
+      continue;
+    }
+    const digits = String(lidToPhone.get(memJid) || memJid.split("@")[0].split(":")[0] || "").replace(/\D/g, "");
+    const tail = digits.length >= 10 ? digits.slice(-10) : digits;
+    if ((digits && keySet.has(digits)) || (tail && keySet.has(tail))) {
+      chatMemory.delete(memJid);
+      cleared = true;
+    }
+  }
+  if (cleared) {
     scheduleSaveMemory();
   }
   if (ownerTakeoverUntil.size > 500) {
@@ -2406,8 +2442,12 @@ async function startBot() {
               targetJid !== "status@broadcast"
             ) {
               const tsRaw = Number(msg.messageTimestamp?.low ?? msg.messageTimestamp ?? 0);
-              const ageMs = tsRaw > 0 ? Date.now() - tsRaw * 1000 : 0;
-              if (ageMs >= -15_000 && ageMs <= 60_000) {
+              const ageMs = tsRaw > 0 ? Date.now() - tsRaw * 1000 : Infinity;
+              if (
+                hasHumanMessageContent(msg.message) &&
+                ageMs >= -15_000 &&
+                ageMs <= 60_000
+              ) {
                 markOwnerTakeover(targetJid, targetMsgForCheck);
                 console.log(`[TAKEOVER] Owner replied manually — paused this chat only for 5 min (${targetJid}).`);
               }
