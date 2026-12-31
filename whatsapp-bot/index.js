@@ -44,6 +44,56 @@ const PAYMENT_QR_REQUEST_RE = /\b(qr\s*(code\s*)?(de|dedo|bhej|bhejo|send|share|
 
 const cloudStore = createCloudStore(AUTH_DIR);
 const lastQrSentAt = new Map(); // jid -> timestamp
+const OWNER_TAKEOVER_PAUSE_MS = 5 * 60 * 1000; // 5-min per-chat pause when Chetan replies manually
+const ownerTakeoverUntil = new Map(); // normalized jid / 10-digit tail -> expiry timestamp (RAM only!)
+const botSentMsgIds = new Map(); // bot message id -> expiry timestamp (prevents self-pause echoes)
+
+function rememberBotMsgId(id) {
+  if (!id) return;
+  const now = Date.now();
+  botSentMsgIds.set(id, now + 2 * 60 * 1000);
+  if (botSentMsgIds.size > 300) {
+    for (const [k, exp] of botSentMsgIds.entries()) {
+      if (now > exp) botSentMsgIds.delete(k);
+    }
+  }
+}
+
+function getTakeoverKeys(jid, msg) {
+  const keys = new Set();
+  if (jid) keys.add(jid);
+  for (const d of getPhoneCandidates(msg, jid)) {
+    keys.add(d.length >= 10 ? d.slice(-10) : d);
+  }
+  return Array.from(keys);
+}
+
+function markOwnerTakeover(jid, msg) {
+  const until = Date.now() + OWNER_TAKEOVER_PAUSE_MS;
+  for (const key of getTakeoverKeys(jid, msg)) {
+    ownerTakeoverUntil.set(key, until);
+  }
+  // Clear stale bot memory ONLY for this single chat so it starts fresh after 5 min (zero confusion!)
+  if (chatMemory.delete(jid)) {
+    scheduleSaveMemory();
+  }
+  if (ownerTakeoverUntil.size > 500) {
+    const now = Date.now();
+    for (const [k, exp] of ownerTakeoverUntil.entries()) {
+      if (now > exp) ownerTakeoverUntil.delete(k);
+    }
+  }
+}
+
+function isOwnerTakeoverActive(jid, msg) {
+  const now = Date.now();
+  for (const key of getTakeoverKeys(jid, msg)) {
+    const exp = ownerTakeoverUntil.get(key) || 0;
+    if (now < exp) return true;
+    if (exp > 0) ownerTakeoverUntil.delete(key);
+  }
+  return false;
+}
 let paymentQrState = {
   enabled: false,
   upiId: "",
@@ -2027,11 +2077,12 @@ function startPrivateServer() {
               : botConfig.githubUser,
         };
         saveBotConfig(botConfig);
-        // On resume (PAUSED -> ON), clear stale cooldown/flood mutes so the very next message replies instantly!
+        // On resume (PAUSED -> ON), clear stale cooldown/flood mutes & per-chat takeover timers so next message replies instantly!
         if (!wasEnabled && botConfig.enabled) {
           lastReplyAt.clear();
           spamTracker.clear();
-          console.log("[CFG] Bot resumed — cleared cooldown & flood mutes.");
+          ownerTakeoverUntil.clear();
+          console.log("[CFG] Bot resumed — cleared cooldown, flood mutes & takeover timers.");
         }
         console.log(
           `[CFG] Saved live: enabled=${botConfig.enabled} mode=${botConfig.botMode} ignored=[${botConfig.ignoredNumbers.join(",")}] allowed=[${botConfig.allowedNumbers.join(",")}]`
@@ -2168,6 +2219,8 @@ function startPrivateServer() {
       contactsMap.clear();
       chatMemory.clear();
       lastReplyAt.clear();
+      ownerTakeoverUntil.clear();
+      botSentMsgIds.clear();
       spamTracker.clear();
       void cloudStore.saveNow(); // persist cleared session (keeps bot-config.json!)
       connectionState = "reconnecting";
@@ -2334,10 +2387,33 @@ async function startBot() {
           continue;
         }
 
-        // NEVER read or store other outgoing chats — ONLY check short streak commands in YOUR OWN self-chat!
+        // NEVER read or store other outgoing chats!
+        // For non-self outgoing messages: ONLY note a 5-min RAM pause timestamp (zero text read/saved/logged).
+        // For self-chat: handle short streak commands (`check`, `done`, `force done`).
         if (msg.key?.fromMe) {
           const ownId = msg.key?.id || "";
-          if (ownId && sentStreakMsgIds.has(ownId)) continue;
+          if (ownId && (sentStreakMsgIds.has(ownId) || botSentMsgIds.has(ownId))) continue;
+          const destOverride = msg.message?.deviceSentMessage?.destinationJid || "";
+          const targetJid = destOverride || jid;
+          // Pass null for msg when deviceSentMessage specifies destinationJid so own senderPn never leaks into target check!
+          const targetMsgForCheck = destOverride ? null : msg;
+          const isSelf = isSelfChatJid(targetJid, targetMsgForCheck, sock);
+          if (!isSelf) {
+            if (
+              targetJid &&
+              !targetJid.endsWith("@g.us") &&
+              !targetJid.endsWith("@newsletter") &&
+              targetJid !== "status@broadcast"
+            ) {
+              const tsRaw = Number(msg.messageTimestamp?.low ?? msg.messageTimestamp ?? 0);
+              const ageMs = tsRaw > 0 ? Date.now() - tsRaw * 1000 : 0;
+              if (ageMs >= -15_000 && ageMs <= 60_000) {
+                markOwnerTakeover(targetJid, targetMsgForCheck);
+                console.log(`[TAKEOVER] Owner replied manually — paused this chat only for 5 min (${targetJid}).`);
+              }
+            }
+            continue;
+          }
           const selfText = (extractPlainText(msg.message) || "").trim();
           if (selfText && selfText.length <= 25) {
             const isCheckCmd = STREAK_CHECK_RE.test(selfText);
@@ -2348,18 +2424,9 @@ async function startBot() {
             if (isCheckCmd || isForceAck || isRegularAck) {
               // Ignore old replayed history messages (> 2 min old)
               if (type === "append") {
-                const tsRaw = Number(msg.messageTimestamp || 0);
+                const tsRaw = Number(msg.messageTimestamp?.low ?? msg.messageTimestamp ?? 0);
                 const ageMs = tsRaw > 0 ? Date.now() - tsRaw * 1000 : Infinity;
                 if (ageMs > 120_000) continue;
-              }
-              const isSelf = isSelfChatJid(jid, msg, sock);
-              if (!isSelf) {
-                if (isCheckCmd) {
-                  console.log(
-                    `[Streak] Ignored non-self check (jid=${jid}, lid=${getOwnSelfLid(sock) ? "set" : "none"})`
-                  );
-                }
-                continue;
               }
               {
                 syncStreakDay();
@@ -2568,6 +2635,11 @@ async function startBot() {
           console.log(`[SKIP] ${phone || jid}: NOT in allowedNumbers`);
           continue;
         }
+        // Per-chat Human-Takeover Auto-Pause: stay quiet ONLY in the chat Chetan is actively texting (other chats keep running!)
+        if (isOwnerTakeoverActive(jid, msg)) {
+          console.log(`[SKIP] ${phone || jid}: owner takeover active (5m per-chat pause)`);
+          continue;
+        }
 
         const imageMeta = getIncomingImageMeta(msg);
         const rawText = extractTextMessage(msg);
@@ -2744,6 +2816,7 @@ async function startBot() {
           }
         }
         void sock.sendPresenceUpdate("paused", jid).catch(() => {});
+        rememberBotMsgId(sentMsg?.key?.id);
 
         repliedCount += 1;
         chatMemory.set(jid, {
