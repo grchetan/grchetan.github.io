@@ -2652,7 +2652,7 @@ async function startBot() {
 
         // For "append" events, only reply to fresh live messages (within last 2 min), never old history!
         if (type === "append") {
-          const tsRaw = Number(msg.messageTimestamp || 0);
+          const tsRaw = Number(msg.messageTimestamp?.low ?? msg.messageTimestamp ?? 0);
           const ageMs = tsRaw > 0 ? Date.now() - tsRaw * 1000 : Infinity;
           if (ageMs > 120_000) continue;
         }
