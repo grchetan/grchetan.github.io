@@ -157,21 +157,39 @@ function addFollowupRecord(record) {
     const sumKey = summary.toLowerCase().slice(0, 18);
     const moneyRe = /(₹|rs\.?|rupee|pay|return|wapas|lauta|amount|money|paise)/i;
     const isMoneyTopic = moneyRe.test(summary) || moneyRe.test(draftMessage);
-    const existing = followupsList.find((it) => {
-      if (it.status !== "scheduled" && it.status !== "awaiting_ok") return false;
+    const sameTargetFn = (it) => {
       const itTail = normalizePhoneDigits(it.targetPhone).slice(-10);
-      const sameTarget =
+      return (
         (it.targetJid && record.targetJid && it.targetJid === record.targetJid) ||
-        (tail.length === 10 && itTail === tail);
-      if (!sameTarget || getIstDateKey(it.dueAt) !== dayKey) return false;
-      const samePrefix = String(it.summary || "").toLowerCase().slice(0, 18) === sumKey;
-      const bothMoney = isMoneyTopic && (moneyRe.test(it.summary || "") || moneyRe.test(it.draftMessage || ""));
-      return samePrefix || bothMoney;
-    });
+        (tail.length === 10 && itTail === tail)
+      );
+    };
+    const existing =
+      followupsList.find((it) => {
+        if (it.status !== "scheduled" && it.status !== "awaiting_ok") return false;
+        if (!sameTargetFn(it) || getIstDateKey(it.dueAt) !== dayKey) return false;
+        const samePrefix = String(it.summary || "").toLowerCase().slice(0, 18) === sumKey;
+        const bothMoney = isMoneyTopic && (moneyRe.test(it.summary || "") || moneyRe.test(it.draftMessage || ""));
+        return samePrefix || bothMoney;
+      }) ||
+      // Also re-open a recently sent follow-up (<= 2h) if the contact postpones/snoozes it (e.g. "5 min baad karta hu")!
+      followupsList.find((it) => {
+        if (it.status !== "sent" || !sameTargetFn(it)) return false;
+        if (Date.now() - (it.sentAt || 0) > 2 * 60 * 60 * 1000) return false;
+        const samePrefix = String(it.summary || "").toLowerCase().slice(0, 18) === sumKey;
+        const bothMoney = isMoneyTopic && (moneyRe.test(it.summary || "") || moneyRe.test(it.draftMessage || ""));
+        return samePrefix || bothMoney;
+      });
     if (existing) {
+      const wasSent = existing.status === "sent";
+      existing.status = "scheduled";
+      existing.askPermission = true;
+      existing.permissionAskedAt = 0;
       existing.summary = summary;
       existing.draftMessage = draftMessage;
       existing.dueAt = dueAt;
+      existing.lastError = "";
+      if (wasSent) existing.snoozeCount = (existing.snoozeCount || 0) + 1;
       if (record.originalMsgKey?.id && record.originalMsgKey?.remoteJid) {
         existing.originalMsgKey = {
           remoteJid: String(record.originalMsgKey.remoteJid),
@@ -181,7 +199,7 @@ function addFollowupRecord(record) {
       }
       saveFollowupsNow(true);
       console.log(
-        `[FollowUp] Updated ${existing.id} in place -> "${existing.summary}" due ${formatIstLabel(existing.dueAt)} IST`
+        `[FollowUp] ${wasSent ? "Re-opened/snoozed" : "Updated"} ${existing.id} in place -> "${existing.summary}" due ${formatIstLabel(existing.dueAt)} IST`
       );
       return existing;
     }
@@ -219,6 +237,55 @@ function addFollowupRecord(record) {
     `[FollowUp] Saved ${entry.id} (${entry.source}, askOK=${entry.askPermission}) due ${formatIstLabel(entry.dueAt)} IST`
   );
   return entry;
+}
+
+function tryAutoSnoozeRecentFollowup(jid, phone, rawText, msgKey) {
+  const text = String(rawText || "").trim();
+  if (!text || text.length > 140) return null;
+  if (/\b(pehle|ago|hogaye|ho\s*gaye|piche|already\s*sent|bhej\s*diya|kar\s*diya|paid|done\s*hai)\b/i.test(text)) {
+    return null;
+  }
+  const m = /\b(\d{1,3})\s*(min(?:ute|utes|s)?|ghant[ea]|hrs?|hours?)\b/i.exec(text);
+  if (!m) return null;
+  if (!/\b(baad|me|mein|later|after|kar\s*d[eu]|karta|karti|bhej|de\s*d[eu]|lauta|return|pay|wait|ruk|call|abhi|thodi)\b/i.test(text)) {
+    return null;
+  }
+  const num = Number(m[1]);
+  const isHour = /^ghant|^hr|^hour/i.test(m[2]);
+  const minutes = isHour ? num * 60 : num;
+  if (!Number.isFinite(minutes) || minutes < 1 || minutes > 24 * 60) return null;
+
+  const tail = normalizePhoneDigits(phone).slice(-10);
+  const now = Date.now();
+  const recentSent = followupsList
+    .filter((it) => {
+      if (it.status !== "sent") return false;
+      if ((it.snoozeCount || 0) >= 3) return false;
+      if (now - (it.sentAt || 0) > 2 * 60 * 60 * 1000) return false;
+      const itTail = normalizePhoneDigits(it.targetPhone).slice(-10);
+      return (it.targetJid && it.targetJid === jid) || (tail.length === 10 && itTail === tail);
+    })
+    .sort((a, b) => (b.sentAt || 0) - (a.sentAt || 0))[0];
+  if (!recentSent) return null;
+
+  recentSent.status = "scheduled";
+  recentSent.askPermission = true; // ALWAYS ask Chetan's OK on self-chat again!
+  recentSent.permissionAskedAt = 0;
+  recentSent.dueAt = now + minutes * 60 * 1000;
+  recentSent.snoozeCount = (recentSent.snoozeCount || 0) + 1;
+  recentSent.lastError = "";
+  if (msgKey?.id && msgKey?.remoteJid) {
+    recentSent.originalMsgKey = {
+      remoteJid: String(msgKey.remoteJid),
+      id: String(msgKey.id),
+      fromMe: false,
+    };
+  }
+  saveFollowupsNow(true);
+  console.log(
+    `[FollowUp] Auto-snoozed ${recentSent.id} by ${minutes} min -> due ${formatIstLabel(recentSent.dueAt)} IST`
+  );
+  return recentSent;
 }
 
 function extractFollowupPayload(rawText) {
@@ -1766,7 +1833,7 @@ function buildSystemPrompt(senderName, userText, phone = "", userTurnCount = 1) 
     "MEMORY & CONTINUITY (CRITICAL): Carefully read EVERY previous message in the conversation history before replying. Remember details the person ALREADY shared (name, amount, reason, time, topic, urgency). NEVER re-ask a question whose answer is already in the chat history! Respond smoothly as a continuation of the ongoing chat.",
     "CLIENT / WORK / EXECUTIVE CHIEF-OF-STAFF MODE (HANDLE IT LIKE A PRO): Whenever a client, collaborator, or anyone wants Chetan to do real work (website, web app, mobile app, redesign, landing page, bug fix, hiring, project quote, partnership, or business task) — take complete ownership like a billionaire's left hand! (1) Confirm confidently right away ('Haan bilkul, Chetan websites aur apps banate hain — main details note kar leta hoon.' / 'Yes, Chetan handles that — let me gather the details so he can get straight to it.'), (2) Ask 2–3 crisp discovery questions (whichever aren't shared yet): exact requirement/type of work, approximate budget (if freelance/project), expected deadline/timeline, and preferred time for a quick call, (3) Mention portfolio (https://www.chetanprajapat.in) or email (contact.chetanprajapat@gmail.com) only if asked for examples/contact. Once details are shared, send ONE crisp executive summary + confirm Chetan will review and respond with the quote/plan when free. (Never invent fixed prices, never promise exact delivery dates, and never say 'Oh, sorry client sir!'.)",
     "MONEY / UDHAAR / PAISE RULE: Track 3 details across the FULL chat history: (1) Amount, (2) Reason, (3) Return time. STRICT: NEVER guess, invent, or reuse an amount/reason/time from examples or older unrelated messages! If ANY of the 3 details has NOT been stated by the sender in this chat, politely ASK for the missing detail(s) FIRST instead of recapping! Hinglish ask: 'Achha, kitne chahiye, kis kaam ke liye, aur kab tak lautaoge?' -> recap ONLY once stated: 'Theek hai, note kar liya — [amount], [time], [reason]. Chetan ko forward kar deta hoon, dekh lenge.' If the sender later corrects the amount or time (e.g. '200 nahi 400'), confirm the updated value cleanly. NEVER promise money or say 'he will arrange it'!",
-    `FOLLOW-UP PROMISE AUTO-MEMORY (ZERO LEAK — SILENT, USE ONLY REAL USER VALUES!): Scan the FULL conversation history — ONLY when the sender clearly stated BOTH a concrete promise AND a specific time/date (never invent missing amounts or times!), emit ONE hidden JSON marker at the very end of your reply (user NEVER sees it!):\n- Relative time (copy EXACT minutes/hours the sender said — e.g., if they said 15 min use 15, NOT a made-up number!): [SAVE_FOLLOWUP:{"inMinutes":<exact_minutes>,"summary":"<actual topic/amount>","draft":"<short polite follow-up using the exact real amount/topic>"}]\n- Calendar date/time (IST): [SAVE_FOLLOWUP:{"date":"YYYY-MM-DD","time":"HH:MM","summary":"<actual topic>","draft":"<short polite 1-line follow-up in sender's language>"}]\nUse "10:00" if only a date is given. If the sender later CORRECTS the amount, topic, or time (e.g. "not X, make it Y"), emit a fresh [SAVE_FOLLOWUP:...] with the UPDATED real values so the saved reminder updates automatically! Also if the sender replies to a past follow-up saying they can't pay/do it right now, respond calmly & politely ("Theek hai, koi baat nahi." / "Okay, noted.") — ZERO nagging!`,
+    `FOLLOW-UP PROMISE AUTO-MEMORY (ZERO LEAK — SILENT, USE ONLY REAL USER VALUES!): Scan the FULL conversation history — ONLY when the sender clearly stated BOTH a concrete promise AND a specific time/date (never invent missing amounts or times!), emit ONE hidden JSON marker at the very end of your reply (user NEVER sees it!):\n- Relative time (copy EXACT minutes/hours the sender said — e.g., if they said 15 min use 15, NOT a made-up number!): [SAVE_FOLLOWUP:{"inMinutes":<exact_minutes>,"summary":"<actual topic/amount>","draft":"<short polite follow-up using the exact real amount/topic>"}]\n- Calendar date/time (IST): [SAVE_FOLLOWUP:{"date":"YYYY-MM-DD","time":"HH:MM","summary":"<actual topic>","draft":"<short polite 1-line follow-up in sender's language>"}]\nUse "10:00" if only a date is given. If the sender later CORRECTS the amount/topic/time (e.g. "not X, make it Y") OR POSTPONES a follow-up that was just sent (e.g. "abhi 5 min baad karta hu", "kal subah kar dunga"), emit a fresh [SAVE_FOLLOWUP:...] with the NEW time & real topic so the reminder automatically re-schedules itself! Also if the sender says they can't pay/do it right now without giving a new time, respond calmly ("Theek hai, koi baat nahi." / "Okay, noted.") — ZERO nagging!`,
     "URGENT / ROOM RENT / BILLS / IMPORTANT WORK RULE: Match the sender's language and acknowledge politely and honestly (Hinglish: 'Theek hai, maine note kar liya hai. Chetan free hote hi khud dekh lenge.' | English: 'Got it, I\\'ve noted that down. Chetan will check as soon as he\\'s free.'). Never over-promise.",
     "GENERAL / EVERYDAY WORK: If someone asks a real question (info, study, tech, advice) or wants to leave a message for Chetan, handle it directly and helpfully yourself.",
     "Friends Privacy Rule: If NO friend card is listed below and someone asks about Chetan's friends, DO NOT reveal or hint at any names. Simply ask: 'Haan hain, kiska naam poochhna hai?'",
@@ -3372,6 +3439,14 @@ async function startBot() {
               ? { remoteJid: jid, id: msg.key.id, fromMe: false }
               : null,
           });
+        } else if (qrCheckText) {
+          // Deterministic safety net: if sender postpones a follow-up sent within 2h (e.g. "5 min baad karta hu"), re-open same #F1!
+          tryAutoSnoozeRecentFollowup(
+            jid,
+            phone,
+            qrCheckText,
+            msg.key?.id ? { remoteJid: jid, id: msg.key.id, fromMe: false } : null
+          );
         }
         const aiWantsQr = Boolean(aiResult?.sendQr) && !isExcludedPaymentQrRequest(qrCheckText);
         const canSendQr =
