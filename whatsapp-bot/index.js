@@ -48,8 +48,11 @@ function normalizePhoneDigits(raw) {
 }
 
 function parseIstDateTimeToMs(dateStr, timeStr = "10:00") {
-  const d = String(dateStr || "").trim();
+  let d = String(dateStr || "").trim();
   const tRaw = String(timeStr || "10:00").trim();
+  // Support both YYYY-MM-DD and DD-MM-YYYY / DD/MM/YYYY
+  const dmy = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(d);
+  if (dmy) d = `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return 0;
   const tm = /^(\d{1,2}):(\d{2})$/.exec(tRaw);
   const hh = tm ? String(Math.min(23, Math.max(0, Number(tm[1])))).padStart(2, "0") : "10";
@@ -210,13 +213,23 @@ function extractFollowupPayload(rawText) {
   try {
     const obj = JSON.parse(m[1]);
     if (!obj || typeof obj !== "object") return null;
-    const dueAt = parseIstDateTimeToMs(obj.date, obj.time || "10:00");
-    if (!dueAt || dueAt < Date.now() - 5 * 60 * 1000) return null;
+    let dueAt = 0;
+    const inMin = Number(obj.inMinutes ?? obj.in_minutes ?? 0);
+    if (Number.isFinite(inMin) && inMin >= 1 && inMin <= 60 * 24 * 30) {
+      dueAt = Date.now() + Math.round(inMin) * 60 * 1000;
+    } else {
+      dueAt = parseIstDateTimeToMs(obj.date, obj.time || "10:00");
+    }
+    if (!dueAt || dueAt < Date.now() - 5 * 60 * 1000) {
+      console.warn(`[FollowUp] Ignored invalid/past tag: ${m[1].slice(0, 120)}`);
+      return null;
+    }
     const draft = String(obj.draft || obj.message || "").trim().slice(0, 500);
     const summary = String(obj.summary || draft).trim().slice(0, 120);
     if (!draft) return null;
     return { dueAt, draftMessage: draft, summary };
-  } catch {
+  } catch (err) {
+    console.warn(`[FollowUp] Failed to parse tag JSON (${err?.message || err}): ${m[1].slice(0, 120)}`);
     return null;
   }
 }
@@ -1739,7 +1752,7 @@ function buildSystemPrompt(senderName, userText, phone = "", userTurnCount = 1) 
     "MEMORY & CONTINUITY (CRITICAL): Carefully read EVERY previous message in the conversation history before replying. Remember details the person ALREADY shared (name, amount, reason, time, topic, urgency). NEVER re-ask a question whose answer is already in the chat history! Respond smoothly as a continuation of the ongoing chat.",
     "CLIENT / WORK / EXECUTIVE CHIEF-OF-STAFF MODE (HANDLE IT LIKE A PRO): Whenever a client, collaborator, or anyone wants Chetan to do real work (website, web app, mobile app, redesign, landing page, bug fix, hiring, project quote, partnership, or business task) — take complete ownership like a billionaire's left hand! (1) Confirm confidently right away ('Haan bilkul, Chetan websites aur apps banate hain — main details note kar leta hoon.' / 'Yes, Chetan handles that — let me gather the details so he can get straight to it.'), (2) Ask 2–3 crisp discovery questions (whichever aren't shared yet): exact requirement/type of work, approximate budget (if freelance/project), expected deadline/timeline, and preferred time for a quick call, (3) Mention portfolio (https://www.chetanprajapat.in) or email (contact.chetanprajapat@gmail.com) only if asked for examples/contact. Once details are shared, send ONE crisp executive summary + confirm Chetan will review and respond with the quote/plan when free. (Never invent fixed prices, never promise exact delivery dates, and never say 'Oh, sorry client sir!'.)",
     "MONEY / UDHAAR / PAISE RULE: Track 3 details across the FULL chat history: (1) Amount, (2) Reason, (3) Return time. Ask ONLY for whichever detail(s) are STILL MISSING, in 1 polite natural line matching the sender's language! Hinglish: 'Achha, kitne chahiye, kis kaam ke liye, aur kab tak lautaoge?' -> recap: 'Theek hai, note kar liya — [amount], [time], [reason]. Chetan ko forward kar deta hoon, dekh lenge.' English: 'Sure, how much do you need, what is it for, and when can you return it?' -> recap: 'Got it, noted — [amount], [time], [reason]. I\\'ll pass this to Chetan once he\\'s free.' NEVER promise money or say 'he will arrange it'!",
-    `FOLLOW-UP PROMISE AUTO-MEMORY (ZERO LEAK — SILENT): Using the CURRENT LIVE DATE & TIME (IST) above, if the sender clearly states a future commitment, promise, payment return date, deadline, or timed task (e.g., "6 jan ko lauta dunga", "kal file bhej dunga", "Monday 5 PM ko call karunga", "5 tarikh ko rent bhej dunga"), silently append ONE hidden JSON marker at the very end of your reply: [SAVE_FOLLOWUP:{"date":"YYYY-MM-DD","time":"HH:MM","summary":"short topic","draft":"short polite 1-line follow-up msg in sender's language"}]. Use "10:00" if no specific time is given. Use IST 24h time. ONLY emit when a real concrete promise/date exists (NEVER for casual chat, jokes, greetings, or when already noted earlier in chat history). Also if the sender is replying to a past follow-up saying they can't pay/do it right now, respond calmly & politely ("Theek hai, koi baat nahi." / "Okay, noted.") — ZERO pressure or nagging!`,
+    `FOLLOW-UP PROMISE AUTO-MEMORY (ZERO LEAK — SILENT, CHECK FULL CHAT HISTORY!): Scan the FULL conversation history (not just the latest message!) — if the sender commits to returning money, paying, sending something, or calling at a specific relative time OR date (even split across 2 messages like turn 1: "10 min me lauta dunga" + turn 2: "200 karna hai", OR "6 jan ko lauta dunga", "kal file bhej dunga", "2 ghante me bhejunga", "Monday 5 PM ko call karunga"), emit ONE hidden JSON marker at the very end of your reply (the user will NEVER see it!):\n- For relative times (minutes/hours from now): [SAVE_FOLLOWUP:{"inMinutes":10,"summary":"₹200 return","draft":"Hey, 10 min ho gaye — ₹200 wapas karne wale the na?"}]\n- For calendar dates/times (IST): [SAVE_FOLLOWUP:{"date":"YYYY-MM-DD","time":"HH:MM","summary":"short topic","draft":"short polite 1-line follow-up msg in sender's language"}]\nUse "10:00" if only a date is given. ONLY emit when a concrete promise/time exists and you haven't already saved it earlier. Emit it RIGHT when you acknowledge/recap the promise! Also if the sender replies to a past follow-up saying they can't pay/do it right now, respond calmly & politely ("Theek hai, koi baat nahi." / "Okay, noted.") — ZERO nagging!`,
     "URGENT / ROOM RENT / BILLS / IMPORTANT WORK RULE: Match the sender's language and acknowledge politely and honestly (Hinglish: 'Theek hai, maine note kar liya hai. Chetan free hote hi khud dekh lenge.' | English: 'Got it, I\\'ve noted that down. Chetan will check as soon as he\\'s free.'). Never over-promise.",
     "GENERAL / EVERYDAY WORK: If someone asks a real question (info, study, tech, advice) or wants to leave a message for Chetan, handle it directly and helpfully yourself.",
     "Friends Privacy Rule: If NO friend card is listed below and someone asks about Chetan's friends, DO NOT reveal or hint at any names. Simply ask: 'Haan hain, kiska naam poochhna hai?'",
@@ -1869,7 +1882,7 @@ async function askGemini(systemInstruction, turns, imagePart = null) {
               contents,
               generationConfig: {
                 temperature: 0.72,
-                maxOutputTokens: 280,
+                maxOutputTokens: 360,
                 topP: 0.92,
               },
             }),
