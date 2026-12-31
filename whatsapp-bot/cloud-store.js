@@ -12,6 +12,8 @@ import zlib from "node:zlib";
 
 const COLLECTION = "wa_private_state";
 const DOC_ID = "nirvaan_session";
+const QR_DOC_ID = "nirvaan_payment_qr"; // Separate encrypted doc so HD QR never crowds out Signal session keys!
+const QR_FILE_NAME = "payment-qr.json";
 const MAX_PAYLOAD_BYTES = 900_000; // safely below Firestore's 1 MB doc limit
 
 let cachedToken = "";
@@ -121,10 +123,10 @@ async function getAccessToken(sa) {
   return cachedToken;
 }
 
-function docUrl(sa) {
+function docUrl(sa, docId = DOC_ID) {
   return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     sa.projectId
-  )}/databases/(default)/documents/${COLLECTION}/${DOC_ID}`;
+  )}/databases/(default)/documents/${COLLECTION}/${docId}`;
 }
 
 export function createCloudStore(authDir) {
@@ -141,39 +143,55 @@ export function createCloudStore(authDir) {
 
   const key = getEncryptionKey(sa);
   const absDir = path.resolve(authDir);
+  let lastSavedQrHash = ""; // avoid re-uploading or re-deleting unchanged payment-qr.json on every Signal key rotation!
+  const hashQr = (content) =>
+    content ? crypto.createHash("sha256").update(content).digest("hex").slice(0, 16) : "";
   console.log(`[CloudStore] Enabled — encrypted backup active on project "${sa.projectId}".`);
+
+  async function restoreDoc(token, docId) {
+    const resp = await fetch(docUrl(sa, docId), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.status === 404) return null;
+    if (!resp.ok) {
+      console.warn(`[CloudStore] Restore ${docId} HTTP ${resp.status}`);
+      return null;
+    }
+    const doc = await resp.json();
+    const blob = doc?.fields?.blob?.stringValue;
+    if (!blob) return null;
+    return decryptObject(blob, key);
+  }
 
   async function restore() {
     try {
       const token = await getAccessToken(sa);
-      const resp = await fetch(docUrl(sa), {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (resp.status === 404) {
+      const sessionFiles = await restoreDoc(token, DOC_ID);
+      const qrFiles = await restoreDoc(token, QR_DOC_ID).catch(() => null);
+      if (!sessionFiles && !qrFiles) {
         console.log("[CloudStore] No existing cloud session yet — fresh QR ready.");
         return false;
       }
-      if (!resp.ok) {
-        console.warn(`[CloudStore] Restore HTTP ${resp.status}`);
-        return false;
-      }
-      const doc = await resp.json();
-      const blob = doc?.fields?.blob?.stringValue;
-      if (!blob) return false;
-
-      const files = decryptObject(blob, key);
-      if (!files || typeof files !== "object") return false;
 
       fs.mkdirSync(absDir, { recursive: true });
       let count = 0;
-      for (const [name, content] of Object.entries(files)) {
-        // Strict basename check to prevent path traversal
-        if (!name || name.includes("/") || name.includes("\\") || name.includes("..")) continue;
-        if (typeof content !== "string") continue;
-        fs.writeFileSync(path.join(absDir, name), content, "utf8");
-        count += 1;
+      const writeEntries = (obj) => {
+        if (!obj || typeof obj !== "object") return;
+        for (const [name, content] of Object.entries(obj)) {
+          // Strict basename check to prevent path traversal
+          if (!name || name.includes("/") || name.includes("\\") || name.includes("..")) continue;
+          if (typeof content !== "string") continue;
+          fs.writeFileSync(path.join(absDir, name), content, "utf8");
+          count += 1;
+        }
+      };
+      // Restore session doc first (includes legacy payment-qr.json if migrating), then dedicated QR doc wins!
+      writeEntries(sessionFiles);
+      writeEntries(qrFiles);
+      if (qrFiles && typeof qrFiles[QR_FILE_NAME] === "string") {
+        lastSavedQrHash = hashQr(qrFiles[QR_FILE_NAME]);
       }
-      console.log(`[CloudStore] Restored ${count} encrypted files from Firebase!`);
+      console.log(`[CloudStore] Restored ${count} encrypted files from Firebase (separate QR doc active)!`);
       return count > 0;
     } catch (err) {
       console.warn("[CloudStore] Restore failed (fresh QR will be generated):", err?.message || err);
@@ -186,6 +204,7 @@ export function createCloudStore(authDir) {
     if (!fs.existsSync(absDir)) return out;
     for (const entry of fs.readdirSync(absDir)) {
       if (!entry.endsWith(".json")) continue;
+      if (entry === QR_FILE_NAME) continue; // Stored in dedicated QR_DOC_ID so Signal keys always stay tiny!
       if (!includeMemory && entry === "memory.json") continue;
       const full = path.join(absDir, entry);
       try {
@@ -198,6 +217,32 @@ export function createCloudStore(authDir) {
     return out;
   }
 
+  async function patchEncryptedDoc(token, docId, payloadObj) {
+    const blob = encryptObject(payloadObj, key);
+    if (blob.length > MAX_PAYLOAD_BYTES) {
+      return { ok: false, tooLarge: true, size: blob.length };
+    }
+    const resp = await fetch(docUrl(sa, docId), {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        fields: {
+          blob: { stringValue: blob },
+          updatedAt: { integerValue: String(Date.now()) },
+        },
+      }),
+    });
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => "");
+      console.warn(`[CloudStore] Save ${docId} HTTP ${resp.status}: ${errText.slice(0, 120)}`);
+      return { ok: false, tooLarge: false, status: resp.status };
+    }
+    return { ok: true, size: blob.length };
+  }
+
   async function saveNow() {
     if (savingInFlight) {
       pendingSave = true;
@@ -205,33 +250,42 @@ export function createCloudStore(authDir) {
     }
     savingInFlight = true;
     try {
-      let blob = encryptObject(collectFiles(true), key);
-      if (blob.length > MAX_PAYLOAD_BYTES) {
-        console.warn("[CloudStore] Payload large — skipping memory.json to protect session.");
-        blob = encryptObject(collectFiles(false), key);
+      const token = await getAccessToken(sa);
+
+      // 1) Save Signal session & bot configs separately (always tiny & never blocked by HD QR!)
+      let sessionRes = await patchEncryptedDoc(token, DOC_ID, collectFiles(true));
+      if (sessionRes.tooLarge) {
+        console.warn("[CloudStore] Session large — skipping memory.json to protect Signal keys.");
+        sessionRes = await patchEncryptedDoc(token, DOC_ID, collectFiles(false));
       }
-      if (blob.length > MAX_PAYLOAD_BYTES) {
-        console.warn("[CloudStore] Encrypted session exceeded 900KB Firestore limit; skipping upload.");
-        return;
+      if (sessionRes.tooLarge) {
+        console.warn(`[CloudStore] Encrypted session exceeded 900KB Firestore limit (${sessionRes.size}B); skipping upload.`);
       }
 
-      const token = await getAccessToken(sa);
-      const resp = await fetch(docUrl(sa), {
-        method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          fields: {
-            blob: { stringValue: blob },
-            updatedAt: { integerValue: String(Date.now()) },
-          },
-        }),
-      });
-      if (!resp.ok) {
-        const errText = await resp.text().catch(() => "");
-        console.warn(`[CloudStore] Save HTTP ${resp.status}: ${errText.slice(0, 120)}`);
+      // 2) Save HD payment-qr.json in its OWN encrypted Firestore doc ONLY when changed (or delete once if removed)
+      const qrPath = path.join(absDir, QR_FILE_NAME);
+      if (fs.existsSync(qrPath)) {
+        try {
+          const qrContent = fs.readFileSync(qrPath, "utf8");
+          const nextHash = hashQr(qrContent);
+          if (nextHash !== lastSavedQrHash) {
+            const qrRes = await patchEncryptedDoc(token, QR_DOC_ID, { [QR_FILE_NAME]: qrContent });
+            if (qrRes.ok) lastSavedQrHash = nextHash;
+            else if (qrRes.tooLarge) {
+              console.warn(`[CloudStore] Payment QR exceeded 900KB limit (${qrRes.size}B).`);
+            }
+          }
+        } catch {
+          // ignore transient QR read error
+        }
+      } else if (lastSavedQrHash) {
+        const delResp = await fetch(docUrl(sa, QR_DOC_ID), {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => null);
+        if (delResp && (delResp.ok || delResp.status === 404)) {
+          lastSavedQrHash = "";
+        }
       }
     } catch (err) {
       console.warn("[CloudStore] Save failed:", err?.message || err);

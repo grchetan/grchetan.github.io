@@ -2785,6 +2785,14 @@ function startPrivateServer() {
       return;
     }
 
+    if (req.method === "POST" && urlPath === "/api/reconnect") {
+      // Soft reconnect: keeps auth_info, payment-qr.json & followups.json 100% intact (NO QR re-scan!)
+      scheduleReconnect("admin soft reconnect", 400);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+
     if (req.method === "POST" && urlPath === "/logout") {
       if (restartTimer) {
         clearTimeout(restartTimer);
@@ -2875,7 +2883,58 @@ const silentBaileysLogger = {
   },
 };
 
+let startingBot = false;
+
+function cleanupActiveSocket() {
+  const prev = activeSock;
+  activeSock = null;
+  if (!prev) return;
+  try {
+    prev.ev?.removeAllListeners?.();
+  } catch {
+    // ignore
+  }
+  try {
+    prev.end?.(new Error("Replaced by reconnect"));
+  } catch {
+    // ignore
+  }
+}
+
+function scheduleReconnect(reason, delayMs = 2500) {
+  connectionState = "reconnecting";
+  console.log(`[Connection] Scheduling reconnect (${reason}) in ${delayMs}ms...`);
+  cleanupActiveSocket();
+  if (restartTimer) clearTimeout(restartTimer);
+  restartTimer = setTimeout(() => {
+    restartTimer = null;
+    void startBot();
+  }, delayMs);
+}
+
+function startSocketWatchdog() {
+  setInterval(() => {
+    if (connectionState !== "connected" || startingBot || restartTimer) return;
+    const ws = activeSock?.ws;
+    const closed =
+      !activeSock ||
+      !ws ||
+      ws.isOpen === false ||
+      ws.isClosed === true ||
+      (typeof ws.socket?.readyState === "number" && ws.socket.readyState !== 1) ||
+      (typeof ws.readyState === "number" && ws.readyState !== 1);
+    if (closed) {
+      scheduleReconnect("watchdog detected dead/zombie WebSocket", 1500);
+    }
+  }, 60_000);
+  console.log("[Watchdog] Active — checking WhatsApp WebSocket health every 60s.");
+}
+
 async function startBot() {
+  if (startingBot) return;
+  startingBot = true;
+  try {
+  cleanupActiveSocket();
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   // Persist Signal session/ratchet key rotations to Firebase (creds.update alone does NOT fire for session-* updates!)
   if (state?.keys && typeof state.keys.set === "function") {
@@ -3582,6 +3641,17 @@ async function startBot() {
       }
     }
   });
+  } catch (err) {
+    console.error("[Bot] startBot failed — retrying in 5s:", err?.message || err);
+    connectionState = "reconnecting";
+    if (restartTimer) clearTimeout(restartTimer);
+    restartTimer = setTimeout(() => {
+      restartTimer = null;
+      void startBot();
+    }, 5000);
+  } finally {
+    startingBot = false;
+  }
 }
 
 function startKeepAlive() {
@@ -3650,6 +3720,7 @@ async function bootstrap() {
     console.log(`[CloudStore] Reloaded config (mode=${botConfig.botMode}), ${contactsMap.size} contacts, ${chatMemory.size} chats, paymentQr=${Boolean(paymentQrBuffer)}, followups=${followupsList.length}.`);
   }
   await startBot();
+  startSocketWatchdog();
   startStreakScheduler();
   startFollowupScheduler();
 }

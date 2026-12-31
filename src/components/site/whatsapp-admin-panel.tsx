@@ -827,6 +827,37 @@ export function WhatsAppAdminPanel() {
     }
   }
 
+  async function softReconnect() {
+    if (!token) return;
+    try {
+      const resp = await fetch(`${cleanBase()}/api/reconnect`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (resp.status === 401) {
+        saveSession(null);
+        setToken(null);
+        setStatus(null);
+        toast.error("Session expired — sign in again.");
+        return;
+      }
+      if (!resp.ok) {
+        toast.error("Could not reconnect.");
+        return;
+      }
+      setStatus((prev) =>
+        prev ? { ...prev, connectionState: "reconnecting" } : null,
+      );
+      toast.success("Reconnecting WhatsApp (no QR needed)...");
+      window.setTimeout(
+        () => void fetchStatusWithToken(cleanBase(), token, true),
+        2500,
+      );
+    } catch {
+      toast.error("Failed to reach bot server.");
+    }
+  }
+
   async function disconnectAndRelink() {
     if (!token) return;
     if (!window.confirm("Disconnect WhatsApp and generate a fresh QR code?")) return;
@@ -1056,13 +1087,22 @@ export function WhatsAppAdminPanel() {
               </p>
             )}
 
-            <button
-              type="button"
-              onClick={() => void disconnectAndRelink()}
-              className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/[0.08] px-3 py-2 text-[0.78rem] font-semibold text-rose-600 transition-colors hover:bg-rose-500/15 dark:text-rose-400"
-            >
-              <Trash2 className="size-3.5" /> Logout / Link New Number (QR)
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => void softReconnect()}
+                className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-ink/15 bg-paper px-3 py-2 text-[0.78rem] font-semibold text-ink transition-colors hover:bg-paper-tint"
+              >
+                <RefreshCw className="size-3.5" /> Reconnect (No QR)
+              </button>
+              <button
+                type="button"
+                onClick={() => void disconnectAndRelink()}
+                className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/[0.08] px-3 py-2 text-[0.78rem] font-semibold text-rose-600 transition-colors hover:bg-rose-500/15 dark:text-rose-400"
+              >
+                <Trash2 className="size-3.5" /> Logout / Link New Number (QR)
+              </button>
+            </div>
           </div>
 
           {/* Right: Live Numbers & Mode Manager */}
