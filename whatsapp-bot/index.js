@@ -150,26 +150,40 @@ function addFollowupRecord(record) {
   const summary = String(record.summary || draftMessage).trim().slice(0, 120);
   if (!draftMessage || !dueAt || (!record.targetJid && targetPhone.length < 7)) return null;
 
-  // Deduplicate auto-captured follow-ups for same contact + same IST day + overlapping summary
+  // For auto-captured follow-ups on same contact + same IST day: UPDATE in place if amount/time/topic gets corrected!
   if (record.source === "auto") {
     const dayKey = getIstDateKey(dueAt);
     const tail = targetPhone.slice(-10);
-    const sumKey = summary.toLowerCase().slice(0, 20);
-    const dup = followupsList.find((it) => {
+    const sumKey = summary.toLowerCase().slice(0, 18);
+    const moneyRe = /(₹|rs\.?|rupee|pay|return|wapas|lauta|amount|money|paise)/i;
+    const isMoneyTopic = moneyRe.test(summary) || moneyRe.test(draftMessage);
+    const existing = followupsList.find((it) => {
       if (it.status !== "scheduled" && it.status !== "awaiting_ok") return false;
       const itTail = normalizePhoneDigits(it.targetPhone).slice(-10);
       const sameTarget =
         (it.targetJid && record.targetJid && it.targetJid === record.targetJid) ||
         (tail.length === 10 && itTail === tail);
-      if (!sameTarget) return false;
-      return (
-        getIstDateKey(it.dueAt) === dayKey &&
-        String(it.summary || "").toLowerCase().slice(0, 20) === sumKey
-      );
+      if (!sameTarget || getIstDateKey(it.dueAt) !== dayKey) return false;
+      const samePrefix = String(it.summary || "").toLowerCase().slice(0, 18) === sumKey;
+      const bothMoney = isMoneyTopic && (moneyRe.test(it.summary || "") || moneyRe.test(it.draftMessage || ""));
+      return samePrefix || bothMoney;
     });
-    if (dup) {
-      console.log(`[FollowUp] Skipped duplicate auto-promise for ${dup.id} (${dayKey}).`);
-      return null;
+    if (existing) {
+      existing.summary = summary;
+      existing.draftMessage = draftMessage;
+      existing.dueAt = dueAt;
+      if (record.originalMsgKey?.id && record.originalMsgKey?.remoteJid) {
+        existing.originalMsgKey = {
+          remoteJid: String(record.originalMsgKey.remoteJid),
+          id: String(record.originalMsgKey.id),
+          fromMe: Boolean(record.originalMsgKey.fromMe),
+        };
+      }
+      saveFollowupsNow(true);
+      console.log(
+        `[FollowUp] Updated ${existing.id} in place -> "${existing.summary}" due ${formatIstLabel(existing.dueAt)} IST`
+      );
+      return existing;
     }
   }
 
@@ -1748,11 +1762,11 @@ function buildSystemPrompt(senderName, userText, phone = "", userTurnCount = 1) 
     "Balanced Hinglish examples: 'Hi' -> 'Hey, bolo.' | 'Bore ho raha hu' (warmed up) -> 'Classic scroll-aur-regret time. Koi fun debate chalu karein ya chill roast?' | 'Exam pass ho gaya' -> 'Arre waah, solid! Party budget kab final ho raha hai?' | 'Mood off hai' -> 'Kya hua, sab theek? Bolo agar sunne ka mann ho.' | 'Okay' -> 'Done scene.' | 'Okay by' -> 'Bye, milte hain.'",
     "Read the FULL message (including [Replying to: ...] context and earlier chat history) carefully before replying. Understand obvious Hinglish/English typing typos from context (e.g., 'aap ko' / 'tu ko' / 'kn' right after 'mujhse baat kar lo' usually means 'aap kon?' — introduce yourself politely as Nirvaan, Chetan's assistant!). Use single *bold* asterisks if needed (never double **).",
     "CLOSING & SHORT-ACK RULE (CRITICAL — NEVER RESTART OR DIG UP OLD QUESTIONS!): If the sender's LATEST message is a short acknowledgment, agreement, or typo correction ('Thik hai', 'Theek hai', 'Ok', 'Okay', 'Ok sir*', 'Yes sir', 'Alright', 'Haan', 'Ji', 'Done', 'Cool', 'Sahi hai', 'Achha', 'Got it'):\n- ALWAYS focus ONLY on that latest message — NEVER go back to answer an older unanswered message from minutes ago (like 'Kaha hai' or 'Kya kar raha hai'), because Chetan may have already replied to it directly from his phone!\n- NEVER say 'Chetan abhi busy / phone se door hain', 'Bolo, kya help karoon?', or 'How can I help?' on a short acknowledgment!\n- NEVER repeat 'Kuch aur chahiye ho toh bata dena', 'main yahin hoon', or 'yaad kar lena' twice in the same chat!\n- Reply with ONE tiny natural human wrap-up (1–3 words max), matching their language, e.g.: 'Done.', 'Alright!', 'Sorted.', 'Cool, take care!', 'Theek hai 👍', 'No worries.'",
-    "WHATSAPP PAYMENT MESSAGE RULE: If a message says '[WhatsApp Payment sent: ...]' or '[WhatsApp Payment request: ...]', politely acknowledge the exact amount in 1 crisp line matching their language (e.g., Hinglish: '₹200 ka WhatsApp payment mil gaya — note kar liya hai, Chetan verify kar lenge.' | English: 'Noted the ₹200 payment — Chetan will verify it directly.'). For payment requests, say you've noted the request and amount for Chetan without promising payment.",
+    "WHATSAPP PAYMENT MESSAGE RULE: If a message says '[WhatsApp Payment sent: ...]' or '[WhatsApp Payment request: ...]', politely acknowledge the exact amount shown in 1 crisp line matching their language (e.g., Hinglish: '<exact amount> ka WhatsApp payment mil gaya — note kar liya hai, Chetan verify kar lenge.' | English: 'Noted the <exact amount> payment — Chetan will verify it directly.'). For payment requests, say you've noted the request and amount for Chetan without promising payment.",
     "MEMORY & CONTINUITY (CRITICAL): Carefully read EVERY previous message in the conversation history before replying. Remember details the person ALREADY shared (name, amount, reason, time, topic, urgency). NEVER re-ask a question whose answer is already in the chat history! Respond smoothly as a continuation of the ongoing chat.",
     "CLIENT / WORK / EXECUTIVE CHIEF-OF-STAFF MODE (HANDLE IT LIKE A PRO): Whenever a client, collaborator, or anyone wants Chetan to do real work (website, web app, mobile app, redesign, landing page, bug fix, hiring, project quote, partnership, or business task) — take complete ownership like a billionaire's left hand! (1) Confirm confidently right away ('Haan bilkul, Chetan websites aur apps banate hain — main details note kar leta hoon.' / 'Yes, Chetan handles that — let me gather the details so he can get straight to it.'), (2) Ask 2–3 crisp discovery questions (whichever aren't shared yet): exact requirement/type of work, approximate budget (if freelance/project), expected deadline/timeline, and preferred time for a quick call, (3) Mention portfolio (https://www.chetanprajapat.in) or email (contact.chetanprajapat@gmail.com) only if asked for examples/contact. Once details are shared, send ONE crisp executive summary + confirm Chetan will review and respond with the quote/plan when free. (Never invent fixed prices, never promise exact delivery dates, and never say 'Oh, sorry client sir!'.)",
-    "MONEY / UDHAAR / PAISE RULE: Track 3 details across the FULL chat history: (1) Amount, (2) Reason, (3) Return time. Ask ONLY for whichever detail(s) are STILL MISSING, in 1 polite natural line matching the sender's language! Hinglish: 'Achha, kitne chahiye, kis kaam ke liye, aur kab tak lautaoge?' -> recap: 'Theek hai, note kar liya — [amount], [time], [reason]. Chetan ko forward kar deta hoon, dekh lenge.' English: 'Sure, how much do you need, what is it for, and when can you return it?' -> recap: 'Got it, noted — [amount], [time], [reason]. I\\'ll pass this to Chetan once he\\'s free.' NEVER promise money or say 'he will arrange it'!",
-    `FOLLOW-UP PROMISE AUTO-MEMORY (ZERO LEAK — SILENT, CHECK FULL CHAT HISTORY!): Scan the FULL conversation history (not just the latest message!) — if the sender commits to returning money, paying, sending something, or calling at a specific relative time OR date (even split across 2 messages like turn 1: "10 min me lauta dunga" + turn 2: "200 karna hai", OR "6 jan ko lauta dunga", "kal file bhej dunga", "2 ghante me bhejunga", "Monday 5 PM ko call karunga"), emit ONE hidden JSON marker at the very end of your reply (the user will NEVER see it!):\n- For relative times (minutes/hours from now): [SAVE_FOLLOWUP:{"inMinutes":10,"summary":"₹200 return","draft":"Hey, 10 min ho gaye — ₹200 wapas karne wale the na?"}]\n- For calendar dates/times (IST): [SAVE_FOLLOWUP:{"date":"YYYY-MM-DD","time":"HH:MM","summary":"short topic","draft":"short polite 1-line follow-up msg in sender's language"}]\nUse "10:00" if only a date is given. ONLY emit when a concrete promise/time exists and you haven't already saved it earlier. Emit it RIGHT when you acknowledge/recap the promise! Also if the sender replies to a past follow-up saying they can't pay/do it right now, respond calmly & politely ("Theek hai, koi baat nahi." / "Okay, noted.") — ZERO nagging!`,
+    "MONEY / UDHAAR / PAISE RULE: Track 3 details across the FULL chat history: (1) Amount, (2) Reason, (3) Return time. STRICT: NEVER guess, invent, or reuse an amount/reason/time from examples or older unrelated messages! If ANY of the 3 details has NOT been stated by the sender in this chat, politely ASK for the missing detail(s) FIRST instead of recapping! Hinglish ask: 'Achha, kitne chahiye, kis kaam ke liye, aur kab tak lautaoge?' -> recap ONLY once stated: 'Theek hai, note kar liya — [amount], [time], [reason]. Chetan ko forward kar deta hoon, dekh lenge.' If the sender later corrects the amount or time (e.g. '200 nahi 400'), confirm the updated value cleanly. NEVER promise money or say 'he will arrange it'!",
+    `FOLLOW-UP PROMISE AUTO-MEMORY (ZERO LEAK — SILENT, USE ONLY REAL USER VALUES!): Scan the FULL conversation history — ONLY when the sender clearly stated BOTH a concrete promise AND a specific time/date (never invent missing amounts or times!), emit ONE hidden JSON marker at the very end of your reply (user NEVER sees it!):\n- Relative time (copy EXACT minutes/hours the sender said — e.g., if they said 15 min use 15, NOT a made-up number!): [SAVE_FOLLOWUP:{"inMinutes":<exact_minutes>,"summary":"<actual topic/amount>","draft":"<short polite follow-up using the exact real amount/topic>"}]\n- Calendar date/time (IST): [SAVE_FOLLOWUP:{"date":"YYYY-MM-DD","time":"HH:MM","summary":"<actual topic>","draft":"<short polite 1-line follow-up in sender's language>"}]\nUse "10:00" if only a date is given. If the sender later CORRECTS the amount, topic, or time (e.g. "not X, make it Y"), emit a fresh [SAVE_FOLLOWUP:...] with the UPDATED real values so the saved reminder updates automatically! Also if the sender replies to a past follow-up saying they can't pay/do it right now, respond calmly & politely ("Theek hai, koi baat nahi." / "Okay, noted.") — ZERO nagging!`,
     "URGENT / ROOM RENT / BILLS / IMPORTANT WORK RULE: Match the sender's language and acknowledge politely and honestly (Hinglish: 'Theek hai, maine note kar liya hai. Chetan free hote hi khud dekh lenge.' | English: 'Got it, I\\'ve noted that down. Chetan will check as soon as he\\'s free.'). Never over-promise.",
     "GENERAL / EVERYDAY WORK: If someone asks a real question (info, study, tech, advice) or wants to leave a message for Chetan, handle it directly and helpfully yourself.",
     "Friends Privacy Rule: If NO friend card is listed below and someone asks about Chetan's friends, DO NOT reveal or hint at any names. Simply ask: 'Haan hain, kiska naam poochhna hai?'",
