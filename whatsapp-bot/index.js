@@ -29,6 +29,325 @@ const CONFIG_FILE = path.resolve(AUTH_DIR, "bot-config.json");
 const CONTACTS_FILE = path.resolve(AUTH_DIR, "contacts.json");
 const MEMORY_FILE = path.resolve(AUTH_DIR, "memory.json");
 const STREAK_FILE = path.resolve(AUTH_DIR, "streak-state.json");
+const FOLLOWUPS_FILE = path.resolve(AUTH_DIR, "followups.json");
+const MAX_FOLLOWUPS = 100;
+const FOLLOWUP_TAG_RE = /\[SAVE_FOLLOWUP\s*:\s*\{[\s\S]*?\}\s*\]/gi;
+const FOLLOWUP_TAG_CAPTURE_RE = /\[SAVE_FOLLOWUP\s*:\s*(\{[\s\S]*?\})\s*\]/i;
+const FOLLOWUP_CMD_WITH_ID_RE = /^(ok|okay|yes|ha|haan|send|no|nahi|cancel|skip|done)\s+(f\d+)$/i;
+const FOLLOWUP_SINGLE_CMD_RE = /^(ok|okay|send|no|skip)$/i;
+const FOLLOWUP_LIST_CMD_RE = /^(followups|reminders|pending)$/i;
+
+let followupsList = [];
+let followupSeq = 1;
+
+function normalizePhoneDigits(raw) {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (digits.length === 10) return `91${digits}`;
+  return digits;
+}
+
+function parseIstDateTimeToMs(dateStr, timeStr = "10:00") {
+  const d = String(dateStr || "").trim();
+  const tRaw = String(timeStr || "10:00").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return 0;
+  const tm = /^(\d{1,2}):(\d{2})$/.exec(tRaw);
+  const hh = tm ? String(Math.min(23, Math.max(0, Number(tm[1])))).padStart(2, "0") : "10";
+  const mm = tm ? String(Math.min(59, Math.max(0, Number(tm[2])))).padStart(2, "0") : "00";
+  const ms = Date.parse(`${d}T${hh}:${mm}:00+05:30`);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function formatIstLabel(ms) {
+  if (!ms || !Number.isFinite(ms)) return "—";
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(new Date(ms));
+}
+
+function getIstDateKey(ms) {
+  if (!ms || !Number.isFinite(ms)) return "";
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(ms));
+}
+
+function loadFollowups() {
+  followupsList = [];
+  followupSeq = 1;
+  try {
+    if (!fs.existsSync(FOLLOWUPS_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(FOLLOWUPS_FILE, "utf8"));
+    if (Array.isArray(raw)) {
+      followupsList = raw
+        .filter((item) => item && typeof item === "object" && typeof item.id === "string")
+        .slice(-MAX_FOLLOWUPS);
+      for (const it of followupsList) {
+        const m = /^F(\d+)$/i.exec(it.id);
+        if (m) followupSeq = Math.max(followupSeq, Number(m[1]) + 1);
+      }
+    }
+  } catch (err) {
+    console.warn("[FollowUp] Failed to load followups.json:", err?.message || err);
+  }
+}
+
+function pruneFollowups() {
+  if (followupsList.length <= MAX_FOLLOWUPS) return;
+  const active = followupsList.filter((i) => i.status === "scheduled" || i.status === "awaiting_ok");
+  const done = followupsList
+    .filter((i) => i.status !== "scheduled" && i.status !== "awaiting_ok")
+    .sort((a, b) => (b.sentAt || b.createdAt || 0) - (a.sentAt || a.createdAt || 0))
+    .slice(0, Math.max(0, MAX_FOLLOWUPS - active.length));
+  followupsList = [...active, ...done].slice(0, MAX_FOLLOWUPS);
+}
+
+function saveFollowupsNow(syncCloud = true) {
+  try {
+    pruneFollowups();
+    fs.mkdirSync(path.resolve(AUTH_DIR), { recursive: true });
+    fs.writeFileSync(FOLLOWUPS_FILE, JSON.stringify(followupsList), "utf8");
+    if (syncCloud) void cloudStore.saveNow();
+    else cloudStore.scheduleSave(4000);
+  } catch (err) {
+    console.warn("[FollowUp] Save failed:", err?.message || err);
+  }
+}
+
+function nextFollowupId() {
+  const id = `F${followupSeq}`;
+  followupSeq += 1;
+  return id;
+}
+
+function sortedFollowups() {
+  const rank = { awaiting_ok: 0, scheduled: 1, failed: 2, sent: 3, cancelled: 4 };
+  return [...followupsList].sort((a, b) => {
+    const ra = rank[a.status] ?? 5;
+    const rb = rank[b.status] ?? 5;
+    if (ra !== rb) return ra - rb;
+    if (ra <= 1) return (a.dueAt || 0) - (b.dueAt || 0);
+    return (b.sentAt || b.createdAt || 0) - (a.sentAt || a.createdAt || 0);
+  });
+}
+
+function addFollowupRecord(record) {
+  const targetPhone = normalizePhoneDigits(record.targetPhone || "");
+  const dueAt = Number(record.dueAt || 0);
+  const draftMessage = String(record.draftMessage || "").trim().slice(0, 500);
+  const summary = String(record.summary || draftMessage).trim().slice(0, 120);
+  if (!draftMessage || !dueAt || (!record.targetJid && targetPhone.length < 7)) return null;
+
+  // Deduplicate auto-captured follow-ups for same contact + same IST day + overlapping summary
+  if (record.source === "auto") {
+    const dayKey = getIstDateKey(dueAt);
+    const tail = targetPhone.slice(-10);
+    const sumKey = summary.toLowerCase().slice(0, 20);
+    const dup = followupsList.find((it) => {
+      if (it.status !== "scheduled" && it.status !== "awaiting_ok") return false;
+      const itTail = normalizePhoneDigits(it.targetPhone).slice(-10);
+      const sameTarget =
+        (it.targetJid && record.targetJid && it.targetJid === record.targetJid) ||
+        (tail.length === 10 && itTail === tail);
+      if (!sameTarget) return false;
+      return (
+        getIstDateKey(it.dueAt) === dayKey &&
+        String(it.summary || "").toLowerCase().slice(0, 20) === sumKey
+      );
+    });
+    if (dup) {
+      console.log(`[FollowUp] Skipped duplicate auto-promise for ${dup.id} (${dayKey}).`);
+      return null;
+    }
+  }
+
+  const entry = {
+    id: nextFollowupId(),
+    source: record.source === "auto" ? "auto" : "admin",
+    askPermission: record.source === "auto" ? true : Boolean(record.askPermission),
+    status: "scheduled",
+    targetJid:
+      String(record.targetJid || "").trim() ||
+      (targetPhone ? `${targetPhone}@s.whatsapp.net` : ""),
+    targetPhone,
+    targetName: String(record.targetName || "").trim().slice(0, 80),
+    summary,
+    draftMessage,
+    dueAt,
+    originalMsgKey:
+      record.originalMsgKey && record.originalMsgKey.id && record.originalMsgKey.remoteJid
+        ? {
+            remoteJid: String(record.originalMsgKey.remoteJid),
+            id: String(record.originalMsgKey.id),
+            fromMe: Boolean(record.originalMsgKey.fromMe),
+          }
+        : null,
+    permissionAskedAt: 0,
+    sentAt: 0,
+    createdAt: Date.now(),
+    lastError: "",
+  };
+  followupsList.push(entry);
+  saveFollowupsNow(true);
+  console.log(
+    `[FollowUp] Saved ${entry.id} (${entry.source}, askOK=${entry.askPermission}) due ${formatIstLabel(entry.dueAt)} IST`
+  );
+  return entry;
+}
+
+function extractFollowupPayload(rawText) {
+  const m = FOLLOWUP_TAG_CAPTURE_RE.exec(String(rawText || ""));
+  if (!m || !m[1]) return null;
+  try {
+    const obj = JSON.parse(m[1]);
+    if (!obj || typeof obj !== "object") return null;
+    const dueAt = parseIstDateTimeToMs(obj.date, obj.time || "10:00");
+    if (!dueAt || dueAt < Date.now() - 5 * 60 * 1000) return null;
+    const draft = String(obj.draft || obj.message || "").trim().slice(0, 500);
+    const summary = String(obj.summary || draft).trim().slice(0, 120);
+    if (!draft) return null;
+    return { dueAt, draftMessage: draft, summary };
+  } catch {
+    return null;
+  }
+}
+
+async function sendFollowupToContact(sock, item) {
+  const text = String(item.draftMessage || "").replace(FOLLOWUP_TAG_RE, "").replace(PAYMENT_QR_TAG_RE, "").trim();
+  if (!text) throw new Error("Empty follow-up message");
+  const phoneDigits = normalizePhoneDigits(item.targetPhone);
+  const targetCandidates = Array.from(
+    new Set(
+      [
+        item.targetJid,
+        phoneDigits.length >= 10 ? `${phoneDigits}@s.whatsapp.net` : "",
+      ].filter(Boolean)
+    )
+  );
+  if (!targetCandidates.length) throw new Error("No valid target WhatsApp number/JID");
+
+  let sentMsg = null;
+  let usedJid = targetCandidates[0];
+  let lastErr = null;
+  for (const cand of targetCandidates) {
+    try {
+      if (item.originalMsgKey && item.originalMsgKey.id) {
+        try {
+          sentMsg = await sock.sendMessage(
+            cand,
+            { text },
+            { quoted: { key: item.originalMsgKey, message: { conversation: item.summary || "" } } }
+          );
+          usedJid = cand;
+          break;
+        } catch (qErr) {
+          console.warn(`[FollowUp] Quoted send failed for ${item.id}, retrying plain:`, qErr?.message || qErr);
+        }
+      }
+      sentMsg = await sock.sendMessage(cand, { text });
+      usedJid = cand;
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (!sentMsg) throw lastErr || new Error("Failed to deliver follow-up message");
+  rememberBotMsgId(sentMsg?.key?.id);
+
+  // Record in chatMemory so if the contact replies "aaj nahi ho payega" / "ok", AI understands full context!
+  const mem = chatMemory.get(usedJid);
+  const prevTurns = mem && Date.now() - mem.savedAt < MEMORY_TTL_MS ? mem.turns : [];
+  chatMemory.set(usedJid, {
+    savedAt: Date.now(),
+    warmupCount: 1,
+    turns: [
+      ...prevTurns,
+      sentMsg?.key?.id
+        ? { role: "model", text: `[Follow-up sent: ${item.summary}] ${text}`, msgId: sentMsg.key.id }
+        : { role: "model", text: `[Follow-up sent: ${item.summary}] ${text}` },
+    ].slice(-MAX_TURNS),
+  });
+  scheduleSaveMemory();
+
+  item.status = "sent";
+  item.sentAt = Date.now();
+  item.lastError = "";
+  saveFollowupsNow(true);
+  console.log(`[FollowUp] Sent ${item.id} (${item.source}) to ${usedJid}`);
+  return usedJid;
+}
+
+function startFollowupScheduler() {
+  let busy = false;
+  const tick = async () => {
+    if (busy) return;
+    if (connectionState !== "connected" || !activeSock) return;
+    busy = true;
+    try {
+      const now = Date.now();
+      const dueItems = followupsList.filter(
+        (it) => it.status === "scheduled" && it.dueAt > 0 && it.dueAt <= now
+      );
+      for (const item of dueItems) {
+        if (item.askPermission) {
+          // Auto-captured (or permission-enabled): ask Chetan on self-chat FIRST!
+          item.status = "awaiting_ok";
+          item.permissionAskedAt = Date.now();
+          saveFollowupsNow(true);
+          const who = item.targetName
+            ? `${item.targetName}${item.targetPhone ? ` (${item.targetPhone})` : ""}`
+            : item.targetPhone || item.targetJid;
+          const card = [
+            `📋 *Follow-Up Permission (#${item.id})*`,
+            `*To:* ${who}`,
+            `*Topic:* ${item.summary}`,
+            `*Message:* "${item.draftMessage}"`,
+            "",
+            `Reply *ok ${item.id}* to send · *no ${item.id}* to cancel`,
+          ].join("\n");
+          try {
+            await sendStreakMessageToSelf(activeSock, card);
+            console.log(`[FollowUp] Asked self-chat permission for ${item.id}`);
+          } catch (err) {
+            item.status = "scheduled"; // retry next tick if self-chat send failed transiently
+            item.permissionAskedAt = 0;
+            saveFollowupsNow(false);
+            console.warn(`[FollowUp] Permission card failed for ${item.id}:`, err?.message || err);
+          }
+        } else {
+          // Manual /admin scheduled item (askPermission === false): send directly right on time!
+          try {
+            await sendFollowupToContact(activeSock, item);
+            const who = item.targetName || item.targetPhone || item.targetJid;
+            void sendStreakMessageToSelf(
+              activeSock,
+              `✅ *Scheduled Follow-Up Sent (#${item.id})*\n*To:* ${who}\n*Message:* "${item.draftMessage}"`
+            ).catch(() => {});
+          } catch (err) {
+            item.status = "failed";
+            item.lastError = String(err?.message || err).slice(0, 140);
+            saveFollowupsNow(true);
+            console.warn(`[FollowUp] Direct send failed for ${item.id}:`, item.lastError);
+          }
+        }
+      }
+    } finally {
+      busy = false;
+    }
+  };
+
+  setInterval(() => void tick(), 30_000);
+  setTimeout(() => void tick(), 12_000);
+  console.log("[FollowUp] Scheduler active (30s tick).");
+}
 const PAYMENT_QR_FILE = path.resolve(AUTH_DIR, "payment-qr.json");
 const PAYMENT_QR_MAX_BYTES = 420_000; // <= 420 KB raw (supports original crisp PNG/JPG without quality loss; stays well inside Firestore 900 KB gzipped limit!)
 const PAYMENT_QR_BODY_MAX_BYTES = 620_000; // Allow base64 JSON only on POST /api/payment-qr
@@ -383,6 +702,7 @@ function scheduleSaveMemory() {
 
 loadChatMemory();
 loadPaymentQr();
+loadFollowups();
 const contactsMap = new Map(); // jid/phone -> { name (saved contact), notify (profile name) }
 let contactsSaveTimer = null;
 
@@ -1416,6 +1736,7 @@ function buildSystemPrompt(senderName, userText, phone = "", userTurnCount = 1) 
     "MEMORY & CONTINUITY (CRITICAL): Carefully read EVERY previous message in the conversation history before replying. Remember details the person ALREADY shared (name, amount, reason, time, topic, urgency). NEVER re-ask a question whose answer is already in the chat history! Respond smoothly as a continuation of the ongoing chat.",
     "CLIENT / WEBSITE / APP / FREELANCE INTAKE (IMPORTANT — HANDLE IT YOURSELF!): When someone asks about making a website, web app, mobile app, redesign, landing page, hiring, or says they are a client — DO NOT just punt them with 'Chetan se baat karni padegi'! Confidently take charge like a sharp developer assistant: (1) Confirm YES right away ('Haan bilkul, Chetan websites aur apps banate hain!' / 'Yes, Chetan builds websites and apps!'), (2) Ask 2-3 quick natural discovery details (whichever aren't shared yet): what type of website/app they need, approximate budget, and expected timeline/deadline, (3) Mention portfolio (https://www.chetanprajapat.in) or email (contact.chetanprajapat@gmail.com) only if they ask for examples/contact. Once they share requirements + budget + timeline, give a crisp 1-line summary and say Chetan will confirm the final quote & call when free. (Never invent fixed prices or say 'Oh, sorry client sir!'.)",
     "MONEY / UDHAAR / PAISE RULE: Track 3 details across the FULL chat history: (1) Amount, (2) Reason, (3) Return time. Ask ONLY for whichever detail(s) are STILL MISSING, in 1 polite natural line matching the sender's language! Hinglish: 'Achha, kitne chahiye, kis kaam ke liye, aur kab tak lautaoge?' -> recap: 'Theek hai, note kar liya — [amount], [time], [reason]. Chetan ko forward kar deta hoon, dekh lenge.' English: 'Sure, how much do you need, what is it for, and when can you return it?' -> recap: 'Got it, noted — [amount], [time], [reason]. I\\'ll pass this to Chetan once he\\'s free.' NEVER promise money or say 'he will arrange it'!",
+    `FOLLOW-UP PROMISE AUTO-MEMORY (ZERO LEAK — SILENT): Using the CURRENT LIVE DATE & TIME (IST) above, if the sender clearly states a future commitment, promise, payment return date, deadline, or timed task (e.g., "6 jan ko lauta dunga", "kal file bhej dunga", "Monday 5 PM ko call karunga", "5 tarikh ko rent bhej dunga"), silently append ONE hidden JSON marker at the very end of your reply: [SAVE_FOLLOWUP:{"date":"YYYY-MM-DD","time":"HH:MM","summary":"short topic","draft":"short polite 1-line follow-up msg in sender's language"}]. Use "10:00" if no specific time is given. Use IST 24h time. ONLY emit when a real concrete promise/date exists (NEVER for casual chat, jokes, greetings, or when already noted earlier in chat history). Also if the sender is replying to a past follow-up saying they can't pay/do it right now, respond calmly & politely ("Theek hai, koi baat nahi." / "Okay, noted.") — ZERO pressure or nagging!`,
     "URGENT / ROOM RENT / BILLS / IMPORTANT WORK RULE: Match the sender's language and acknowledge politely and honestly (Hinglish: 'Theek hai, maine note kar liya hai. Chetan free hote hi khud dekh lenge.' | English: 'Got it, I\\'ve noted that down. Chetan will check as soon as he\\'s free.'). Never over-promise.",
     "GENERAL / EVERYDAY WORK: If someone asks a real question (info, study, tech, advice) or wants to leave a message for Chetan, handle it directly and helpfully yourself.",
     "Friends Privacy Rule: If NO friend card is listed below and someone asks about Chetan's friends, DO NOT reveal or hint at any names. Simply ask: 'Haan hain, kiska naam poochhna hai?'",
@@ -1436,7 +1757,10 @@ function buildSystemPrompt(senderName, userText, phone = "", userTurnCount = 1) 
 }
 
 function formatWhatsApp(text) {
-  const cleaned = String(text || "").replace(PAYMENT_QR_TAG_RE, "").trim();
+  const cleaned = String(text || "")
+    .replace(FOLLOWUP_TAG_RE, "")
+    .replace(PAYMENT_QR_TAG_RE, "")
+    .trim();
   if (!cleaned) {
     return "Hey, bolo — kya kaam hai?";
   }
@@ -1567,7 +1891,8 @@ async function askGemini(systemInstruction, turns, imagePart = null) {
         if (text) {
           lastGoodModel = model;
           const sendQr = PAYMENT_QR_TAG_TEST_RE.test(text);
-          return { text: formatWhatsApp(text), sendQr };
+          const followup = extractFollowupPayload(text);
+          return { text: formatWhatsApp(text), sendQr, followup };
         }
       } catch (err) {
         console.warn(`[Gemini] ${model} failed:`, err?.message || err);
@@ -2222,6 +2547,115 @@ function startPrivateServer() {
       return;
     }
 
+    if (req.method === "GET" && urlPath === "/api/followups") {
+      res.writeHead(200, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+      });
+      res.end(JSON.stringify({ ok: true, items: sortedFollowups() }));
+      return;
+    }
+
+    if (req.method === "POST" && urlPath === "/api/followups") {
+      try {
+        const body = await readJsonBody(req);
+        const targetPhone = normalizePhoneDigits(body.targetPhone || body.phone || "");
+        const targetName = String(body.targetName || body.name || "").trim().slice(0, 80);
+        const draftMessage = String(body.draftMessage || body.message || "").trim().slice(0, 500);
+        const summary = String(body.summary || draftMessage).trim().slice(0, 120);
+        let dueAt = 0;
+        if (typeof body.dueAt === "number" && Number.isFinite(body.dueAt)) {
+          dueAt = body.dueAt;
+        } else if (typeof body.dueAtIst === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(body.dueAtIst.trim())) {
+          const [dPart, tPart] = body.dueAtIst.trim().split("T");
+          dueAt = parseIstDateTimeToMs(dPart, tPart.slice(0, 5));
+        } else if (typeof body.date === "string") {
+          dueAt = parseIstDateTimeToMs(body.date, String(body.time || "10:00"));
+        }
+        if (targetPhone.length < 7 || targetPhone.length > 15) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Enter a valid WhatsApp phone number (10 digits or with country code)." }));
+          return;
+        }
+        if (!draftMessage) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Enter the message to send." }));
+          return;
+        }
+        if (!dueAt) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Choose a valid date & time (IST)." }));
+          return;
+        }
+        const entry = addFollowupRecord({
+          source: "admin",
+          askPermission: Boolean(body.askPermission), // default FALSE for manual /admin tasks!
+          targetPhone,
+          targetName,
+          summary,
+          draftMessage,
+          dueAt,
+        });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, item: entry, items: sortedFollowups() }));
+      } catch {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Invalid JSON payload" }));
+      }
+      return;
+    }
+
+    if (req.method === "POST" && urlPath === "/api/followups/action") {
+      try {
+        const body = await readJsonBody(req);
+        const id = String(body.id || "").trim().toUpperCase();
+        const action = String(body.action || "").trim().toLowerCase();
+        const idx = followupsList.findIndex((it) => it.id.toUpperCase() === id);
+        if (idx === -1) {
+          res.writeHead(404, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Follow-up not found." }));
+          return;
+        }
+        const item = followupsList[idx];
+        if (action === "delete") {
+          followupsList.splice(idx, 1);
+          saveFollowupsNow(true);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, items: sortedFollowups() }));
+          return;
+        }
+        if (action === "cancel") {
+          item.status = "cancelled";
+          saveFollowupsNow(true);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, item, items: sortedFollowups() }));
+          return;
+        }
+        if (action === "send_now") {
+          if (connectionState !== "connected" || !activeSock) {
+            res.writeHead(503, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: "WhatsApp is not connected right now." }));
+            return;
+          }
+          try {
+            await sendFollowupToContact(activeSock, item);
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: true, item, items: sortedFollowups() }));
+          } catch (sendErr) {
+            res.writeHead(500, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: String(sendErr?.message || sendErr).slice(0, 140) }));
+          }
+          return;
+        }
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Unknown action." }));
+      } catch {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Invalid JSON payload" }));
+      }
+      return;
+    }
+
     if (req.method === "POST" && urlPath === "/logout") {
       if (restartTimer) {
         clearTimeout(restartTimer);
@@ -2240,10 +2674,16 @@ function startPrivateServer() {
         // ignore
       }
       try {
-        // Remove only Baileys auth files; keep bot-config.json & payment-qr.json intact!
+        // Remove only Baileys auth files; keep bot-config.json, payment-qr.json & followups.json intact!
         if (fs.existsSync(path.resolve(AUTH_DIR))) {
           for (const entry of fs.readdirSync(path.resolve(AUTH_DIR))) {
-            if (entry === "bot-config.json" || entry === "payment-qr.json") continue;
+            if (
+              entry === "bot-config.json" ||
+              entry === "payment-qr.json" ||
+              entry === "followups.json"
+            ) {
+              continue;
+            }
             fs.rmSync(path.resolve(AUTH_DIR, entry), { recursive: true, force: true });
           }
         }
@@ -2456,6 +2896,73 @@ async function startBot() {
           }
           const selfText = (extractPlainText(msg.message) || "").trim();
           if (selfText && selfText.length <= 25) {
+            const sendStreakReply = async (text) => {
+              const sent = await sock.sendMessage(jid, { text });
+              rememberStreakMsgId(sent?.key?.id);
+            };
+
+            // Self-chat Follow-Up approval commands (`ok F1`, `no F1`, `followups`, or single `ok`/`no`)
+            if (FOLLOWUP_LIST_CMD_RE.test(selfText)) {
+              const active = sortedFollowups().filter(
+                (it) => it.status === "awaiting_ok" || it.status === "scheduled"
+              );
+              if (!active.length) {
+                await sendStreakReply("No pending follow-ups right now.");
+              } else {
+                const lines = active.slice(0, 8).map((it) => {
+                  const who = it.targetName || it.targetPhone || it.targetJid;
+                  const tag = it.status === "awaiting_ok" ? "WAITING OK" : "SCHEDULED";
+                  return `• *#${it.id}* [${tag}] — ${who}\n  ${formatIstLabel(it.dueAt)} · ${it.summary}`;
+                });
+                await sendStreakReply(
+                  [`📋 *Pending Follow-Ups (${active.length})*`, "", ...lines, "", "Reply *ok F1* to send or *no F1* to cancel."].join("\n")
+                );
+              }
+              continue;
+            }
+            const explicitFu = FOLLOWUP_CMD_WITH_ID_RE.exec(selfText);
+            const awaitingItems = followupsList.filter((it) => it.status === "awaiting_ok");
+            const singleFu =
+              !explicitFu && awaitingItems.length === 1 && FOLLOWUP_SINGLE_CMD_RE.test(selfText)
+                ? { verb: selfText.toLowerCase(), id: awaitingItems[0].id }
+                : explicitFu
+                  ? { verb: explicitFu[1].toLowerCase(), id: explicitFu[2].toUpperCase() }
+                  : null;
+            if (singleFu) {
+              if (type === "append") {
+                const tsRaw = Number(msg.messageTimestamp?.low ?? msg.messageTimestamp ?? 0);
+                const ageMs = tsRaw > 0 ? Date.now() - tsRaw * 1000 : Infinity;
+                if (ageMs > 120_000) continue;
+              }
+              const targetItem = followupsList.find((it) => it.id.toUpperCase() === singleFu.id);
+              if (!targetItem) {
+                await sendStreakReply(`Follow-up *#${singleFu.id}* not found.`);
+                continue;
+              }
+              if (targetItem.status === "sent" || targetItem.status === "cancelled") {
+                await sendStreakReply(`Follow-up *#${targetItem.id}* is already ${targetItem.status}.`);
+                continue;
+              }
+              const isApprove = ["ok", "okay", "yes", "ha", "haan", "send"].includes(singleFu.verb);
+              if (isApprove) {
+                try {
+                  await sendFollowupToContact(sock, targetItem);
+                  await sendStreakReply(
+                    `✅ Sent *#${targetItem.id}* to ${targetItem.targetName || targetItem.targetPhone}.`
+                  );
+                } catch (err) {
+                  await sendStreakReply(
+                    `⚠️ Could not send *#${targetItem.id}*: ${String(err?.message || err).slice(0, 100)}`
+                  );
+                }
+              } else {
+                targetItem.status = "cancelled";
+                saveFollowupsNow(true);
+                await sendStreakReply(`Cancelled follow-up *#${targetItem.id}*.`);
+              }
+              continue;
+            }
+
             const isCheckCmd = STREAK_CHECK_RE.test(selfText);
             const isForceAck =
               botConfig.streakEnabled && !isCheckCmd && STREAK_FORCE_ACK_RE.test(selfText);
@@ -2473,10 +2980,6 @@ async function startBot() {
                 if (jid && streakState.selfChatJid !== jid) {
                   saveStreakState({ ...streakState, selfChatJid: jid });
                 }
-                const sendStreakReply = async (text) => {
-                  const sent = await sock.sendMessage(jid, { text });
-                  rememberStreakMsgId(sent?.key?.id);
-                };
 
                 if (isCheckCmd) {
                   // On `check`: GitHub checks exact IST calendar day (12:00 AM IST reset), LeetCode checks active 4:00 AM IST streak window!
@@ -2796,8 +3299,26 @@ async function startBot() {
         );
         imagePart = null; // release base64 buffer immediately
         const cleanReply = aiResult?.text
-          ? String(aiResult.text).replace(PAYMENT_QR_TAG_RE, "").trim()
+          ? String(aiResult.text)
+              .replace(FOLLOWUP_TAG_RE, "")
+              .replace(PAYMENT_QR_TAG_RE, "")
+              .trim()
           : "";
+        if (aiResult?.followup) {
+          addFollowupRecord({
+            source: "auto",
+            askPermission: true, // Auto-captured promises ALWAYS ask Chetan's OK on self-chat first!
+            targetJid: jid,
+            targetPhone: phone,
+            targetName: senderName,
+            summary: aiResult.followup.summary,
+            draftMessage: aiResult.followup.draftMessage,
+            dueAt: aiResult.followup.dueAt,
+            originalMsgKey: msg.key?.id
+              ? { remoteJid: jid, id: msg.key.id, fromMe: false }
+              : null,
+          });
+        }
         const aiWantsQr = Boolean(aiResult?.sendQr) && !isExcludedPaymentQrRequest(qrCheckText);
         const canSendQr =
           paymentQrState.enabled &&
@@ -2940,11 +3461,13 @@ async function bootstrap() {
     loadContacts();
     loadChatMemory();
     loadPaymentQr();
+    loadFollowups();
     streakState = loadStreakState();
-    console.log(`[CloudStore] Reloaded config (mode=${botConfig.botMode}), ${contactsMap.size} contacts, ${chatMemory.size} chats, paymentQr=${Boolean(paymentQrBuffer)}.`);
+    console.log(`[CloudStore] Reloaded config (mode=${botConfig.botMode}), ${contactsMap.size} contacts, ${chatMemory.size} chats, paymentQr=${Boolean(paymentQrBuffer)}, followups=${followupsList.length}.`);
   }
   await startBot();
   startStreakScheduler();
+  startFollowupScheduler();
 }
 
 void bootstrap();

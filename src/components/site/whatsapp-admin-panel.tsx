@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   BookOpen,
+  CalendarClock,
   CheckCircle2,
   Loader2,
   MessageCircle,
@@ -9,6 +10,7 @@ import {
   Power,
   QrCode,
   RefreshCw,
+  Send,
   ShieldCheck,
   Trash2,
   Upload,
@@ -60,6 +62,38 @@ type PaymentQrPayload = {
   base64: string;
   updatedAt: number;
 };
+
+type FollowupItem = {
+  id: string;
+  source: "auto" | "admin";
+  askPermission: boolean;
+  status: "scheduled" | "awaiting_ok" | "sent" | "cancelled" | "failed";
+  targetJid: string;
+  targetPhone: string;
+  targetName: string;
+  summary: string;
+  draftMessage: string;
+  dueAt: number;
+  sentAt: number;
+  createdAt: number;
+  lastError: string;
+};
+
+function formatIstTime(ms: number): string {
+  if (!ms || !Number.isFinite(ms)) return "—";
+  try {
+    return new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "numeric",
+      month: "short",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    }).format(new Date(ms));
+  } catch {
+    return "—";
+  }
+}
 
 type BotStatus = {
   connectionState: string;
@@ -283,11 +317,38 @@ export function WhatsAppAdminPanel() {
   const [qrPending, setQrPending] = useState<{ mimeType: string; base64: string } | null>(null);
   const [qrUploading, setQrUploading] = useState(false);
   const [qrSaving, setQrSaving] = useState(false);
+  const [followups, setFollowups] = useState<FollowupItem[]>([]);
+  const [fuLoading, setFuLoading] = useState(false);
+  const [fuSaving, setFuSaving] = useState(false);
+  const [fuPhone, setFuPhone] = useState("");
+  const [fuName, setFuName] = useState("");
+  const [fuDateTime, setFuDateTime] = useState("");
+  const [fuMessage, setFuMessage] = useState("");
+  const [fuAskPermission, setFuAskPermission] = useState(false);
 
   const cleanBase = useCallback(
     () => url.trim().replace(/\/+$/, ""),
     [url],
   );
+
+  const fetchFollowups = useCallback(async (baseUrl: string, bearer: string) => {
+    setFuLoading(true);
+    try {
+      const resp = await fetch(`${baseUrl}/api/followups`, {
+        headers: { Authorization: `Bearer ${bearer}` },
+      });
+      if (!resp.ok) return;
+      const data = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        items?: FollowupItem[];
+      };
+      if (Array.isArray(data.items)) setFollowups(data.items);
+    } catch {
+      // ignore if bot server is restarting
+    } finally {
+      setFuLoading(false);
+    }
+  }, []);
 
   const fetchPaymentQr = useCallback(async (baseUrl: string, bearer: string) => {
     try {
@@ -355,6 +416,7 @@ export function WhatsAppAdminPanel() {
               githubUser: typeof data.config.githubUser === "string" ? data.config.githubUser : "grchetan",
             });
             void fetchPaymentQr(baseUrl, bearer);
+            void fetchFollowups(baseUrl, bearer);
           }
         }
       } catch {
@@ -367,7 +429,7 @@ export function WhatsAppAdminPanel() {
         if (!silent) setLoading(false);
       }
     },
-    [fetchPaymentQr],
+    [fetchPaymentQr, fetchFollowups],
   );
 
   // Restore saved Bot URL, username & signed 24h token (never a plaintext password!)
@@ -444,6 +506,12 @@ export function WhatsAppAdminPanel() {
     setQrHasSaved(false);
     setQrEnabled(false);
     setQrUpiId("");
+    setFollowups([]);
+    setFuPhone("");
+    setFuName("");
+    setFuDateTime("");
+    setFuMessage("");
+    setFuAskPermission(false);
     if (activeToken && base) {
       try {
         await fetch(`${base}/api/logout-admin`, {
@@ -534,6 +602,101 @@ export function WhatsAppAdminPanel() {
 
   async function saveConfig() {
     await pushConfigLive(config, "WhatsApp bot settings saved live!");
+  }
+
+  async function addScheduledFollowup() {
+    if (!token) return;
+    const digits = fuPhone.replace(/\D/g, "");
+    if (digits.length < 7 || digits.length > 15) {
+      toast.error("Enter a valid WhatsApp number (10 digits or with country code).");
+      return;
+    }
+    if (!fuDateTime) {
+      toast.error("Choose a date & time (IST).");
+      return;
+    }
+    if (!fuMessage.trim()) {
+      toast.error("Enter the message to send.");
+      return;
+    }
+    setFuSaving(true);
+    try {
+      const resp = await fetch(`${cleanBase()}/api/followups`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          targetPhone: digits,
+          targetName: fuName.trim(),
+          summary: fuMessage.trim().slice(0, 120),
+          draftMessage: fuMessage.trim(),
+          dueAtIst: fuDateTime,
+          askPermission: fuAskPermission,
+        }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        items?: FollowupItem[];
+        error?: string;
+      };
+      if (!resp.ok || !data.ok) {
+        toast.error(data.error || "Could not schedule follow-up.");
+        return;
+      }
+      if (Array.isArray(data.items)) setFollowups(data.items);
+      setFuPhone("");
+      setFuName("");
+      setFuMessage("");
+      setFuDateTime("");
+      toast.success(
+        fuAskPermission
+          ? "Follow-up saved (will ask your OK first)!"
+          : "Follow-up scheduled (will send automatically at set time)!",
+      );
+    } catch {
+      toast.error("Failed to reach bot server.");
+    } finally {
+      setFuSaving(false);
+    }
+  }
+
+  async function runFollowupAction(id: string, action: "send_now" | "cancel" | "delete") {
+    if (!token) return;
+    if (action === "delete" && !window.confirm(`Delete follow-up #${id}?`)) return;
+    setFuSaving(true);
+    try {
+      const resp = await fetch(`${cleanBase()}/api/followups/action`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ id, action }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        items?: FollowupItem[];
+        error?: string;
+      };
+      if (!resp.ok || !data.ok) {
+        toast.error(data.error || `Action failed for #${id}.`);
+        return;
+      }
+      if (Array.isArray(data.items)) setFollowups(data.items);
+      toast.success(
+        action === "send_now"
+          ? `Sent #${id} now!`
+          : action === "cancel"
+            ? `Cancelled #${id}.`
+            : `Deleted #${id}.`,
+      );
+    } catch {
+      toast.error("Failed to reach bot server.");
+    } finally {
+      setFuSaving(false);
+    }
   }
 
   async function savePaymentQrLive(
@@ -1357,6 +1520,184 @@ export function WhatsAppAdminPanel() {
                 maxLength={3000}
                 className="admin-field !mt-1 resize-y leading-relaxed"
               />
+            </div>
+
+            {/* Scheduled Follow-Ups & Auto-Memory (Encrypted in Firebase!) */}
+            <div className="space-y-3 rounded-xl border border-ink/10 bg-paper p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="label !mb-0 inline-flex items-center gap-1.5">
+                  <CalendarClock className="size-3.5 text-accent" />
+                  Scheduled Follow-Ups &amp; Auto-Memory
+                </span>
+                <button
+                  type="button"
+                  disabled={fuLoading}
+                  onClick={() => token && void fetchFollowups(cleanBase(), token)}
+                  className="cursor-pointer rounded border border-ink/15 p-1 text-ink-soft hover:bg-paper-tint hover:text-ink disabled:opacity-50"
+                  aria-label="Refresh follow-ups"
+                >
+                  <RefreshCw className={cn("size-3", fuLoading && "animate-spin")} />
+                </button>
+              </div>
+              <p className="text-[0.72rem] text-ink-soft">
+                Manual schedules send automatically at the exact IST time. Auto-captured promises from chats always ask your <strong>OK</strong> on self-chat first before messaging anyone.
+              </p>
+
+              <div className="space-y-2 rounded-lg border border-ink/10 bg-paper-tint/40 p-2.5">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <input
+                    type="text"
+                    value={fuPhone}
+                    onChange={(e) => setFuPhone(e.target.value)}
+                    placeholder="Phone (e.g. 9876543210)"
+                    className="admin-field !mt-0"
+                  />
+                  <input
+                    type="text"
+                    value={fuName}
+                    onChange={(e) => setFuName(e.target.value)}
+                    placeholder="Name (optional)"
+                    maxLength={80}
+                    className="admin-field !mt-0"
+                  />
+                  <input
+                    type="datetime-local"
+                    value={fuDateTime}
+                    onChange={(e) => setFuDateTime(e.target.value)}
+                    className="admin-field !mt-0"
+                    title="IST Date & Time"
+                  />
+                </div>
+                <textarea
+                  rows={2}
+                  value={fuMessage}
+                  onChange={(e) => setFuMessage(e.target.value)}
+                  placeholder="Exact message to send at that IST time..."
+                  maxLength={500}
+                  className="admin-field !mt-0 resize-y"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[0.7rem] text-ink-soft">
+                    <input
+                      type="checkbox"
+                      checked={fuAskPermission}
+                      onChange={(e) => setFuAskPermission(e.target.checked)}
+                      className="size-3.5 accent-accent"
+                    />
+                    Ask my OK on self-chat first
+                  </label>
+                  <button
+                    type="button"
+                    disabled={fuSaving}
+                    onClick={() => void addScheduledFollowup()}
+                    className="press-btn !py-1.5 text-xs"
+                  >
+                    {fuSaving ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="size-3.5" />
+                    )}
+                    Schedule Follow-Up
+                  </button>
+                </div>
+              </div>
+
+              {followups.length > 0 ? (
+                <div className="max-h-64 space-y-2 overflow-y-auto pr-0.5">
+                  {followups.map((item) => {
+                    const badgeClass =
+                      item.status === "awaiting_ok"
+                        ? "border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300"
+                        : item.status === "scheduled"
+                          ? "border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300"
+                          : item.status === "sent"
+                            ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                            : item.status === "failed"
+                              ? "border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-300"
+                              : "border-ink/15 bg-paper text-ink-soft";
+                    const statusLabel =
+                      item.status === "awaiting_ok"
+                        ? "Waiting OK"
+                        : item.status === "scheduled"
+                          ? "Scheduled"
+                          : item.status === "sent"
+                            ? "Sent"
+                            : item.status === "failed"
+                              ? "Failed"
+                              : "Cancelled";
+                    return (
+                      <div
+                        key={item.id}
+                        className="space-y-1 rounded-lg border border-ink/10 bg-paper-tint/30 p-2.5 text-[0.72rem]"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-[0.65rem] font-bold text-ink">
+                              #{item.id}
+                            </span>
+                            <span className={cn("rounded border px-1.5 py-0.5 text-[0.6rem] font-semibold uppercase tracking-wide", badgeClass)}>
+                              {statusLabel}
+                            </span>
+                            <span className="rounded border border-ink/10 px-1.5 py-0.5 text-[0.6rem] font-medium uppercase text-ink-soft">
+                              {item.source === "auto" ? "Auto-Memory" : "Manual"}
+                            </span>
+                          </div>
+                          <span className="font-mono text-[0.62rem] text-ink-soft">
+                            {formatIstTime(item.dueAt)} IST
+                          </span>
+                        </div>
+                        <p className="font-medium text-ink">
+                          {item.targetName
+                            ? `${item.targetName}${item.targetPhone ? ` (${item.targetPhone})` : ""}`
+                            : item.targetPhone || item.targetJid}
+                        </p>
+                        <p className="text-ink-soft leading-snug">
+                          &ldquo;{item.draftMessage}&rdquo;
+                        </p>
+                        {item.lastError ? (
+                          <p className="text-[0.65rem] text-rose-600 dark:text-rose-400">
+                            {item.lastError}
+                          </p>
+                        ) : null}
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {item.status === "scheduled" || item.status === "awaiting_ok" || item.status === "failed" ? (
+                            <button
+                              type="button"
+                              disabled={fuSaving}
+                              onClick={() => void runFollowupAction(item.id, "send_now")}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[0.65rem] font-semibold text-emerald-700 hover:bg-emerald-500/15 disabled:opacity-50 dark:text-emerald-300"
+                            >
+                              <Send className="size-2.5" /> Send Now
+                            </button>
+                          ) : null}
+                          {item.status === "scheduled" || item.status === "awaiting_ok" ? (
+                            <button
+                              type="button"
+                              disabled={fuSaving}
+                              onClick={() => void runFollowupAction(item.id, "cancel")}
+                              className="cursor-pointer rounded border border-ink/15 px-2 py-0.5 text-[0.65rem] font-medium text-ink-soft hover:bg-paper-tint disabled:opacity-50"
+                            >
+                              Cancel
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            disabled={fuSaving}
+                            onClick={() => void runFollowupAction(item.id, "delete")}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded border border-rose-500/25 px-2 py-0.5 text-[0.65rem] font-medium text-rose-600 hover:bg-rose-500/10 disabled:opacity-50 dark:text-rose-400"
+                          >
+                            <Trash2 className="size-2.5" /> Delete
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-[0.68rem] italic text-ink-soft">
+                  No follow-ups saved yet. Promises mentioned in chats will appear here automatically.
+                </p>
+              )}
             </div>
 
             {/* Daily Streak Guardian (LeetCode + GitHub Auto-Check — 0 AI credits!) */}
