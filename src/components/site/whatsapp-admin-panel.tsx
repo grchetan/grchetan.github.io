@@ -641,6 +641,13 @@ export function WhatsAppAdminPanel() {
         items?: FollowupItem[];
         error?: string;
       };
+      if (resp.status === 401) {
+        saveSession(null);
+        setToken(null);
+        setStatus(null);
+        toast.error("Session expired — sign in again.");
+        return;
+      }
       if (!resp.ok || !data.ok) {
         toast.error(data.error || "Could not schedule follow-up.");
         return;
@@ -680,6 +687,13 @@ export function WhatsAppAdminPanel() {
         items?: FollowupItem[];
         error?: string;
       };
+      if (resp.status === 401) {
+        saveSession(null);
+        setToken(null);
+        setStatus(null);
+        toast.error("Session expired — sign in again.");
+        return;
+      }
       if (!resp.ok || !data.ok) {
         toast.error(data.error || `Action failed for #${id}.`);
         return;

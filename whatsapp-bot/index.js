@@ -42,6 +42,7 @@ let followupSeq = 1;
 
 function normalizePhoneDigits(raw) {
   const digits = String(raw || "").replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("0")) return `91${digits.slice(1)}`;
   if (digits.length === 10) return `91${digits}`;
   return digits;
 }
@@ -297,6 +298,7 @@ function startFollowupScheduler() {
         (it) => it.status === "scheduled" && it.dueAt > 0 && it.dueAt <= now
       );
       for (const item of dueItems) {
+        if (item.status !== "scheduled") continue; // guard against concurrent Send Now / Cancel from /admin
         if (item.askPermission) {
           // Auto-captured (or permission-enabled): ask Chetan on self-chat FIRST!
           item.status = "awaiting_ok";
@@ -325,6 +327,7 @@ function startFollowupScheduler() {
         } else {
           // Manual /admin scheduled item (askPermission === false): send directly right on time!
           try {
+            item.status = "sending";
             await sendFollowupToContact(activeSock, item);
             const who = item.targetName || item.targetPhone || item.targetJid;
             void sendStreakMessageToSelf(
@@ -2596,6 +2599,11 @@ function startPrivateServer() {
           draftMessage,
           dueAt,
         });
+        if (!entry) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "Could not save follow-up. Check number, message, and date/time." }));
+          return;
+        }
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: true, item: entry, items: sortedFollowups() }));
       } catch {
@@ -2632,18 +2640,27 @@ function startPrivateServer() {
           return;
         }
         if (action === "send_now") {
+          if (item.status === "sent" || item.status === "sending") {
+            res.writeHead(409, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: `Follow-up #${item.id} is already ${item.status}.` }));
+            return;
+          }
           if (connectionState !== "connected" || !activeSock) {
             res.writeHead(503, { "Content-Type": "application/json" });
             res.end(JSON.stringify({ error: "WhatsApp is not connected right now." }));
             return;
           }
           try {
+            item.status = "sending";
             await sendFollowupToContact(activeSock, item);
             res.writeHead(200, { "Content-Type": "application/json" });
             res.end(JSON.stringify({ ok: true, item, items: sortedFollowups() }));
           } catch (sendErr) {
+            item.status = "failed";
+            item.lastError = String(sendErr?.message || sendErr).slice(0, 140);
+            saveFollowupsNow(true);
             res.writeHead(500, { "Content-Type": "application/json" });
-            res.end(JSON.stringify({ error: String(sendErr?.message || sendErr).slice(0, 140) }));
+            res.end(JSON.stringify({ error: item.lastError }));
           }
           return;
         }
@@ -2896,6 +2913,12 @@ async function startBot() {
           }
           const selfText = (extractPlainText(msg.message) || "").trim();
           if (selfText && selfText.length <= 25) {
+            // Skip replayed old self-chat history messages (> 2 min old) for ALL commands
+            if (type === "append") {
+              const tsRaw = Number(msg.messageTimestamp?.low ?? msg.messageTimestamp ?? 0);
+              const ageMs = tsRaw > 0 ? Date.now() - tsRaw * 1000 : Infinity;
+              if (ageMs > 120_000) continue;
+            }
             const sendStreakReply = async (text) => {
               const sent = await sock.sendMessage(jid, { text });
               rememberStreakMsgId(sent?.key?.id);
@@ -2903,6 +2926,10 @@ async function startBot() {
 
             // Self-chat Follow-Up approval commands (`ok F1`, `no F1`, `followups`, or single `ok`/`no`)
             if (FOLLOWUP_LIST_CMD_RE.test(selfText)) {
+              syncStreakDay();
+              if (jid && streakState.selfChatJid !== jid) {
+                saveStreakState({ ...streakState, selfChatJid: jid });
+              }
               const active = sortedFollowups().filter(
                 (it) => it.status === "awaiting_ok" || it.status === "scheduled"
               );
