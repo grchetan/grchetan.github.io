@@ -858,6 +858,51 @@ export function WhatsAppAdminPanel() {
     }
   }
 
+  async function repairSessionsNoQr() {
+    if (!token) return;
+    if (
+      !window.confirm(
+        "Reset stale encryption sessions (NO QR needed — stays logged in, all settings/QR/follow-ups stay safe)?",
+      )
+    ) {
+      return;
+    }
+    try {
+      const resp = await fetch(`${cleanBase()}/api/repair-sessions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (resp.status === 401) {
+        saveSession(null);
+        setToken(null);
+        setStatus(null);
+        toast.error("Session expired — sign in again.");
+        return;
+      }
+      const data = (await resp.json().catch(() => ({}))) as {
+        ok?: boolean;
+        removed?: number;
+        error?: string;
+      };
+      if (!resp.ok || !data.ok) {
+        toast.error(data.error || "Could not repair sessions.");
+        return;
+      }
+      setStatus((prev) =>
+        prev ? { ...prev, connectionState: "reconnecting" } : null,
+      );
+      toast.success(
+        `Repaired ${data.removed ?? 0} stale session files — reconnecting with NO QR!`,
+      );
+      window.setTimeout(
+        () => void fetchStatusWithToken(cleanBase(), token, true),
+        2500,
+      );
+    } catch {
+      toast.error("Failed to reach bot server.");
+    }
+  }
+
   async function disconnectAndRelink() {
     if (!token) return;
     if (!window.confirm("Disconnect WhatsApp and generate a fresh QR code?")) return;
@@ -1088,13 +1133,22 @@ export function WhatsAppAdminPanel() {
             )}
 
             <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() => void softReconnect()}
-                className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-ink/15 bg-paper px-3 py-2 text-[0.78rem] font-semibold text-ink transition-colors hover:bg-paper-tint"
-              >
-                <RefreshCw className="size-3.5" /> Reconnect (No QR)
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => void softReconnect()}
+                  className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-ink/15 bg-paper px-2.5 py-2 text-[0.74rem] font-semibold text-ink transition-colors hover:bg-paper-tint"
+                >
+                  <RefreshCw className="size-3.5" /> Reconnect
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void repairSessionsNoQr()}
+                  className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-2 text-[0.74rem] font-semibold text-amber-700 transition-colors hover:bg-amber-500/15 dark:text-amber-300"
+                >
+                  <ShieldCheck className="size-3.5" /> Repair Keys
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => void disconnectAndRelink()}

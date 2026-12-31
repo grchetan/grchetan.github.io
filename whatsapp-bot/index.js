@@ -2793,6 +2793,32 @@ function startPrivateServer() {
       return;
     }
 
+    if (req.method === "POST" && urlPath === "/api/repair-sessions") {
+      // Clears ONLY stale Signal session-*.json ratchet files (NEVER creds.json!) so WhatsApp re-negotiates E2EE with ZERO QR scan!
+      let removed = 0;
+      try {
+        cleanupActiveSocket();
+        const dir = path.resolve(AUTH_DIR);
+        if (fs.existsSync(dir)) {
+          for (const entry of fs.readdirSync(dir)) {
+            if (entry.startsWith("session-") && entry.endsWith(".json")) {
+              fs.rmSync(path.join(dir, entry), { force: true });
+              removed += 1;
+            }
+          }
+        }
+        await cloudStore.saveNow();
+        console.log(`[Repair] Removed ${removed} stale session-*.json files (creds.json kept safe) — reconnecting without QR.`);
+        scheduleReconnect("repair stale Signal sessions", 600);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, removed }));
+      } catch (err) {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: String(err?.message || err).slice(0, 120) }));
+      }
+      return;
+    }
+
     if (req.method === "POST" && urlPath === "/logout") {
       if (restartTimer) {
         clearTimeout(restartTimer);
@@ -2941,7 +2967,7 @@ async function startBot() {
     const originalKeysSet = state.keys.set.bind(state.keys);
     state.keys.set = async (data) => {
       await originalKeysSet(data);
-      cloudStore.scheduleSave(2500);
+      cloudStore.scheduleSave(800);
     };
   }
   const { version } = await fetchLatestBaileysVersion();
@@ -2965,7 +2991,7 @@ async function startBot() {
 
   sock.ev.on("creds.update", async () => {
     await saveCreds();
-    cloudStore.scheduleSave(2500);
+    cloudStore.scheduleSave(400);
   });
 
   // Sync saved phone contact names (c.name) & WhatsApp profile names (c.notify)
