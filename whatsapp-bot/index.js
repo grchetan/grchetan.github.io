@@ -36,6 +36,7 @@ const FOLLOWUP_TAG_CAPTURE_RE = /\[SAVE_FOLLOWUP\s*:\s*(\{[\s\S]*?\})\s*\]/i;
 const FOLLOWUP_CMD_WITH_ID_RE = /^(ok|okay|yes|ha|haan|send|no|nahi|cancel|skip|done)\s+(f\d+)$/i;
 const FOLLOWUP_SINGLE_CMD_RE = /^(ok|okay|send|no|skip)$/i;
 const FOLLOWUP_LIST_CMD_RE = /^(followups|reminders|pending)$/i;
+const FOLLOWUP_EDIT_CMD_RE = /^edit\s+(f\d+)\s+([\s\S]+)$/i;
 
 let followupsList = [];
 let followupSeq = 1;
@@ -408,6 +409,7 @@ function startFollowupScheduler() {
             `*Message:* "${item.draftMessage}"`,
             "",
             `Reply *ok ${item.id}* to send · *no ${item.id}* to cancel`,
+            `Or *edit ${item.id} <new msg>* to change the text.`,
           ].join("\n");
           try {
             await sendStreakMessageToSelf(activeSock, card);
@@ -2733,6 +2735,22 @@ function startPrivateServer() {
           res.end(JSON.stringify({ ok: true, item, items: sortedFollowups() }));
           return;
         }
+        if (action === "edit") {
+          const nextDraft = String(body.draftMessage || body.message || "").trim().slice(0, 500);
+          if (!nextDraft) {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ error: "Enter the updated message." }));
+            return;
+          }
+          item.draftMessage = nextDraft;
+          if (typeof body.summary === "string" && body.summary.trim()) {
+            item.summary = body.summary.trim().slice(0, 120);
+          }
+          saveFollowupsNow(true);
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, item, items: sortedFollowups() }));
+          return;
+        }
         if (action === "send_now") {
           if (item.status === "sent" || item.status === "sending") {
             res.writeHead(409, { "Content-Type": "application/json" });
@@ -3006,7 +3024,9 @@ async function startBot() {
             continue;
           }
           const selfText = (extractPlainText(msg.message) || "").trim();
-          if (selfText && selfText.length <= 25) {
+          const editFuMatch =
+            selfText && selfText.length <= 520 ? FOLLOWUP_EDIT_CMD_RE.exec(selfText) : null;
+          if (selfText && (selfText.length <= 25 || editFuMatch)) {
             // Skip replayed old self-chat history messages (> 2 min old) for ALL commands
             if (type === "append") {
               const tsRaw = Number(msg.messageTimestamp?.low ?? msg.messageTimestamp ?? 0);
@@ -3017,6 +3037,41 @@ async function startBot() {
               const sent = await sock.sendMessage(jid, { text });
               rememberStreakMsgId(sent?.key?.id);
             };
+
+            // Self-chat edit command: `edit F1 <new message>` (updates draft before sending!)
+            if (editFuMatch) {
+              syncStreakDay();
+              if (jid && streakState.selfChatJid !== jid) {
+                saveStreakState({ ...streakState, selfChatJid: jid });
+              }
+              const editId = editFuMatch[1].toUpperCase();
+              const newMsg = editFuMatch[2].trim().slice(0, 500);
+              const targetItem = followupsList.find((it) => it.id.toUpperCase() === editId);
+              if (!targetItem) {
+                await sendStreakReply(`Follow-up *#${editId}* not found.`);
+                continue;
+              }
+              if (targetItem.status === "sent" || targetItem.status === "cancelled") {
+                await sendStreakReply(`Follow-up *#${targetItem.id}* is already ${targetItem.status}.`);
+                continue;
+              }
+              if (!newMsg) {
+                await sendStreakReply(`Usage: *edit ${targetItem.id} <new message>*`);
+                continue;
+              }
+              targetItem.draftMessage = newMsg;
+              saveFollowupsNow(true);
+              await sendStreakReply(
+                [
+                  `✏️ *Updated #${targetItem.id}*`,
+                  `*New Message:* "${targetItem.draftMessage}"`,
+                  "",
+                  `Reply *ok ${targetItem.id}* to send · *no ${targetItem.id}* to cancel`,
+                ].join("\n")
+              );
+              console.log(`[FollowUp] Edited #${targetItem.id} draft via self-chat.`);
+              continue;
+            }
 
             // Self-chat Follow-Up approval commands (`ok F1`, `no F1`, `followups`, or single `ok`/`no`)
             if (FOLLOWUP_LIST_CMD_RE.test(selfText)) {
