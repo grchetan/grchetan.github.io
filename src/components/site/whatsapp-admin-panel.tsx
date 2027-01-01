@@ -325,6 +325,7 @@ export function WhatsAppAdminPanel() {
   const [fuDateTime, setFuDateTime] = useState("");
   const [fuMessage, setFuMessage] = useState("");
   const [fuAskPermission, setFuAskPermission] = useState(false);
+  const [fuAiRewrite, setFuAiRewrite] = useState(true);
 
   const cleanBase = useCallback(
     () => url.trim().replace(/\/+$/, ""),
@@ -634,10 +635,12 @@ export function WhatsAppAdminPanel() {
           draftMessage: fuMessage.trim(),
           dueAtIst: fuDateTime,
           askPermission: fuAskPermission,
+          aiRewrite: fuAiRewrite,
         }),
       });
       const data = (await resp.json().catch(() => ({}))) as {
         ok?: boolean;
+        aiRewritten?: boolean;
         items?: FollowupItem[];
         error?: string;
       };
@@ -658,9 +661,13 @@ export function WhatsAppAdminPanel() {
       setFuMessage("");
       setFuDateTime("");
       toast.success(
-        fuAskPermission
-          ? "Follow-up saved (will ask your OK first)!"
-          : "Follow-up scheduled (will send automatically at set time)!",
+        fuAiRewrite && data.aiRewritten
+          ? "AI polished & scheduled! Preview it below."
+          : fuAiRewrite && !data.aiRewritten
+            ? "Scheduled (AI rewrite unavailable — check text below!)."
+            : fuAskPermission
+              ? "Follow-up saved (will ask your OK first)!"
+              : "Follow-up scheduled (will send automatically at set time)!",
       );
     } catch {
       toast.error("Failed to reach bot server.");
@@ -1680,20 +1687,31 @@ export function WhatsAppAdminPanel() {
                   rows={2}
                   value={fuMessage}
                   onChange={(e) => setFuMessage(e.target.value)}
-                  placeholder="Exact message to send at that IST time..."
+                  placeholder="Write in your own words (e.g. ask for ₹500 urgently on my QR) — AI polishes it automatically!"
                   maxLength={500}
                   className="admin-field !mt-0 resize-y"
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[0.7rem] text-ink-soft">
-                    <input
-                      type="checkbox"
-                      checked={fuAskPermission}
-                      onChange={(e) => setFuAskPermission(e.target.checked)}
-                      className="size-3.5 accent-accent"
-                    />
-                    Ask my OK on self-chat first
-                  </label>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[0.7rem] text-ink-soft">
+                      <input
+                        type="checkbox"
+                        checked={fuAiRewrite}
+                        onChange={(e) => setFuAiRewrite(e.target.checked)}
+                        className="size-3.5 accent-accent"
+                      />
+                      Smart AI rewrite (preview below)
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[0.7rem] text-ink-soft">
+                      <input
+                        type="checkbox"
+                        checked={fuAskPermission}
+                        onChange={(e) => setFuAskPermission(e.target.checked)}
+                        className="size-3.5 accent-accent"
+                      />
+                      Ask my OK on self-chat first
+                    </label>
+                  </div>
                   <button
                     type="button"
                     disabled={fuSaving}

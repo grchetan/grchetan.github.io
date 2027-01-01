@@ -219,6 +219,7 @@ function addFollowupRecord(record) {
     summary,
     draftMessage,
     dueAt,
+    attachQr: Boolean(record.attachQr),
     originalMsgKey:
       record.originalMsgKey && record.originalMsgKey.id && record.originalMsgKey.remoteJid
         ? {
@@ -316,46 +317,136 @@ function extractFollowupPayload(rawText) {
   }
 }
 
+async function resolveContactCandidates(sock, targetJid, phoneDigits) {
+  const out = new Set();
+  const tail = phoneDigits.slice(-10);
+
+  // 1) Prefer already-known @lid JID (WhatsApp rejects @s.whatsapp.net with bad-request for many LID-migrated chats!)
+  if (targetJid && targetJid.endsWith("@lid")) out.add(targetJid);
+  if (tail.length === 10) {
+    for (const [lid, mapped] of lidToPhone.entries()) {
+      const mDigits = String(mapped || "").replace(/\D/g, "");
+      if (lid.endsWith("@lid") && mDigits.slice(-10) === tail) {
+        out.add(lid);
+      }
+    }
+  }
+
+  // 2) Live WhatsApp lookup to resolve @lid / verified JID (even for contacts who haven't messaged yet!)
+  if (phoneDigits.length >= 10 && typeof sock?.onWhatsApp === "function") {
+    try {
+      const res = await Promise.race([
+        sock.onWhatsApp(phoneDigits),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("onWhatsApp timeout")), 6000)),
+      ]);
+      if (Array.isArray(res) && res.length > 0) {
+        for (const entry of res) {
+          if (entry?.exists === false) continue;
+          if (entry?.lid && String(entry.lid).endsWith("@lid")) {
+            out.add(entry.lid);
+            lidToPhone.set(entry.lid, phoneDigits);
+          }
+          if (entry?.jid) out.add(entry.jid);
+        }
+      }
+    } catch (err) {
+      console.warn(`[FollowUp] onWhatsApp lookup skipped (${phoneDigits}):`, err?.message || err);
+    }
+  }
+
+  // 3) Fallback to saved targetJid and standard @s.whatsapp.net JID
+  if (targetJid) out.add(targetJid);
+  if (phoneDigits.length >= 10) out.add(`${phoneDigits}@s.whatsapp.net`);
+  return Array.from(out);
+}
+
+async function rewriteFollowupInstruction(rawInstruction, targetName) {
+  const role = detectContactRole(targetName);
+  const roleHint =
+    role === "family"
+      ? "Recipient is FAMILY — use full warmth & respect ('Ji', polite Hinglish/Hindi)."
+      : role === "teacher"
+        ? "Recipient is TEACHER / SENIOR — use formal respectful phrasing ('Sir/Ma'am' / 'Ji')."
+        : "Recipient is a friend/contact — keep it natural, polite, gender-neutral, and crisp (1–2 short lines).";
+  const sys = [
+    'You are "NIRVAAN", Chetan Prajapat\'s sharp, polite WhatsApp assistant.',
+    "Chetan wrote a private INSTRUCTION telling you what to message someone.",
+    "Rewrite it as the EXACT, natural WhatsApp message you will send directly TO that recipient on Chetan's behalf (from Chetan's assistant, third-person 'Chetan').",
+    roleHint,
+    "STRICT RULES:",
+    "- NEVER include words like 'Sun <name> se mang', 'usko bolna', 'bata dena ki', or the scheduling time ('abhi 4:29 pm par kar de').",
+    "- Preserve EVERY exact amount, reason, date, or request accurately — NEVER invent extra numbers or details.",
+    "- Match the language naturally (Hinglish if instruction is Hinglish; English if English; Devanagari if Hindi).",
+    "- Keep it SHORT, natural, human (1–2 short lines max). Output ONLY the final message text — no quotes, no labels, no markdown headers.",
+  ].join("\n");
+  const userContent = targetName
+    ? `Recipient name: ${targetName}\nChetan's instruction: ${rawInstruction}`
+    : `Chetan's instruction: ${rawInstruction}`;
+  try {
+    const res = await askGemini(sys, [{ role: "user", text: userContent }], null);
+    const cleaned = res?.text
+      ? String(res.text)
+          .replace(FOLLOWUP_TAG_RE, "")
+          .replace(PAYMENT_QR_TAG_RE, "")
+          .replace(/^["'“]+|["'”]+$/g, "")
+          .trim()
+          .slice(0, 500)
+      : "";
+    return cleaned || "";
+  } catch (err) {
+    console.warn("[FollowUp] AI rewrite failed:", err?.message || err);
+    return "";
+  }
+}
+
 async function sendFollowupToContact(sock, item) {
   const text = String(item.draftMessage || "").replace(FOLLOWUP_TAG_RE, "").replace(PAYMENT_QR_TAG_RE, "").trim();
   if (!text) throw new Error("Empty follow-up message");
   const phoneDigits = normalizePhoneDigits(item.targetPhone);
-  const targetCandidates = Array.from(
-    new Set(
-      [
-        item.targetJid,
-        phoneDigits.length >= 10 ? `${phoneDigits}@s.whatsapp.net` : "",
-      ].filter(Boolean)
-    )
-  );
+  const targetCandidates = await resolveContactCandidates(sock, item.targetJid, phoneDigits);
   if (!targetCandidates.length) throw new Error("No valid target WhatsApp number/JID");
+  const shouldAttachQr = Boolean(item.attachQr) && paymentQrState.enabled && Boolean(paymentQrBuffer);
+  const upiLine =
+    shouldAttachQr && paymentQrState.upiId && !text.includes(paymentQrState.upiId)
+      ? `\nUPI ID: ${paymentQrState.upiId}`
+      : "";
+  const caption = `${text}${upiLine}`.trim();
 
   let sentMsg = null;
   let usedJid = targetCandidates[0];
   let lastErr = null;
   for (const cand of targetCandidates) {
     try {
+      const payload = shouldAttachQr
+        ? {
+            image: paymentQrBuffer,
+            mimetype: paymentQrState.mimeType || "image/jpeg",
+            caption,
+          }
+        : { text };
       if (item.originalMsgKey && item.originalMsgKey.id) {
         try {
           sentMsg = await sock.sendMessage(
             cand,
-            { text },
+            payload,
             { quoted: { key: item.originalMsgKey, message: { conversation: item.summary || "" } } }
           );
           usedJid = cand;
           break;
         } catch (qErr) {
-          console.warn(`[FollowUp] Quoted send failed for ${item.id}, retrying plain:`, qErr?.message || qErr);
+          console.warn(`[FollowUp] Quoted send failed for ${item.id} on ${cand}, retrying plain:`, qErr?.message || qErr);
         }
       }
-      sentMsg = await sock.sendMessage(cand, { text });
+      sentMsg = await sock.sendMessage(cand, payload);
       usedJid = cand;
       break;
     } catch (err) {
       lastErr = err;
+      console.warn(`[FollowUp] sendMessage failed for ${item.id} on ${cand}: ${err?.message || err}`);
     }
   }
   if (!sentMsg) throw lastErr || new Error("Failed to deliver follow-up message");
+  item.targetJid = usedJid; // cache working @lid/JID for future follow-ups!
   rememberBotMsgId(sentMsg?.key?.id);
 
   // Record in chatMemory so if the contact replies "aaj nahi ho payega" / "ok", AI understands full context!
@@ -443,9 +534,9 @@ function startFollowupScheduler() {
     }
   };
 
-  setInterval(() => void tick(), 30_000);
+  setInterval(() => void tick(), 10_000);
   setTimeout(() => void tick(), 12_000);
-  console.log("[FollowUp] Scheduler active (30s tick).");
+  console.log("[FollowUp] Scheduler active (10s tick).");
 }
 const PAYMENT_QR_FILE = path.resolve(AUTH_DIR, "payment-qr.json");
 const PAYMENT_QR_MAX_BYTES = 420_000; // <= 420 KB raw (supports original crisp PNG/JPG without quality loss; stays well inside Firestore 900 KB gzipped limit!)
@@ -2660,8 +2751,9 @@ function startPrivateServer() {
         const body = await readJsonBody(req);
         const targetPhone = normalizePhoneDigits(body.targetPhone || body.phone || "");
         const targetName = String(body.targetName || body.name || "").trim().slice(0, 80);
-        const draftMessage = String(body.draftMessage || body.message || "").trim().slice(0, 500);
-        const summary = String(body.summary || draftMessage).trim().slice(0, 120);
+        const rawMessage = String(body.draftMessage || body.message || "").trim().slice(0, 500);
+        const wantsAiRewrite = body.aiRewrite !== false; // default TRUE so Chetan can write natural instructions!
+        const summary = String(body.summary || rawMessage).trim().slice(0, 120);
         let dueAt = 0;
         if (typeof body.dueAt === "number" && Number.isFinite(body.dueAt)) {
           dueAt = body.dueAt;
@@ -2676,9 +2768,9 @@ function startPrivateServer() {
           res.end(JSON.stringify({ error: "Enter a valid WhatsApp phone number (10 digits or with country code)." }));
           return;
         }
-        if (!draftMessage) {
+        if (!rawMessage) {
           res.writeHead(400, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: "Enter the message to send." }));
+          res.end(JSON.stringify({ error: "Enter the message or instruction to send." }));
           return;
         }
         if (!dueAt) {
@@ -2686,6 +2778,22 @@ function startPrivateServer() {
           res.end(JSON.stringify({ error: "Choose a valid date & time (IST)." }));
           return;
         }
+        // Rewrite Chetan's rough instruction into a natural recipient-ready message RIGHT at save time (0 delay at send time!)
+        let draftMessage = rawMessage;
+        let aiRewritten = false;
+        if (wantsAiRewrite) {
+          const polished = await rewriteFollowupInstruction(rawMessage, targetName);
+          if (polished) {
+            draftMessage = polished;
+            aiRewritten = true;
+          }
+        }
+        const attachQr =
+          Boolean(body.attachQr) ||
+          (/\b(qr|scanner)\b/i.test(rawMessage) &&
+            !isExcludedPaymentQrRequest(rawMessage) &&
+            paymentQrState.enabled &&
+            Boolean(paymentQrBuffer));
         const entry = addFollowupRecord({
           source: "admin",
           askPermission: Boolean(body.askPermission), // default FALSE for manual /admin tasks!
@@ -2694,6 +2802,7 @@ function startPrivateServer() {
           summary,
           draftMessage,
           dueAt,
+          attachQr,
         });
         if (!entry) {
           res.writeHead(400, { "Content-Type": "application/json" });
@@ -2701,7 +2810,7 @@ function startPrivateServer() {
           return;
         }
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: true, item: entry, items: sortedFollowups() }));
+        res.end(JSON.stringify({ ok: true, item: entry, aiRewritten, items: sortedFollowups() }));
       } catch {
         res.writeHead(400, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: "Invalid JSON payload" }));
